@@ -39,10 +39,14 @@ flowchart LR
 | S-006 | Verification Gap | M0 | 在真实 Windows x86-64 机器上重放 Experiment 001 | S-002、S-005；需 Windows 机器 |
 | S-007 | Feature | M0 | 打开大文件到首个源码窗口、后台可取消稀疏行索引、按行跳转 | S-005 |
 | S-008 | Feature | M3 | ARM64 后端接入与 NEON 内核（scalar 差分） | M2 |
+| Q-001 | Quality | M0 | 故障自检同时断言退出码为 1（目前只匹配 `FAIL` 文本）——S-001 关卡② F5 | — |
+| Q-002 | Quality | M0 | `--fault` 未触发时报告“故障未生效”；拒绝未知参数；`stoull` 错误返回 2 而非 134——F6 | — |
+| Q-003 | Quality | M0 | 轨迹语义校验：必须以 Checkpoint + UndoAll 结尾、非空；按最小操作长度约束 `reserve`——F7 | — |
+| Q-004 | Quality | M0 | results 行：编译器名按实际识别、flags 含 `-std=c++23`、记录冷缓存方法、脏检查覆盖 `scripts/` 与环境覆盖——F8 | S-002 前 |
 
 ## 当前切片
 
-S-001（未开工）。环境：开发机 Linux x86-64，GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 与 Wine 未安装。
+S-001 已合入 `develop`（报告：[docs/reports/s001-buffer-harness.md](docs/reports/s001-buffer-harness.md)）。下一切片按 Linear 排序：S-002（需要先安装 MinGW-w64 与 Wine）或 S-003 / S-004。环境：开发机 Linux x86-64，GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 与 Wine 未安装。
 
 ## 关键决策
 
