@@ -1,14 +1,320 @@
 #include "buffer/trace.hpp"
 
-namespace markdow::bench {
+#include <algorithm>
+#include <array>
+#include <fstream>
+#include <iterator>
+#include <string_view>
 
-// RED stubs.
-TracePlan trace_plan(uint64_t) { return {0, 0}; }
-Trace generate_trace(TraceKind kind, uint64_t seed, const std::string&, TracePlan) {
-  return {kind, seed, 0, {}};
+#include "buffer/flat_buffer.hpp"
+#include "buffer/hash.hpp"
+#include "buffer/rng.hpp"
+#include "buffer/utf8.hpp"
+
+namespace markdow::bench {
+namespace {
+
+constexpr std::array<std::string_view, 14> kPieces = {
+    "a", "e", "t", " ", ",", "#", "`", "中", "文", "输", "😀", "🚀", "md", "的"};
+
+// Drives the reference buffer and records every op with its expected result.
+class Recorder {
+ public:
+  Recorder(const std::string& doc, uint64_t seed) : rng_(seed ^ 0x7472616365ull) { ref_.load(doc); }
+
+  SplitMix64& rng() { return rng_; }
+  const FlatBuffer& ref() const { return ref_; }
+  std::vector<Op>& ops() { return ops_; }
+
+  uint64_t boundary_at(uint64_t off) const {
+    off = std::min<uint64_t>(off, ref_.size());
+    while (off > 0 && !is_char_boundary(ref_.bytes(), off)) --off;
+    return off;
+  }
+  uint64_t random_offset() { return boundary_at(rng_.below(ref_.size() + 1)); }
+
+  std::string random_text(uint64_t max_pieces) {
+    std::string s;
+    for (uint64_t i = 0, n = 1 + rng_.below(max_pieces); i < n; ++i) {
+      const uint64_t p = rng_.below(20);
+      if (p == 0) s += '\n';
+      else if (p == 1) s += "\r\n";
+      else s += kPieces[rng_.below(kPieces.size())];
+    }
+    return s;
+  }
+
+  void replace(uint64_t a, uint64_t b, std::string text) {
+    Op op{};
+    op.type = OpType::Replace;
+    op.a = a;
+    op.b = b;
+    op.expect_status = static_cast<uint8_t>(ref_.replace(a, b, text));
+    op.text = std::move(text);
+    ops_.push_back(std::move(op));
+  }
+  void undo() {
+    Op op{};
+    op.type = OpType::Undo;
+    op.expect_status = static_cast<uint8_t>(ref_.undo());
+    ops_.push_back(std::move(op));
+  }
+  void line_start(uint64_t line) {
+    Op op{};
+    op.type = OpType::LineStart;
+    op.a = line;
+    op.expect = ref_.line_start(line).value_or(kNone);
+    ops_.push_back(std::move(op));
+  }
+  void line_of(uint64_t off) {
+    Op op{};
+    op.type = OpType::LineOf;
+    op.a = off;
+    op.expect = ref_.line_of(off).value_or(kNone);
+    ops_.push_back(std::move(op));
+  }
+  void read(uint64_t a, uint64_t b) {
+    Op op{};
+    op.type = OpType::Read;
+    op.a = a;
+    op.b = b;
+    op.expect = fnv1a64(ref_.read(a, b));
+    ops_.push_back(std::move(op));
+  }
+  void checkpoint() {
+    Op op{};
+    op.type = OpType::Checkpoint;
+    op.expect = ref_.size();
+    op.expect2 = ref_.line_count();
+    op.expect3 = fnv1a64(ref_.bytes());
+    ops_.push_back(std::move(op));
+  }
+  void undo_all() {
+    while (ref_.undo() == EditStatus::Ok) {
+    }
+    Op op{};
+    op.type = OpType::UndoAll;
+    op.expect = fnv1a64(ref_.bytes());
+    ops_.push_back(std::move(op));
+  }
+
+ private:
+  SplitMix64 rng_;
+  FlatBuffer ref_;
+  std::vector<Op> ops_;
+};
+
+struct Typist {
+  uint64_t cursor = 0;
+  uint64_t steps = 0;
+};
+
+void typing_step(Recorder& r, Typist& t) {
+  auto& g = r.rng();
+  t.cursor = r.boundary_at(t.cursor);
+  const uint64_t p = g.below(100);
+  if (p < 85) {
+    const std::string piece(kPieces[g.below(kPieces.size())]);
+    r.replace(t.cursor, t.cursor, piece);
+    t.cursor += piece.size();
+  } else if (p < 95) {
+    if (t.cursor > 0) {
+      const uint64_t prev = r.boundary_at(t.cursor - 1);
+      r.replace(prev, t.cursor, "");
+      t.cursor = prev;
+    }
+  } else {
+    const std::string nl = g.below(10) < 3 ? "\r\n" : "\n";
+    r.replace(t.cursor, t.cursor, nl);
+    t.cursor += nl.size();
+  }
+  if (++t.steps % 50 == 0) r.undo();
 }
-bool write_trace(const std::string&, const Trace&) { return false; }
-std::optional<Trace> read_trace(const std::string&) { return Trace{}; }
-const char* kind_name(TraceKind) { return ""; }
+
+void random_step(Recorder& r) {
+  auto& g = r.rng();
+  const auto& bytes = r.ref().bytes();
+  const uint64_t size = bytes.size();
+  const uint64_t p = g.below(100);
+  auto edit_pos = [&]() -> uint64_t {
+    const uint64_t s = g.below(20);
+    if (s == 0) return 0;
+    if (s == 1) return size;
+    if (s == 2) {  // split a CRLF pair
+      const uint64_t from = g.below(size + 1);
+      const auto pos = bytes.find("\r\n", from);
+      if (pos != std::string::npos) return pos + 1;
+    }
+    return r.random_offset();
+  };
+  if (p < 30) {
+    const uint64_t at = edit_pos();
+    r.replace(at, at, r.random_text(8));
+  } else if (p < 50) {
+    const uint64_t a = edit_pos();
+    r.replace(a, r.boundary_at(a + 1 + g.below(256)), "");
+  } else if (p < 65) {
+    const uint64_t a = edit_pos();
+    r.replace(a, r.boundary_at(a + 1 + g.below(64)), r.random_text(6));
+  } else if (p < 70) {  // deliberately invalid edits
+    if (g.below(2) == 0) {
+      const uint64_t from = g.below(size + 1);
+      uint64_t pos = from;
+      while (pos < size && pos < from + 4096 && static_cast<unsigned char>(bytes[pos]) < 0xC0) ++pos;
+      if (pos < size && static_cast<unsigned char>(bytes[pos]) >= 0xC0) {
+        r.replace(pos + 1, pos + 1, "x");  // inside a multi-byte character
+        return;
+      }
+    }
+    if (g.below(2) == 0) r.replace(size, size + 1 + g.below(10), "");  // past the end
+    else if (size > 0) r.replace(size, size - 1, "");                  // start > end
+    else r.replace(1, 1, "");
+  } else if (p < 75) {
+    r.undo();
+  } else if (p < 85) {
+    r.line_start(g.below(r.ref().line_count() + 2));
+  } else if (p < 95) {
+    r.line_of(g.below(size + 2));
+  } else {
+    const uint64_t a = g.below(size + 1);
+    r.read(a, std::min<uint64_t>(size, a + g.below(4096)));
+  }
+}
+
+void seek_step(Recorder& r) {
+  auto& g = r.rng();
+  const uint64_t p = g.below(100);
+  const uint64_t lines = r.ref().line_count();
+  if (p < 35) {
+    r.line_start(g.below(lines + 1));
+  } else if (p < 70) {
+    r.line_of(g.below(r.ref().size() + 1));
+  } else {
+    const uint64_t i = g.below(lines);
+    const uint64_t a = *r.ref().line_start(i);
+    const uint64_t b = r.ref().line_start(i + 40).value_or(r.ref().size());
+    r.read(a, b);
+  }
+}
+
+// Little-endian fixed-width encoding, independent of host byte order.
+void put(std::string& out, uint64_t v, int bytes) {
+  for (int i = 0; i < bytes; ++i) out += static_cast<char>((v >> (8 * i)) & 0xFF);
+}
+
+struct Reader {
+  const std::string& s;
+  size_t pos = 0;
+  bool ok = true;
+  uint64_t get(int bytes) {
+    if (s.size() - pos < static_cast<size_t>(bytes)) {
+      ok = false;
+      return 0;
+    }
+    uint64_t v = 0;
+    for (int i = 0; i < bytes; ++i) v |= static_cast<uint64_t>(static_cast<unsigned char>(s[pos++])) << (8 * i);
+    return v;
+  }
+};
+
+constexpr uint32_t kVersion = 1;
+
+}  // namespace
+
+TracePlan trace_plan(uint64_t doc_size) {
+  if (doc_size <= (64u << 10)) return {2000, 16};
+  if (doc_size <= (1u << 20)) return {20000, 64};
+  if (doc_size <= (100ull << 20)) return {5000, 0};
+  return {2000, 0};
+}
+
+Trace generate_trace(TraceKind kind, uint64_t seed, const std::string& doc, TracePlan plan) {
+  Recorder r(doc, seed * 4 + static_cast<uint64_t>(kind));
+  Typist typist;
+  typist.cursor = *r.ref().line_start(r.ref().line_count() / 2);
+  for (uint64_t i = 0; i < plan.ops; ++i) {
+    TraceKind k = kind;
+    if (k == TraceKind::Mixed) k = static_cast<TraceKind>(r.rng().below(3));
+    switch (k) {
+      case TraceKind::Typing: typing_step(r, typist); break;
+      case TraceKind::Random: random_step(r); break;
+      default: seek_step(r); break;
+    }
+    if (plan.checkpoint_every && (i + 1) % plan.checkpoint_every == 0) r.checkpoint();
+  }
+  r.checkpoint();
+  r.undo_all();
+  return {kind, seed, fnv1a64(doc), std::move(r.ops())};
+}
+
+bool write_trace(const std::string& path, const Trace& t) {
+  std::string out = "MDTR";
+  put(out, kVersion, 4);
+  put(out, static_cast<uint8_t>(t.kind), 1);
+  put(out, t.seed, 8);
+  put(out, t.doc_hash, 8);
+  put(out, t.ops.size(), 8);
+  for (const Op& op : t.ops) {
+    put(out, static_cast<uint8_t>(op.type), 1);
+    put(out, op.a, 8);
+    put(out, op.b, 8);
+    put(out, op.text.size(), 4);
+    out += op.text;
+    put(out, op.expect_status, 1);
+    put(out, op.expect, 8);
+    put(out, op.expect2, 8);
+    put(out, op.expect3, 8);
+  }
+  std::ofstream f(path, std::ios::binary | std::ios::trunc);
+  f.write(out.data(), static_cast<std::streamsize>(out.size()));
+  return static_cast<bool>(f);
+}
+
+std::optional<Trace> read_trace(const std::string& path) {
+  std::ifstream f(path, std::ios::binary);
+  if (!f) return std::nullopt;
+  const std::string s{std::istreambuf_iterator<char>(f), {}};
+  if (s.size() < 4 || s.compare(0, 4, "MDTR") != 0) return std::nullopt;
+  Reader rd{s, 4};
+  if (rd.get(4) != kVersion) return std::nullopt;
+  Trace t{};
+  const uint64_t kind = rd.get(1);
+  if (kind > static_cast<uint64_t>(TraceKind::Mixed)) return std::nullopt;
+  t.kind = static_cast<TraceKind>(kind);
+  t.seed = rd.get(8);
+  t.doc_hash = rd.get(8);
+  const uint64_t n = rd.get(8);
+  if (!rd.ok || n > s.size()) return std::nullopt;  // each op is > 1 byte
+  t.ops.reserve(n);
+  for (uint64_t i = 0; i < n && rd.ok; ++i) {
+    Op op{};
+    const uint64_t type = rd.get(1);
+    if (type > static_cast<uint64_t>(OpType::UndoAll)) return std::nullopt;
+    op.type = static_cast<OpType>(type);
+    op.a = rd.get(8);
+    op.b = rd.get(8);
+    const uint64_t len = rd.get(4);
+    if (!rd.ok || s.size() - rd.pos < len) return std::nullopt;
+    op.text = s.substr(rd.pos, len);
+    rd.pos += len;
+    op.expect_status = static_cast<uint8_t>(rd.get(1));
+    op.expect = rd.get(8);
+    op.expect2 = rd.get(8);
+    op.expect3 = rd.get(8);
+    t.ops.push_back(std::move(op));
+  }
+  if (!rd.ok || rd.pos != s.size()) return std::nullopt;
+  return t;
+}
+
+const char* kind_name(TraceKind k) {
+  switch (k) {
+    case TraceKind::Typing: return "typing";
+    case TraceKind::Random: return "random";
+    case TraceKind::Seek: return "seek";
+    case TraceKind::Mixed: return "mixed";
+  }
+  return "?";
+}
 
 }  // namespace markdow::bench
