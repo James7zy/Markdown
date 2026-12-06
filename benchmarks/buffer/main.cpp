@@ -1,10 +1,17 @@
 // markdow-bench — Experiment 001 harness CLI.
 //   gen   --out DIR --size SIZE --seed N
 //   check --impl NAME --doc FILE --trace FILE [--fault drop-edit:N|line-off:N]
+//   run   --impl NAME --doc FILE --trace FILE --rep N --experiment ID --commit SHA [--cold]
+//         prints one row matching the research/results.tsv header
 // Exit codes: 0 pass, 1 verification failure, 2 usage or unreadable input.
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "buffer/docgen.hpp"
 #include "buffer/hash.hpp"
@@ -119,6 +126,84 @@ int cmd_check(const Args& a) {
   return r.ok ? 0 : 1;
 }
 
+uint64_t percentile(const std::vector<uint64_t>& sorted, double p) {
+  if (sorted.empty()) return 0;
+  const auto rank = static_cast<size_t>(std::ceil(p * static_cast<double>(sorted.size())));
+  return sorted[std::clamp<size_t>(rank, 1, sorted.size()) - 1];  // nearest-rank
+}
+
+std::string basename_no_ext(const std::string& path) {
+  const auto slash = path.find_last_of("/\\");
+  std::string b = slash == std::string::npos ? path : path.substr(slash + 1);
+  const auto dot = b.rfind('.');
+  return dot == std::string::npos ? b : b.substr(0, dot);
+}
+
+std::string tsv_safe(std::string s) {
+  std::replace(s.begin(), s.end(), '\t', ' ');
+  std::replace(s.begin(), s.end(), '\n', ' ');
+  return s;
+}
+
+const char* isa_name() {
+#if defined(__x86_64__) || defined(_M_X64)
+  return "x86_64";
+#elif defined(__aarch64__) || defined(_M_ARM64)
+  return "arm64";
+#else
+  return "unknown";
+#endif
+}
+
+int cmd_run(const Args& a) {
+  using Clock = std::chrono::steady_clock;
+  for (const char* k : {"impl", "doc", "trace", "rep", "experiment", "commit"})
+    if (!a.count(k)) return usage("run needs --impl --doc --trace --rep --experiment --commit");
+  auto buf = make_buffer(a.at("impl"));
+  if (!buf) return usage("unknown --impl");
+  auto trace = read_trace(a.at("trace"));
+  if (!trace) return usage("cannot read --trace");
+  const bool cold = a.count("cold") > 0;
+  if (cold && !platform::drop_file_cache(a.at("doc"))) return usage("cannot drop the file cache");
+
+  // Timed: open the file, load it, read the first 64-line source window.
+  const auto t0 = Clock::now();
+  auto doc = platform::read_file(a.at("doc"));
+  if (!doc) return usage("cannot read --doc");
+  buf->load(std::move(*doc));
+  const std::string window = buf->read(0, buf->line_start(64).value_or(buf->size()));
+  const auto t1 = Clock::now();
+  const double open_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+  bool correct = hash_buffer(*buf) == trace->doc_hash;  // untimed
+  std::string note = correct ? "" : "document does not match trace";
+  std::vector<uint64_t> ns;
+  ns.reserve(trace->ops.size());
+  if (correct) {
+    const VerifyResult r = replay(*buf, *trace, &ns);
+    correct = r.ok;
+    if (!r.ok) note = r.message;
+  }
+  std::sort(ns.begin(), ns.end());
+
+  char date[32];
+  const std::time_t now = std::time(nullptr);
+  std::strftime(date, sizeof date, "%Y-%m-%dT%H:%M:%SZ", std::gmtime(&now));
+  std::printf(
+      "%s\t%s\t%s\t%s\t%s\t%016llx\t%s\t%llu\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%.3f\t%zu\t%llu\t%llu\t%llu\t%llu\t%llu\t%d\t%s\n",
+      date, a.at("experiment").c_str(), a.at("commit").c_str(), a.at("impl").c_str(),
+      basename_no_ext(a.at("doc")).c_str(), static_cast<unsigned long long>(trace->doc_hash),
+      kind_name(trace->kind), static_cast<unsigned long long>(trace->seed), a.at("rep").c_str(),
+      tsv_safe(platform::os_name()).c_str(), isa_name(), tsv_safe(platform::cpu_name()).c_str(),
+      tsv_safe("gcc " __VERSION__).c_str(), MARKDOW_BUILD_FLAGS, cold ? "cold" : "warm", open_ms, ns.size(),
+      static_cast<unsigned long long>(percentile(ns, 0.50)), static_cast<unsigned long long>(percentile(ns, 0.95)),
+      static_cast<unsigned long long>(percentile(ns, 0.99)),
+      static_cast<unsigned long long>(ns.empty() ? 0 : ns.back()),
+      static_cast<unsigned long long>(platform::peak_rss_kib()), correct ? 1 : 0, tsv_safe(note).c_str());
+  (void)window;
+  return correct ? 0 : 1;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -127,5 +212,6 @@ int main(int argc, char** argv) {
   const Args a = parse(argc, argv);
   if (cmd == "gen") return cmd_gen(a);
   if (cmd == "check") return cmd_check(a);
+  if (cmd == "run") return cmd_run(a);
   return usage("unknown command");
 }

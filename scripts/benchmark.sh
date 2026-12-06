@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Experiment 001 benchmark runner (research/program.md, research/constraints.md).
+# Each (impl, dataset, trace, cache) combination runs REPS times, one process per rep,
+# and appends one row per rep to research/results.tsv.
+#
+#   scripts/benchmark.sh --quick   1 MiB, tuning seed 1, typing/random/seek, warm cache
+#   scripts/benchmark.sh           quick set + 1 MiB cold + 100 MiB typing/seek warm + seek cold
+# Env: IMPLS (default "flat"), REPS (default 5), EXP (default exp001).
+# The "mixed" trace is reserved for the held-out seed 9001 (S-005) and is not run here.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+QUICK=0
+[[ "${1:-}" == "--quick" ]] && QUICK=1
+IMPLS=${IMPLS:-flat}
+REPS=${REPS:-5}
+EXP=${EXP:-exp001}
+DS=benchmarks/datasets
+BIN=build/markdow-bench
+OUT=research/results.tsv
+
+scripts/build.sh >/dev/null
+COMMIT=$(git rev-parse --short HEAD)
+if [[ -n "$(git status --porcelain --untracked-files=no -- src benchmarks CMakeLists.txt)" ]]; then
+  COMMIT="$COMMIT-dirty"
+fi
+
+ensure_dataset() {  # size seed
+  [[ -f "$DS/doc-$1-s$2.md" ]] || "$BIN" gen --out "$DS" --size "$1" --seed "$2" >/dev/null
+}
+
+bench() {  # size seed kind cache
+  local size=$1 seed=$2 kind=$3 cache=$4 extra=()
+  [[ $cache == cold ]] && extra=(--cold)
+  for impl in $IMPLS; do
+    for ((rep = 1; rep <= REPS; rep++)); do
+      "$BIN" run --impl "$impl" --doc "$DS/doc-$size-s$seed.md" --trace "$DS/$size-s$seed-$kind.trace" \
+        --rep "$rep" --experiment "$EXP" --commit "$COMMIT" "${extra[@]}" >> "$OUT"
+    done
+    echo "  $impl $size $kind $cache: $REPS reps"
+  done
+}
+
+ensure_dataset 1m 1
+for kind in typing random seek; do bench 1m 1 "$kind" warm; done
+if ((QUICK == 0)); then
+  bench 1m 1 typing cold
+  ensure_dataset 100m 1
+  for kind in typing seek; do bench 100m 1 "$kind" warm; done
+  bench 100m 1 seek cold
+fi
+echo "rows appended to $OUT"

@@ -1,5 +1,11 @@
+#include <fcntl.h>
+#include <sys/resource.h>
+#include <sys/utsname.h>
+#include <unistd.h>
+
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 
 #include "platform/platform.hpp"
 
@@ -34,10 +40,37 @@ bool make_dirs(const std::string& path) {
   return !ec;
 }
 
-// Task 6.
-bool drop_file_cache(const std::string&) { return false; }
-uint64_t peak_rss_kib() { return 0; }
-std::string os_name() { return {}; }
-std::string cpu_name() { return {}; }
+// Flushes the file and asks the kernel to evict its clean pages (no root needed).
+bool drop_file_cache(const std::string& path) {
+  const int fd = ::open(path.c_str(), O_RDONLY);
+  if (fd < 0) return false;
+  ::fdatasync(fd);
+  const bool ok = ::posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED) == 0;
+  ::close(fd);
+  return ok;
+}
+
+uint64_t peak_rss_kib() {
+  rusage ru{};
+  if (::getrusage(RUSAGE_SELF, &ru) != 0) return 0;
+  return static_cast<uint64_t>(ru.ru_maxrss);  // KiB on Linux
+}
+
+std::string os_name() {
+  utsname u{};
+  if (::uname(&u) != 0) return "posix";
+  return std::string(u.sysname) + " " + u.release;
+}
+
+std::string cpu_name() {
+  std::ifstream f("/proc/cpuinfo");
+  for (std::string line; std::getline(f, line);) {
+    if (line.rfind("model name", 0) == 0) {
+      const auto colon = line.find(':');
+      if (colon != std::string::npos) return line.substr(line.find_first_not_of(' ', colon + 1));
+    }
+  }
+  return "unknown";
+}
 
 }  // namespace markdow::platform

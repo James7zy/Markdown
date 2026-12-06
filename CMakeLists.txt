@@ -33,10 +33,11 @@ target_include_directories(markdow_harness PUBLIC benchmarks)
 target_link_libraries(markdow_harness PUBLIC markdow_core)
 
 string(TOUPPER "${CMAKE_BUILD_TYPE}" _bt)
+string(STRIP "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${_bt}}" _flags)
 add_executable(markdow-bench benchmarks/buffer/main.cpp)
 target_link_libraries(markdow-bench PRIVATE markdow_harness markdow_platform)
 target_compile_definitions(markdow-bench PRIVATE
-  MARKDOW_BUILD_FLAGS="${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${_bt}}")
+  MARKDOW_BUILD_FLAGS="${_flags}")
 
 add_executable(markdow-unit
   tests/unit/test_main.cpp
