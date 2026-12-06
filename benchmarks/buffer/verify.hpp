@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "buffer/text_buffer.hpp"
 #include "buffer/trace.hpp"
@@ -13,8 +14,12 @@ struct VerifyResult {
   std::string message;
 };
 
-// Loads doc into buf, replays every op and compares each result with the trace's expectations.
-// Stops at the first mismatch.
+// Replays every op on an already loaded buffer and compares each result with the trace's
+// expectations, stopping at the first mismatch. When op_ns is given, the duration of each buffer
+// call (not of the comparison) is appended for every op except Checkpoint and UndoAll.
+VerifyResult replay(TextBuffer& buf, const Trace& t, std::vector<uint64_t>* op_ns = nullptr);
+
+// Loads doc into buf, then replay().
 VerifyResult replay_and_verify(TextBuffer& buf, const std::string& doc, const Trace& t);
 
 enum class FaultKind : uint8_t { None, DropEdit, LineStartOffByOne };

@@ -64,5 +64,7 @@ add_test(NAME cli_check_drop_edit COMMAND markdow-bench check --impl flat
   --doc ${_fx}/doc-64k-s1.md --trace ${_fx}/64k-s1-random.trace --fault drop-edit:10)
 add_test(NAME cli_check_line_off COMMAND markdow-bench check --impl flat
   --doc ${_fx}/doc-64k-s1.md --trace ${_fx}/64k-s1-seek.trace --fault line-off:1)
+# Must fail *verification* (exit 1, "FAIL ..."), not merely exit non-zero:
+# WILL_FAIL would also accept a usage error (exit 2) and hide a broken gate.
 set_tests_properties(cli_check_drop_edit cli_check_line_off PROPERTIES
-  FIXTURES_REQUIRED fx64k WILL_FAIL TRUE)
+  FIXTURES_REQUIRED fx64k PASS_REGULAR_EXPRESSION "^FAIL flat ")
