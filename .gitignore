@@ -1,0 +1,4 @@
+/build/
+/benchmarks/datasets/*
+!/benchmarks/datasets/README.md
+/research/experiments/*/raw/
