@@ -37,6 +37,7 @@ struct TracePlan {
 
 TracePlan trace_plan(uint64_t doc_size);
 Trace generate_trace(TraceKind kind, uint64_t seed, const std::string& doc, TracePlan plan);
+std::string serialize_trace(const Trace& t);  // MDTR v1 bytes, as written by write_trace
 bool write_trace(const std::string& path, const Trace& t);
 std::optional<Trace> read_trace(const std::string& path);
 const char* kind_name(TraceKind k);

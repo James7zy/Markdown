@@ -80,3 +80,7 @@ foreach(f ${_forbidden})
   add_test(NAME neutrality_rejects_${n} COMMAND ${_nc} ${f} WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   set_tests_properties(neutrality_rejects_${n} PROPERTIES PASS_REGULAR_EXPRESSION "^FAIL: ")
 endforeach()
+
+# Review F4: stale datasets are regenerated, current ones are reused.
+add_test(NAME dataset_staleness COMMAND ${CMAKE_SOURCE_DIR}/tests/scripts/test_ensure_dataset.sh $<TARGET_FILE:markdow-bench>)
+set_tests_properties(dataset_staleness PROPERTIES PASS_REGULAR_EXPRESSION "^PASS")

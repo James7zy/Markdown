@@ -300,7 +300,7 @@ Trace generate_trace(TraceKind kind, uint64_t seed, const std::string& doc, Trac
   return {kind, seed, fnv1a64(doc), std::move(r.ops())};
 }
 
-bool write_trace(const std::string& path, const Trace& t) {
+std::string serialize_trace(const Trace& t) {
   std::string out = "MDTR";
   put(out, kVersion, 4);
   put(out, static_cast<uint8_t>(t.kind), 1);
@@ -318,6 +318,11 @@ bool write_trace(const std::string& path, const Trace& t) {
     put(out, op.expect2, 8);
     put(out, op.expect3, 8);
   }
+  return out;
+}
+
+bool write_trace(const std::string& path, const Trace& t) {
+  const std::string out = serialize_trace(t);
   std::ofstream f(path, std::ios::binary | std::ios::trunc);
   f.write(out.data(), static_cast<std::streamsize>(out.size()));
   return static_cast<bool>(f);

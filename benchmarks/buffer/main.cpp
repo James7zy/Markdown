@@ -1,6 +1,8 @@
 // markdow-bench — Experiment 001 harness CLI.
 //   gen   --out DIR --size SIZE --seed N
 //   check --impl NAME --doc FILE --trace FILE [--fault drop-edit:N|line-off:N]
+//   fingerprint   prints a hash of what this build generates (64k seed-1 doc + traces + trace plans);
+//                 scripts/ensure-dataset.sh regenerates datasets whose stored fingerprint differs
 //   run   --impl NAME --doc FILE --trace FILE --rep N --experiment ID --commit SHA [--cold]
 //         prints one row matching the research/results.tsv header
 // Exit codes: 0 pass, 1 verification failure, 2 usage or unreadable input.
@@ -155,6 +157,19 @@ const char* isa_name() {
 #endif
 }
 
+int cmd_fingerprint() {
+  const std::string doc = generate_document(65536, 1);
+  uint64_t h = fnv1a64(doc);
+  for (auto k : {TraceKind::Typing, TraceKind::Random, TraceKind::Seek, TraceKind::Mixed})
+    h = fnv1a64(serialize_trace(generate_trace(k, 1, doc, trace_plan(65536))), h);
+  for (uint64_t size : {64ull << 10, 1ull << 20, 100ull << 20, 1ull << 30}) {
+    const TracePlan p = trace_plan(size);
+    h = fnv1a64(std::to_string(size) + ":" + std::to_string(p.ops) + ":" + std::to_string(p.checkpoint_every), h);
+  }
+  std::printf("%016llx\n", static_cast<unsigned long long>(h));
+  return 0;
+}
+
 int cmd_run(const Args& a) {
   using Clock = std::chrono::steady_clock;
   for (const char* k : {"impl", "doc", "trace", "rep", "experiment", "commit"})
@@ -163,6 +178,7 @@ int cmd_run(const Args& a) {
   if (!buf) return usage("unknown --impl");
   auto trace = read_trace(a.at("trace"));
   if (!trace) return usage("cannot read --trace");
+  const uint64_t trace_hash = fnv1a64(serialize_trace(*trace));
   const bool cold = a.count("cold") > 0;
   if (cold && !platform::drop_file_cache(a.at("doc"))) return usage("cannot drop the file cache");
 
@@ -190,10 +206,11 @@ int cmd_run(const Args& a) {
   const std::time_t now = std::time(nullptr);
   std::strftime(date, sizeof date, "%Y-%m-%dT%H:%M:%SZ", std::gmtime(&now));
   std::printf(
-      "%s\t%s\t%s\t%s\t%s\t%016llx\t%s\t%llu\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%.3f\t%zu\t%llu\t%llu\t%llu\t%llu\t%llu\t%d\t%s\n",
+      "%s\t%s\t%s\t%s\t%s\t%016llx\t%s\t%016llx\t%llu\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%.3f\t%zu\t%llu\t%llu\t%llu\t%llu\t%llu\t%d\t%s\n",
       date, a.at("experiment").c_str(), a.at("commit").c_str(), a.at("impl").c_str(),
       basename_no_ext(a.at("doc")).c_str(), static_cast<unsigned long long>(trace->doc_hash),
-      kind_name(trace->kind), static_cast<unsigned long long>(trace->seed), a.at("rep").c_str(),
+      kind_name(trace->kind), static_cast<unsigned long long>(trace_hash),
+      static_cast<unsigned long long>(trace->seed), a.at("rep").c_str(),
       tsv_safe(platform::os_name()).c_str(), isa_name(), tsv_safe(platform::cpu_name()).c_str(),
       tsv_safe("gcc " __VERSION__).c_str(), MARKDOW_BUILD_FLAGS, cold ? "cold" : "warm", open_ms, ns.size(),
       static_cast<unsigned long long>(percentile(ns, 0.50)), static_cast<unsigned long long>(percentile(ns, 0.95)),
@@ -213,5 +230,6 @@ int main(int argc, char** argv) {
   if (cmd == "gen") return cmd_gen(a);
   if (cmd == "check") return cmd_check(a);
   if (cmd == "run") return cmd_run(a);
+  if (cmd == "fingerprint") return cmd_fingerprint();
   return usage("unknown command");
 }

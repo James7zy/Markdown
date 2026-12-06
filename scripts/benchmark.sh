@@ -25,8 +25,8 @@ if [[ -n "$(git status --porcelain --untracked-files=no -- src benchmarks CMakeL
   COMMIT="$COMMIT-dirty"
 fi
 
-ensure_dataset() {  # size seed
-  [[ -f "$DS/doc-$1-s$2.md" ]] || "$BIN" gen --out "$DS" --size "$1" --seed "$2" >/dev/null
+ensure_dataset() {  # size seed — regenerates when the generator fingerprint changed
+  scripts/ensure-dataset.sh "$BIN" "$DS" "$1" "$2"
 }
 
 bench() {  # size seed kind cache
