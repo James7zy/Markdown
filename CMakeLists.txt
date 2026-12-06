@@ -69,3 +69,14 @@ add_test(NAME cli_check_line_off COMMAND markdow-bench check --impl flat
 # WILL_FAIL would also accept a usage error (exit 2) and hide a broken gate.
 set_tests_properties(cli_check_drop_edit cli_check_line_off PROPERTIES
   FIXTURES_REQUIRED fx64k PASS_REGULAR_EXPRESSION "^FAIL flat ")
+
+# ADR-0002 neutrality gate (spec A7, review F2): the real core must pass, every forbidden form must be caught.
+set(_nc ${CMAKE_SOURCE_DIR}/scripts/check-neutrality.sh)
+add_test(NAME neutrality_core COMMAND ${_nc} src/buffer benchmarks/buffer WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME neutrality_allowed COMMAND ${_nc} tests/neutrality/allowed.hpp WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+file(GLOB _forbidden RELATIVE ${CMAKE_SOURCE_DIR} CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/tests/neutrality/forbidden/*)
+foreach(f ${_forbidden})
+  get_filename_component(n ${f} NAME_WE)
+  add_test(NAME neutrality_rejects_${n} COMMAND ${_nc} ${f} WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  set_tests_properties(neutrality_rejects_${n} PROPERTIES PASS_REGULAR_EXPRESSION "^FAIL: ")
+endforeach()
