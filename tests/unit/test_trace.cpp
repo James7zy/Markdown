@@ -1,0 +1,100 @@
+#include <cstdio>
+#include <fstream>
+
+#include "buffer/docgen.hpp"
+#include "buffer/hash.hpp"
+#include "buffer/text_buffer.hpp"
+#include "buffer/trace.hpp"
+#include "test.hpp"
+
+using namespace markdow;
+using namespace markdow::bench;
+
+static const std::string& doc64k() {
+  static const std::string d = generate_document(65536, 1);
+  return d;
+}
+
+static std::string slurp(const std::string& path) {
+  std::ifstream f(path, std::ios::binary);
+  return {std::istreambuf_iterator<char>(f), {}};
+}
+
+TEST(trace_plan_values) {
+  CHECK_EQ(trace_plan(65536).ops, 2000u);
+  CHECK_EQ(trace_plan(65536).checkpoint_every, 16u);
+  CHECK_EQ(trace_plan(1u << 20).ops, 20000u);
+  CHECK_EQ(trace_plan(1u << 20).checkpoint_every, 64u);
+  CHECK_EQ(trace_plan(100ull << 20).ops, 5000u);
+  CHECK_EQ(trace_plan(100ull << 20).checkpoint_every, 0u);
+  CHECK_EQ(trace_plan(1ull << 30).ops, 2000u);
+}
+
+TEST(trace_deterministic) {
+  const auto a = generate_trace(TraceKind::Random, 3, doc64k(), trace_plan(65536));
+  const auto b = generate_trace(TraceKind::Random, 3, doc64k(), trace_plan(65536));
+  CHECK(write_trace("trace_det_a.trace", a));
+  CHECK(write_trace("trace_det_b.trace", b));
+  CHECK(!slurp("trace_det_a.trace").empty());
+  CHECK(slurp("trace_det_a.trace") == slurp("trace_det_b.trace"));
+  std::remove("trace_det_a.trace");
+  std::remove("trace_det_b.trace");
+}
+
+TEST(trace_random_has_rejections) {
+  const auto t = generate_trace(TraceKind::Random, 1, doc64k(), trace_plan(65536));
+  bool boundary = false, range = false;
+  for (const auto& op : t.ops) {
+    if (op.type != OpType::Replace) continue;
+    boundary |= op.expect_status == static_cast<uint8_t>(EditStatus::NotCharBoundary);
+    range |= op.expect_status == static_cast<uint8_t>(EditStatus::OutOfRange);
+  }
+  CHECK(boundary);
+  CHECK(range);
+}
+
+TEST(trace_ends_with_checkpoint_and_undo_all) {
+  for (auto k : {TraceKind::Typing, TraceKind::Random, TraceKind::Seek, TraceKind::Mixed}) {
+    const auto t = generate_trace(k, 1, doc64k(), trace_plan(65536));
+    CHECK(t.ops.size() >= 2000u);
+    CHECK(t.ops.size() >= 2 && t.ops.back().type == OpType::UndoAll);
+    CHECK(t.ops.size() >= 2 && t.ops[t.ops.size() - 2].type == OpType::Checkpoint);
+    CHECK(!t.ops.empty() && t.ops.back().expect == fnv1a64(doc64k()));
+    CHECK_EQ(t.doc_hash, fnv1a64(doc64k()));
+  }
+}
+
+TEST(trace_roundtrip) {
+  const auto t = generate_trace(TraceKind::Mixed, 2, doc64k(), trace_plan(65536));
+  CHECK(write_trace("trace_rt.trace", t));
+  const auto r = read_trace("trace_rt.trace");
+  CHECK(r.has_value());
+  if (r) {
+    CHECK(r->kind == t.kind);
+    CHECK_EQ(r->seed, t.seed);
+    CHECK_EQ(r->doc_hash, t.doc_hash);
+    CHECK_EQ(r->ops.size(), t.ops.size());
+    bool same = r->ops.size() == t.ops.size();
+    for (size_t i = 0; same && i < t.ops.size(); ++i) {
+      const auto &x = r->ops[i], &y = t.ops[i];
+      same = x.type == y.type && x.a == y.a && x.b == y.b && x.text == y.text &&
+             x.expect_status == y.expect_status && x.expect == y.expect &&
+             x.expect2 == y.expect2 && x.expect3 == y.expect3;
+    }
+    CHECK(same);
+  }
+  std::remove("trace_rt.trace");
+}
+
+TEST(trace_rejects_truncated_file) {
+  const auto t = generate_trace(TraceKind::Seek, 1, doc64k(), trace_plan(65536));
+  CHECK(write_trace("trace_trunc.trace", t));
+  const auto full = slurp("trace_trunc.trace");
+  std::ofstream("trace_trunc.trace", std::ios::binary | std::ios::trunc)
+      .write(full.data(), static_cast<std::streamsize>(full.size() / 2));
+  CHECK(!read_trace("trace_trunc.trace").has_value());
+  std::ofstream("trace_trunc.trace", std::ios::binary | std::ios::trunc) << "NOPE";
+  CHECK(!read_trace("trace_trunc.trace").has_value());
+  CHECK(!read_trace("does-not-exist.trace").has_value());
+  std::remove("trace_trunc.trace");
+}

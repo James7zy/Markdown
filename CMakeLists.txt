@@ -1,0 +1,68 @@
+cmake_minimum_required(VERSION 3.28)
+project(markdow LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+set(CMAKE_CXX_FLAGS_RELEASE "-O2 -DNDEBUG")
+add_compile_options(-Wall -Wextra)
+
+# L2: OS/ISA-neutral core (ADR-0002)
+add_library(markdow_core STATIC
+  src/buffer/flat_buffer.cpp)
+target_include_directories(markdow_core PUBLIC src)
+
+# L1: platform backend selected by target OS, never by #ifdef in core code
+if(WIN32)
+  message(FATAL_ERROR "platform/win32 backend arrives in S-002")
+else()
+  add_library(markdow_platform STATIC src/platform/posix/platform_posix.cpp)
+endif()
+target_include_directories(markdow_platform PUBLIC src)
+
+# Neutral harness library (everything in benchmarks/buffer except main.cpp)
+add_library(markdow_harness STATIC
+  benchmarks/buffer/docgen.cpp
+  benchmarks/buffer/trace.cpp
+  benchmarks/buffer/verify.cpp
+  benchmarks/buffer/registry.cpp)
+target_include_directories(markdow_harness PUBLIC benchmarks)
+target_link_libraries(markdow_harness PUBLIC markdow_core)
+
+string(TOUPPER "${CMAKE_BUILD_TYPE}" _bt)
+add_executable(markdow-bench benchmarks/buffer/main.cpp)
+target_link_libraries(markdow-bench PRIVATE markdow_harness markdow_platform)
+target_compile_definitions(markdow-bench PRIVATE
+  MARKDOW_BUILD_FLAGS="${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${_bt}}")
+
+add_executable(markdow-unit
+  tests/unit/test_main.cpp
+  tests/unit/test_utf8.cpp
+  tests/unit/test_flat_buffer.cpp
+  tests/unit/test_docgen.cpp
+  tests/unit/test_trace.cpp
+  tests/unit/test_verify.cpp)
+target_include_directories(markdow-unit PRIVATE tests/unit)
+target_link_libraries(markdow-unit PRIVATE markdow_harness)
+
+enable_testing()
+add_test(NAME unit COMMAND markdow-unit)
+
+# CLI gate self-test (spec A3/A4): generated 64 KiB fixture
+set(_fx ${CMAKE_BINARY_DIR}/fixture)
+add_test(NAME gen_64k COMMAND markdow-bench gen --out ${_fx} --size 64k --seed 1)
+set_tests_properties(gen_64k PROPERTIES FIXTURES_SETUP fx64k)
+foreach(kind typing random seek mixed)
+  add_test(NAME cli_check_flat_${kind} COMMAND markdow-bench check --impl flat
+    --doc ${_fx}/doc-64k-s1.md --trace ${_fx}/64k-s1-${kind}.trace)
+  set_tests_properties(cli_check_flat_${kind} PROPERTIES FIXTURES_REQUIRED fx64k)
+endforeach()
+add_test(NAME cli_check_drop_edit COMMAND markdow-bench check --impl flat
+  --doc ${_fx}/doc-64k-s1.md --trace ${_fx}/64k-s1-random.trace --fault drop-edit:10)
+add_test(NAME cli_check_line_off COMMAND markdow-bench check --impl flat
+  --doc ${_fx}/doc-64k-s1.md --trace ${_fx}/64k-s1-seek.trace --fault line-off:1)
+set_tests_properties(cli_check_drop_edit cli_check_line_off PROPERTIES
+  FIXTURES_REQUIRED fx64k WILL_FAIL TRUE)
