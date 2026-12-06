@@ -1,8 +1,12 @@
+#include <algorithm>
+#include <cstdio>
+
 #include "buffer/docgen.hpp"
 #include "buffer/flat_buffer.hpp"
 #include "buffer/hash.hpp"
 #include "buffer/registry.hpp"
 #include "buffer/trace.hpp"
+#include "buffer/utf8.hpp"
 #include "buffer/verify.hpp"
 #include "test.hpp"
 
@@ -79,3 +83,81 @@ TEST(verify_clean_faulty_wrapper_passes) {
   FaultyBuffer b(inner, FaultKind::None, 1);
   CHECK(replay_and_verify(b, doc64k(), t).ok);
 }
+
+// ---- Review F1: each mutant breaks exactly one spec bullet of the TextBuffer contract.
+// The benchmark traces (random, seek) must catch every one; otherwise a candidate with
+// that bug would get correct=1.
+namespace {
+enum class Mut { LineOfEofNone, LineOfEofAfterNewline, LineOfPastEndLast, LineStartPastEndSize,
+                 ReadClampsEnd, ReadSwapsReversed, SkipUtf8Check, Utf8BeforeBoundary, UndoEmptyOk };
+
+class MutantBuffer final : public TextBuffer {
+ public:
+  explicit MutantBuffer(Mut m) : m_(m) {}
+  void load(std::string bytes) override { f_.load(std::move(bytes)); }
+  EditStatus replace(uint64_t s, uint64_t e, std::string_view b) override {
+    if (m_ == Mut::Utf8BeforeBoundary && s <= e && e <= f_.size() && !is_valid_utf8(b))
+      return EditStatus::InvalidUtf8;
+    if (m_ == Mut::SkipUtf8Check && !is_valid_utf8(b)) {
+      if (s > e || e > f_.size()) return EditStatus::OutOfRange;
+      if (!is_char_boundary(f_.bytes(), s) || !is_char_boundary(f_.bytes(), e)) return EditStatus::NotCharBoundary;
+      return f_.replace(s, e, "?") == EditStatus::Ok ? EditStatus::Ok : EditStatus::Ok;
+    }
+    return f_.replace(s, e, b);
+  }
+  EditStatus undo() override {
+    const EditStatus st = f_.undo();
+    return m_ == Mut::UndoEmptyOk ? EditStatus::Ok : st;
+  }
+  uint64_t size() const override { return f_.size(); }
+  uint64_t line_count() const override { return f_.line_count(); }
+  std::optional<uint64_t> line_start(uint64_t l) const override {
+    if (m_ == Mut::LineStartPastEndSize && l == f_.line_count()) return f_.size();
+    return f_.line_start(l);
+  }
+  std::optional<uint64_t> line_of(uint64_t o) const override {
+    const uint64_t n = f_.size();
+    if (m_ == Mut::LineOfEofNone && o == n) return std::nullopt;
+    if (m_ == Mut::LineOfEofAfterNewline && o == n && n > 0 && f_.bytes().back() == '\n')
+      return f_.line_count() - 2;
+    if (m_ == Mut::LineOfPastEndLast && o > n) return f_.line_count() - 1;
+    return f_.line_of(o);
+  }
+  std::string read(uint64_t s, uint64_t e) const override {
+    if (m_ == Mut::ReadClampsEnd && s <= e && e > f_.size()) return f_.read(std::min(s, f_.size()), f_.size());
+    if (m_ == Mut::ReadSwapsReversed && s > e) return f_.read(e, s);
+    return f_.read(s, e);
+  }
+
+ private:
+  Mut m_;
+  FlatBuffer f_;
+};
+
+bool caught(Mut m, TraceKind k) {
+  const auto t = generate_trace(k, 1, doc64k(), trace_plan(65536));
+  MutantBuffer b(m);
+  return !replay_and_verify(b, doc64k(), t).ok;
+}
+}  // namespace
+
+TEST(verify_random_catches_contract_mutants) {
+  for (Mut m : {Mut::LineOfEofNone, Mut::LineOfEofAfterNewline, Mut::LineOfPastEndLast,
+                Mut::LineStartPastEndSize, Mut::ReadClampsEnd, Mut::ReadSwapsReversed,
+                Mut::SkipUtf8Check, Mut::Utf8BeforeBoundary, Mut::UndoEmptyOk}) {
+    const bool c = caught(m, TraceKind::Random);
+    if (!c) std::fprintf(stderr, "  random trace missed mutant %d\n", static_cast<int>(m));
+    CHECK(c);
+  }
+}
+
+TEST(verify_seek_catches_query_mutants) {
+  for (Mut m : {Mut::LineOfEofNone, Mut::LineOfPastEndLast, Mut::LineStartPastEndSize,
+                Mut::ReadClampsEnd, Mut::ReadSwapsReversed}) {
+    const bool c = caught(m, TraceKind::Seek);
+    if (!c) std::fprintf(stderr, "  seek trace missed mutant %d\n", static_cast<int>(m));
+    CHECK(c);
+  }
+}
+
+TEST(verify_typing_catches_undo_on_empty) { CHECK(caught(Mut::UndoEmptyOk, TraceKind::Typing)); }

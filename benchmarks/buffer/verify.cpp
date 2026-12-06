@@ -36,6 +36,8 @@ VerifyResult mismatch(uint64_t i, const Op& op, const char* what, uint64_t expec
 }  // namespace
 
 VerifyResult replay(TextBuffer& buf, const Trace& t, std::vector<uint64_t>* op_ns) {
+  uint64_t max_undos = 0;
+  for (const Op& op : t.ops) max_undos += op.type == OpType::Replace;
   for (uint64_t i = 0; i < t.ops.size(); ++i) {
     const Op& op = t.ops[i];
     uint64_t actual = 0;
@@ -61,7 +63,12 @@ VerifyResult replay(TextBuffer& buf, const Trace& t, std::vector<uint64_t>* op_n
         continue;
       }
       case OpType::UndoAll: {
+        // Bounded: there can be no more undo records than edits in the trace. A buffer that keeps
+        // answering Ok would otherwise hang the gate.
+        uint64_t undos = 0;
         while (buf.undo() == EditStatus::Ok) {
+          if (++undos > max_undos)
+            return mismatch(i, op, "undo still returns Ok after more undos than edits;", max_undos, undos);
         }
         const uint64_t h = hash_buffer(buf);
         if (h != op.expect) return mismatch(i, op, "hash after undoing all edits", op.expect, h);

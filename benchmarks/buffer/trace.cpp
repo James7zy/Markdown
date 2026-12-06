@@ -109,6 +109,53 @@ struct Typist {
   uint64_t steps = 0;
 };
 
+// Edge probes for the spec's boundary semantics (review F1): EOF and past-the-end queries,
+// reversed and over-long reads, invalid UTF-8, validation order, and a trailing-newline EOF.
+void probe_step(Recorder& r, bool edits) {
+  auto& g = r.rng();
+  const auto& bytes = r.ref().bytes();
+  const uint64_t size = bytes.size();
+  const uint64_t lines = r.ref().line_count();
+  switch (g.below(edits ? 9 : 6)) {
+    case 0: r.line_of(size); break;
+    case 1: r.line_of(size + 1 + g.below(3)); break;
+    case 2: r.line_start(lines); break;
+    case 3: r.line_start(lines - 1); break;
+    case 4: {
+      const uint64_t a = g.below(size + 1);
+      r.read(a, size + 1 + g.below(8));
+      break;
+    }
+    case 5: {
+      if (size == 0) { r.read(1, 0); break; }
+      const uint64_t a = g.below(size);
+      const uint64_t b = a + 1 + g.below(std::min<uint64_t>(64, size - a));
+      r.read(b, a);
+      break;
+    }
+    case 6: {  // invalid UTF-8 at a valid boundary
+      const uint64_t at = r.random_offset();
+      r.replace(at, at, g.below(2) ? std::string("\xC3") : std::string("\xC0\x80", 2));
+      break;
+    }
+    case 7: {  // invalid UTF-8 *and* a bad position: range and boundary errors win over UTF-8
+      const uint64_t from = g.below(size + 1);
+      uint64_t pos = from;
+      while (pos < size && pos < from + 4096 && static_cast<unsigned char>(bytes[pos]) < 0xC0) ++pos;
+      if (pos < size && static_cast<unsigned char>(bytes[pos]) >= 0xC0) r.replace(pos + 1, pos + 1, "\xC3");
+      else r.replace(size + 1, size + 1, "\xC3");
+      break;
+    }
+    default: {  // document ending in '\n': the empty last line owns offset size
+      r.replace(size, size, "\n");
+      r.line_of(r.ref().size());
+      r.line_start(r.ref().line_count() - 1);
+      r.undo();
+      break;
+    }
+  }
+}
+
 void typing_step(Recorder& r, Typist& t) {
   auto& g = r.rng();
   t.cursor = r.boundary_at(t.cursor);
@@ -133,6 +180,7 @@ void typing_step(Recorder& r, Typist& t) {
 
 void random_step(Recorder& r) {
   auto& g = r.rng();
+  if (g.below(100) < 2) return probe_step(r, true);
   const auto& bytes = r.ref().bytes();
   const uint64_t size = bytes.size();
   const uint64_t p = g.below(100);
@@ -183,6 +231,7 @@ void random_step(Recorder& r) {
 
 void seek_step(Recorder& r) {
   auto& g = r.rng();
+  if (g.below(100) < 2) return probe_step(r, false);
   const uint64_t p = g.below(100);
   const uint64_t lines = r.ref().line_count();
   if (p < 35) {
@@ -232,6 +281,7 @@ Trace generate_trace(TraceKind kind, uint64_t seed, const std::string& doc, Trac
   Recorder r(doc, seed * 4 + static_cast<uint64_t>(kind));
   Typist typist;
   typist.cursor = *r.ref().line_start(r.ref().line_count() / 2);
+  if (kind != TraceKind::Seek) r.undo();  // undo on an empty stack must be NothingToUndo
   for (uint64_t i = 0; i < plan.ops; ++i) {
     TraceKind k = kind;
     if (k == TraceKind::Mixed) k = static_cast<TraceKind>(r.rng().below(3));
