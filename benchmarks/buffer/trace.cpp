@@ -203,7 +203,10 @@ void random_step(Recorder& r) {
     r.replace(a, r.boundary_at(a + 1 + g.below(256)), "");
   } else if (p < 65) {
     const uint64_t a = edit_pos();
-    r.replace(a, r.boundary_at(a + 1 + g.below(64)), r.random_text(6));
+    // Separate statements: argument evaluation order is unspecified, and both draw from the RNG.
+    const uint64_t b = r.boundary_at(a + 1 + g.below(64));
+    std::string text = r.random_text(6);
+    r.replace(a, b, std::move(text));
   } else if (p < 70) {  // deliberately invalid edits
     if (g.below(2) == 0) {
       const uint64_t from = g.below(size + 1);

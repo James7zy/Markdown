@@ -98,3 +98,23 @@ TEST(trace_rejects_truncated_file) {
   CHECK(!read_trace("does-not-exist.trace").has_value());
   std::remove("trace_trunc.trace");
 }
+
+// Review F3: datasets must be byte-identical on every compiler and platform (ADR-0002 rule 2).
+// Golden FNV-1a 64 hashes of the serialized 64k seed-1 fixture. If the generator changes on
+// purpose, update these values in the same commit and say why.
+TEST(trace_golden_hashes_64k_seed1) {
+  CHECK_EQ(fnv1a64(doc64k()), 0x46fbbed57a934ca3ull);
+  const struct { TraceKind kind; uint64_t hash; } golden[] = {
+      {TraceKind::Typing, 0x209062401e9b5024ull},
+      {TraceKind::Random, 0x5f1049fd78a478a7ull},
+      {TraceKind::Seek, 0x35075e79b72153dfull},
+      {TraceKind::Mixed, 0xe58dd73e58c79c16ull},
+  };
+  for (const auto& g : golden) {
+    CHECK(write_trace("trace_golden.trace", generate_trace(g.kind, 1, doc64k(), trace_plan(65536))));
+    const uint64_t h = fnv1a64(slurp("trace_golden.trace"));
+    if (h != g.hash) std::fprintf(stderr, "  %s: 0x%016llx\n", kind_name(g.kind), static_cast<unsigned long long>(h));
+    CHECK_EQ(h, g.hash);
+  }
+  std::remove("trace_golden.trace");
+}
