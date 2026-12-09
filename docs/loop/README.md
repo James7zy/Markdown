@@ -1,16 +1,16 @@
 # Loop Engineering 设计（markdow）
 
-项目治理见 [CLAUDE.md](../../CLAUDE.md)。里程碑、切片顺序与进度以 Linear 为准（团队与项目见 [CONTEXT.md](../../CONTEXT.md)）。本协议由 Hypervisor 项目的三环协议迁移而来，按 [Markdown 工程闭环案例](../../research/program.md) 强化了性能实验。
+项目治理见 [CLAUDE.md](../../CLAUDE.md)。里程碑、切片顺序与进度以 Jira 为准（项目 `MKD`，见 [CONTEXT.md](../../CONTEXT.md)）。本协议由 Hypervisor 项目的三环协议迁移而来，按 [Markdown 工程闭环案例](../../research/program.md) 强化了性能实验。
 
 ## 目标与结束条件
 
-以 Delivery、Quality、Evolution 三个不同频率的工程闭环分别优化功能交付、产品质量（含性能）和研发系统本身。复用三专家与三类反馈机制，不增加常驻 agent。切片满足合入条件后同步对应 Linear issue；里程碑收尾时复核能力缺口。
+以 Delivery、Quality、Evolution 三个不同频率的工程闭环分别优化功能交付、产品质量（含性能）和研发系统本身。复用三专家与三类反馈机制，不增加常驻 agent。切片满足合入条件后同步对应 Jira issue；里程碑收尾时复核能力缺口。
 
 ## 宪法（优先级高于 loop 一切偏好）
 
 1. 遵守 CLAUDE.md：ponytail 最小完整改动、Benchmark First、中文文档与 Mermaid 架构图、`.claude/` 不入库。
 2. 已接受 ADR 与架构边界优先，不能以精简为由削弱；尤其是 [ADR-0002](../adr/0002-platform-arch-layering.md) 的核心中立规则。
-3. 架构师按授权裁定 issue 关闭、范围与优先级，并负责**新增需求**：新需求先写入 Linear（附动机、验收行为、所属里程碑），再进入切片。范围变更须在执行前写入 ADR、spec 或报告。
+3. 架构师按授权裁定 issue 关闭、范围与优先级，并负责**新增需求**：新需求先写入 Jira（附动机、验收行为、所属里程碑），再进入切片。范围变更须在执行前写入 ADR、spec 或报告。
 4. 正确性门禁不可为性能让步；候选目标不是实测结果。
 
 ## 协议入口
@@ -25,13 +25,13 @@
 
 | 闭环 | 优化对象 | 触发 | 结束 |
 |---|---|---|---|
-| Delivery | 编辑器功能交付 | Linear 中下一个已批准切片 | 必需门禁与 review 通过、合入并交接，或触发护栏停止 |
+| Delivery | 编辑器功能交付 | Jira 中下一个已批准切片 | 必需门禁与 review 通过、合入并交接，或触发护栏停止 |
 | Quality | 正确性、性能与验证可信度 | 回归、缺陷、验证盲区、性能实验、里程碑复核 | 反例消失且回归保护建立；性能候选保留或回退有证据 |
 | Evolution | Agent、Skills、规则与 Harness | 同类失败重复两次，或每 5 个切片复盘 | 对照评估有证据且用户批准采用或拒绝 |
 
 ```mermaid
 flowchart TD
-    U["用户与 Linear：目标、授权、优先级"] --> DL["Delivery：功能交付"]
+    U["用户与 Jira：目标、授权、优先级"] --> DL["Delivery：功能交付"]
     DL -->|"缺陷、验证盲区、性能假设"| QL["Quality：正确性与性能"]
     DL -->|"重复失败与成本"| EV["Evolution：研发系统"]
     QL -->|"流程缺陷与证据"| EV
@@ -54,7 +54,7 @@ flowchart TD
 
 | 角色 | 职责 | 强制关卡 |
 |---|---|---|
-| 架构师 | ponytail 执法；spec/plan 评审；code review；ADR 把关；核心中立执法；**新增需求并同步 Linear**；项目有利型技术决策径行裁定并记录 | ① 切片开工前 spec 批准 ② 合入前 review 阻塞 |
+| 架构师 | ponytail 执法；spec/plan 评审；code review；ADR 把关；核心中立执法；**新增需求并同步 Jira**；项目有利型技术决策径行裁定并记录 | ① 切片开工前 spec 批准 ② 合入前 review 阻塞 |
 | 高级研发工程师 | 按批准的 plan 实现切片，提交可复验的改动与自测证据 | 关卡①通过后开工 |
 | 测试专家 | 独立验收：边界、UTF-8 / CRLF / EOF、撤销、并发、性能噪声 | 必需门禁失败或缺本片证据时阻塞合入 |
 
@@ -88,7 +88,7 @@ flowchart TD
 
 - 单切片 subagent 派发上限约 5 次。
 - 连续 2 次修复仍未通过门禁，停止该切片，记录失败证据，交用户裁决。
-- 切片完成并交接后，按 Linear 路线图继续开发。
+- 切片完成并交接后，按 Jira 路线图继续开发。
 - 协议修改由用户决定。
 
 ## 分支与产物
@@ -96,13 +96,13 @@ flowchart TD
 - 分支规则见 CLAUDE.md（`develop` 集成、`feature/<名称>` 线性合回、loop 不碰 `master`）。
 - 切片报告（中文）写入 `docs/reports/`：commit、门禁结果原文摘录、架构师评审结论、已知缺口、下一步。
 - 已实现特性的用法、原理与验证证据写入 `docs/devlog/`，与报告互链。
-- 切片、合并或报告完成后，同步 Linear issue 状态，评论 commit、门禁结果与报告链接。同步失败时在报告中说明。
+- 切片、合并或报告完成后，同步 Jira issue 状态，评论 commit、门禁结果与报告链接。同步失败时在报告中说明。
 
-## Linear 约定
+## Jira 约定
 
 - 标签：`Feature`（功能）、`Quality`（质量任务）、`Verification Gap`（能力已实现但缺关闭证据）、`Experiment`（AutoResearch 性能实验）。不混用；质量任务与验证缺口不当作功能任务排期。
 - 每个 issue 写明：动机、验收行为、可能的假阳性、必需门禁、所属里程碑。
-- 架构师新增需求时直接在 Linear 创建 issue，并在相关 spec 或报告中链接。
+- 架构师新增需求时直接在 Jira 创建 issue，并在相关 spec 或报告中链接。
 
 ## 调度与度量（试行）
 

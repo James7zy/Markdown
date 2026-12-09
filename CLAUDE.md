@@ -8,10 +8,10 @@
 
 1. 本文件与 [CONTEXT.md](CONTEXT.md)
 2. [Loop 共同治理](docs/loop/README.md)，再按任务类型读 [Delivery](docs/loop/delivery.md) / [Quality](docs/loop/quality.md) / [Evolution](docs/loop/evolution.md)
-3. 当前 Linear issue（团队与项目见 CONTEXT.md）
+3. 当前 Jira issue（项目 `MKD`，见 CONTEXT.md）
 4. 对应 spec / plan（`docs/specs/`、`docs/plans/`）、相关 ADR（`docs/adr/`）、上一切片报告（`docs/reports/`）
 
-Git 与 Linear 是长期状态；对话只是临时运行状态。
+Git 与 Jira 是长期状态；对话只是临时运行状态。
 
 ## 治理规则
 
@@ -20,7 +20,7 @@ Git 与 Linear 是长期状态；对话只是临时运行状态。
 - **正确性是强制门禁，性能是多维度量**：不用单一综合分数。
 - **ADR 优先**：已接受 ADR 与架构边界不能以精简为由削弱；触及架构边界或排序的新决策先落 ADR。
 - **中文文档**：spec、plan、ADR、报告、devlog 用中文；架构图用 Mermaid。代码、标识符与提交信息用英文。
-- **范围锁**：范围变更须在执行前写入 ADR、spec 或报告。新需求由架构师角色新增并同步到 Linear。
+- **范围锁**：范围变更须在执行前写入 ADR、spec 或报告。新需求由架构师角色新增并同步到 Jira。
 - **协议修改由用户决定**。
 
 ## 分支

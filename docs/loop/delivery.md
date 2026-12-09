@@ -32,11 +32,11 @@ superpowers 插件仅在本工程启用（`.claude/settings.json`，不入库）
 
 ```mermaid
 sequenceDiagram
-    participant U as 用户 / Linear
+    participant U as 用户 / Jira
     participant A as 架构师
     participant D as 高级研发工程师
     participant T as 测试专家（新 subagent）
-    U->>A: Linear 中的下一个切片
+    U->>A: Jira 中的下一个切片
     A->>A: spec / plan，关卡① 批准
     A-->>D: 开工（feature/<名称>）
     D->>D: RED（失败测试）→ GREEN（最小实现）
@@ -45,7 +45,7 @@ sequenceDiagram
     T-->>A: 门禁结果与审查发现
     A->>A: 关卡② code review
     alt 全绿且 review 通过
-        A-->>U: 线性合入 develop，推送，同步 Linear
+        A-->>U: 线性合入 develop，推送，同步 Jira
     else 红或 review 不过
         A-->>D: 打回修复（计入 2-strike）
     end
@@ -54,10 +54,10 @@ sequenceDiagram
 ## 增量执行规则
 
 - 开工前在 spec 写明：目标、非目标、验收行为、可能的假阳性、必需门禁。
-- 每片独立上下文；新切片从 CLAUDE.md、CONTEXT.md、Linear、相关 ADR / spec / plan 与上一份报告恢复。
+- 每片独立上下文；新切片从 CLAUDE.md、CONTEXT.md、Jira、相关 ADR / spec / plan 与上一份报告恢复。
 - 测试专家从待验 commit 独立取证，记录 commit、命令、环境（编译器版本、OS、CPU）、结果、日志位置与未运行项。研发自测不能替代独立验收。
 - 合入前确认验收与 review 对应最终提交；rebase 或代码变化后重新评审差异并复跑必需门禁。
-- 区分“切片可合入”与“能力可关闭”：上层能力缺证据则 Linear issue 保持进行中。
+- 区分“切片可合入”与“能力可关闭”：上层能力缺证据则 Jira issue 保持进行中。
 - 当前切片内的失败由 Delivery 修复，不得转入 Quality 以重置预算。
 
 ## 与其他闭环的交接
