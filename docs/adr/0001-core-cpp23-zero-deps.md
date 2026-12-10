@@ -27,3 +27,5 @@
 ## 复议条件
 
 需要 fuzz（libFuzzer 需 clang）、硬件计数器、GUI 框架或 MSVC 成为主工具链时，各自另立 ADR，不在本 ADR 内放宽。
+
+> 2026-12-09 注：跟踪系统已从 Linear 迁到 Jira（项目 `MKD`），正文中的“Linear”按 Jira 理解，见 [ADR-0004](0004-first-release-requirements-and-acceptance.md)。

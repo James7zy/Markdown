@@ -45,3 +45,5 @@ Windows x86-64 是**产品**首发目标；Linux x86-64 是**开发 host**。Del
 - 首发即付出一层小接口的成本（约数十行），换取后续平台以“加后端”接入。
 - L2 / L3 可在 Linux host 上完整测试，Windows 专属行为（`MapViewOfFile`、`GetProcessMemoryInfo`、长路径、CRLF 默认）由 win32 后端的测试与 Windows 门禁覆盖。
 - 违反第 1 条“核心中立”的改动在关卡②直接打回。
+
+> 2026-12-09 注：跟踪系统已从 Linear 迁到 Jira（项目 `MKD`），正文中的“Linear”按 Jira 理解，见 [ADR-0004](0004-first-release-requirements-and-acceptance.md)。

@@ -38,7 +38,7 @@ sequenceDiagram
     participant T as 测试专家（新 subagent）
     U->>A: Jira 中的下一个切片
     A->>A: spec / plan，关卡① 批准
-    A-->>D: 开工（feature/<名称>）
+    A-->>D: 开工（feature/mkd-<单号>-<名称>）
     D->>D: RED（失败测试）→ GREEN（最小实现）
     D->>T: 待验 commit、复跑命令、预期观察
     T->>T: 独立复跑必需门禁，寻找反例

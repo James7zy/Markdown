@@ -18,24 +18,28 @@
 
 ## 切片与需求对应
 
-| 切片 | 需求 | 状态 |
-|---|---|---|
-| S-001 实验台：TextBuffer 接口、平坦参考实现、确定性数据集与轨迹、差分正确性门禁与故障注入、基准 runner、host 噪声基线 | MD-001（接口部分）、MD-002、MD-003、MD-004（Linux host 部分） | 已合入 `develop`，报告 [docs/reports/s001-buffer-harness.md](docs/reports/s001-buffer-harness.md) |
-| **MD-001 收口**：`ByteSource` 接口、按需读取、posix 字节源、`doc-1g`、绝对内存预算 | MD-001 | **下一切片**，依据 [ADR-0003](docs/adr/0003-byte-source-and-absolute-memory-budget.md) |
-| S-002 Windows 工具链：MinGW-w64 交叉构建、Wine 冒烟、win32 后端（含字节源、PeakWorkingSetSize / PrivateUsage 采集） | MD-018、MD-035（最小部分） | 待开始；需用户安装 MinGW-w64 与 Wine |
-| S-003 Piece Tree 候选 | MD-006 | 待开始 |
-| S-005 Experiment 001 裁定：Piece Tree 对 FlatBuffer、留出复核、`doc-1g` 内存门禁 | MD-007 | 待开始 |
-| S-006 真实 Windows 机器复测 | MD-004（Windows 部分） | MD-016 之前 |
-| Rope 候选 | MD-005 | 条件任务：仅当 Piece Tree 未过门禁时启动 |
+切片以 Jira 单号为准，不再单独编 S 号（[ADR-0004](docs/adr/0004-first-release-requirements-and-acceptance.md)）。分支命名 `feature/mkd-<单号>-<名称>`。
 
-S-001 关卡② 推迟的 F5–F8（故障自检断言退出码、`--fault` 未生效时报错、轨迹语义校验、results 行字段补全）尚未在 Jira 建单。
+| 顺序 | 切片 | Jira | 状态 |
+|---|---|---|---|
+| — | S-001（历史名称）实验台：TextBuffer 接口、平坦参考实现、确定性数据集与轨迹、差分门禁与故障注入、基准 runner、host 噪声基线 | MKD-63 MD-002、MKD-62 MD-003、MKD-61 MD-004（Linux host） | 已合入 `develop`，报告 [docs/reports/s001-buffer-harness.md](docs/reports/s001-buffer-harness.md) |
+| 1 | **MD-001 收口**：`ByteSource`、按需读取、posix 字节源、`doc-1g`、绝对内存预算；F5 故障自检断言退出码、F6 `--fault` 未生效时报错、F7 轨迹语义校验 | MKD-64 MD-001；F5–F7（待建单） | **下一切片**，依据 [ADR-0003](docs/adr/0003-byte-source-and-absolute-memory-budget.md) |
+| 2 | F8 results 行字段补全，然后 Windows 工具链：MinGW-w64 交叉构建、Wine 冒烟、win32 字节源、PeakWorkingSetSize / PrivateUsage 采集 | F8（待建单）；MKD-47 MD-018；MD-057（MD-035 最小部分，待建单） | 待开始；需用户安装 MinGW-w64 与 Wine |
+| 3 | Piece Tree 候选 | MKD-59 MD-006 | 待开始 |
+| 4 | 选型裁定：Piece Tree 对 FlatBuffer、留出复核、`doc-1g` 内存门禁 | MKD-58 MD-007 | 待开始 |
+| 5 | 首版 GUI 路径 | MD-008—010、MD-013、MD-015、MD-044 等 | 待开始 |
+| MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包 | MD-054（待建单）；MD-055（待建单）→ MKD-46 MD-019 | 待开始 |
+| 条件 | Rope 候选 | MKD-60 MD-005 | 仅当 Piece Tree 未过门禁时启动 |
+
+首版另有 MD-056 本地崩溃日志（从 MD-053 拆出，待建单）。
 
 ## 当前切片
 
-MD-001 收口（见 [ADR-0003](docs/adr/0003-byte-source-and-absolute-memory-budget.md) 的“切片顺序”）。顺序：MD-001 收口 → S-002 → S-003。环境：开发机 Linux x86-64，GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 与 Wine 未安装。
+MD-001 收口（MKD-64）。环境：开发机 Linux x86-64，GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 与 Wine 未安装。
 
 ## 关键决策
 
 - [ADR-0001](docs/adr/0001-core-cpp23-zero-deps.md)：C++23、CMake + Ninja、MinGW-w64 交叉编译 Windows、零第三方依赖。
 - [ADR-0002](docs/adr/0002-platform-arch-layering.md)：L2/L3 OS 与 ISA 中立；平台与架构差异只进后端目录。
 - [ADR-0003](docs/adr/0003-byte-source-and-absolute-memory-budget.md)：`ByteSource` 按需读取；与文件大小无关的 64 MiB 内存上限；只做 Piece Tree，Rope 作为备选；选型只在 Linux host 上测。
+- [ADR-0004](docs/adr/0004-first-release-requirements-and-acceptance.md)：首版需求补全与验收口径；北极星进 GUI 验收（Job Object 512 MiB 打开 2 GiB）；首版性能目标值（未实测，基线后冻结）；结单与拆单；切片改用 Jira 单号。

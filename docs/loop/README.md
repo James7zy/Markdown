@@ -93,7 +93,8 @@ flowchart TD
 
 ## 分支与产物
 
-- 分支规则见 CLAUDE.md（`develop` 集成、`feature/<名称>` 线性合回、loop 不碰 `master`）。
+- 分支规则见 CLAUDE.md（`develop` 集成、`feature/mkd-<单号>-<名称>` 线性合回、loop 不碰 `master`）。
+- 切片以 Jira 单号为准，不再单独编 S 号（S-001 为历史名称，见 ADR-0004）；报告标题写 MKD 单号。
 - 切片报告（中文）写入 `docs/reports/`：commit、门禁结果原文摘录、架构师评审结论、已知缺口、下一步。
 - 已实现特性的用法、原理与验证证据写入 `docs/devlog/`，与报告互链。
 - 切片、合并或报告完成后，同步 Jira issue 状态，评论 commit、门禁结果与报告链接。同步失败时在报告中说明。
