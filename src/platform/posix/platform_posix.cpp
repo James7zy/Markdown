@@ -1,8 +1,10 @@
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <sys/resource.h>
 #include <sys/utsname.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -11,22 +13,45 @@
 
 namespace markdow::platform {
 
-std::shared_ptr<const ByteSource> open_file_source(const std::string&) { return nullptr; }  // RED stub
+namespace {
 
-std::optional<std::string> read_file(const std::string& path) {
-  std::FILE* f = std::fopen(path.c_str(), "rb");
-  if (!f) return std::nullopt;
-  std::string out;
-  if (std::fseek(f, 0, SEEK_END) == 0) {
-    const long n = std::ftell(f);
-    if (n > 0) out.resize(static_cast<size_t>(n));
-    std::rewind(f);
+// Holds the descriptor for the session; reads with pread so concurrent readers need no seek state.
+class PosixFileSource final : public ByteSource {
+ public:
+  PosixFileSource(int fd, uint64_t size) : fd_(fd), size_(size) {}
+  ~PosixFileSource() override { ::close(fd_); }
+  PosixFileSource(const PosixFileSource&) = delete;
+  PosixFileSource& operator=(const PosixFileSource&) = delete;
+
+  uint64_t size() const override { return size_; }
+  bool read_at(uint64_t offset, std::span<char> out) const override {
+    if (offset > size_ || out.size() > size_ - offset) return false;
+    size_t done = 0;
+    while (done < out.size()) {  // pread may return short counts
+      const ssize_t n = ::pread(fd_, out.data() + done, out.size() - done, static_cast<off_t>(offset + done));
+      if (n < 0 && errno == EINTR) continue;
+      if (n <= 0) return false;  // error, or the file shrank (ADR-0003 §5 assumes it does not)
+      done += static_cast<size_t>(n);
+    }
+    return true;
   }
-  const size_t got = out.empty() ? 0 : std::fread(out.data(), 1, out.size(), f);
-  const bool ok = got == out.size() && !std::ferror(f);
-  std::fclose(f);
-  if (!ok) return std::nullopt;
-  return out;
+
+ private:
+  int fd_;
+  uint64_t size_;
+};
+
+}  // namespace
+
+std::shared_ptr<const ByteSource> open_file_source(const std::string& path) {
+  const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return nullptr;
+  struct stat st{};
+  if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+    ::close(fd);
+    return nullptr;
+  }
+  return std::make_shared<PosixFileSource>(fd, static_cast<uint64_t>(st.st_size));
 }
 
 bool write_file(const std::string& path, const std::string& bytes) {

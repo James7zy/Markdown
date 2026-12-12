@@ -12,6 +12,8 @@
 #include <cstdio>
 #include <ctime>
 #include <map>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -96,21 +98,35 @@ bool parse_fault(const std::string& s, FaultKind& kind, uint64_t& nth) {
 
 struct Inputs {
   std::unique_ptr<TextBuffer> buf;
-  std::string doc;
+  std::shared_ptr<const ByteSource> doc;
   Trace trace;
 };
+
+// FNV-1a of the source's bytes, read in 1 MiB chunks; nullopt on a read error.
+std::optional<uint64_t> hash_source(const ByteSource& src) {
+  std::string chunk(1u << 20, '\0');
+  uint64_t h = kFnvOffset;
+  for (uint64_t off = 0; off < src.size(); off += chunk.size()) {
+    const auto n = static_cast<size_t>(std::min<uint64_t>(chunk.size(), src.size() - off));
+    if (!src.read_at(off, std::span<char>(chunk.data(), n))) return std::nullopt;
+    h = fnv1a64(std::string_view(chunk.data(), n), h);
+  }
+  return h;
+}
 
 // Loads impl, document and trace; returns an exit code (0 = ok).
 int load_inputs(const Args& a, Inputs& in) {
   if (!a.count("impl") || !a.count("doc") || !a.count("trace")) return usage("needs --impl --doc --trace");
   in.buf = make_buffer(a.at("impl"));
   if (!in.buf) return usage("unknown --impl");
-  auto doc = platform::read_file(a.at("doc"));
-  if (!doc) return usage("cannot read --doc");
+  auto doc = platform::open_file_source(a.at("doc"));
+  if (!doc) return usage("cannot open --doc");
   auto trace = read_trace(a.at("trace"));
   if (!trace) return usage("cannot read --trace (missing, truncated or wrong format)");
-  if (fnv1a64(*doc) != trace->doc_hash) return usage("--doc does not match the trace's document hash");
-  in.doc = std::move(*doc);
+  const auto doc_hash = hash_source(*doc);
+  if (!doc_hash) return usage("cannot read --doc");
+  if (*doc_hash != trace->doc_hash) return usage("--doc does not match the trace's document hash");
+  in.doc = std::move(doc);
   in.trace = std::move(*trace);
   return 0;
 }
@@ -122,7 +138,7 @@ int cmd_check(const Args& a) {
   uint64_t nth = 1;
   if (a.count("fault") && !parse_fault(a.at("fault"), kind, nth)) return usage("bad --fault");
   FaultyBuffer buf(*in.buf, kind, nth);
-  const VerifyResult r = replay_and_verify(buf, memory_source(in.doc), in.trace);
+  const VerifyResult r = replay_and_verify(buf, in.doc, in.trace);
   std::printf("%s %s %s: %s\n", r.ok ? "PASS" : "FAIL", a.at("impl").c_str(), kind_name(in.trace.kind),
               r.message.c_str());
   return r.ok ? 0 : 1;
@@ -184,9 +200,9 @@ int cmd_run(const Args& a) {
 
   // Timed: open the file, load it, read the first 64-line source window.
   const auto t0 = Clock::now();
-  auto doc = platform::read_file(a.at("doc"));
-  if (!doc) return usage("cannot read --doc");
-  buf->load(memory_source(std::move(*doc)));  // temporary until GREEN
+  auto doc = platform::open_file_source(a.at("doc"));
+  if (!doc) return usage("cannot open --doc");
+  if (!buf->load(doc)) return usage("cannot read --doc");
   const std::string window = buf->read(0, buf->line_start(64).value_or(buf->size()));
   const auto t1 = Clock::now();
   const double open_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
