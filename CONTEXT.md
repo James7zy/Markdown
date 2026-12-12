@@ -23,8 +23,8 @@
 | 顺序 | 切片 | Jira | 状态 |
 |---|---|---|---|
 | — | S-001（历史名称）实验台：TextBuffer 接口、平坦参考实现、确定性数据集与轨迹、差分门禁与故障注入、基准 runner、host 噪声基线 | MKD-63 MD-002、MKD-62 MD-003、MKD-61 MD-004（Linux host） | 已合入 `develop`，报告 [docs/reports/s001-buffer-harness.md](docs/reports/s001-buffer-harness.md) |
-| 1 | **MD-001 收口**：`ByteSource`、按需读取、posix 字节源、`doc-1g`、绝对内存预算；F5 故障自检断言退出码、F6 `--fault` 未生效时报错、F7 轨迹语义校验 | MKD-64 MD-001；F5–F7（待建单） | **下一切片**，依据 [ADR-0003](docs/adr/0003-byte-source-and-absolute-memory-budget.md) |
-| 2 | F8 results 行字段补全，然后 Windows 工具链：MinGW-w64 交叉构建、Wine 冒烟、win32 字节源、PeakWorkingSetSize / PrivateUsage 采集 | F8（待建单）；MKD-47 MD-018；MD-057（MD-035 最小部分，待建单） | 待开始；需用户安装 MinGW-w64 与 Wine |
+| 1 | **MD-001 收口**：`ByteSource`、按需读取、posix 字节源、`doc-1g`、绝对内存预算；F5 故障自检断言退出码、F6 `--fault` 未生效时报错、F7 轨迹语义校验 | MKD-64 MD-001；MKD-65 F5、MKD-66 F6、MKD-67 F7 | 已合入 `develop`，报告 [docs/reports/mkd-64-byte-source.md](docs/reports/mkd-64-byte-source.md)；MKD-64 剩 BOM / 疑似二进制拒绝与只读视图合同 |
+| 2 | F8 results 行字段补全，然后 Windows 工具链：MinGW-w64 交叉构建、Wine 冒烟、win32 字节源、PeakWorkingSetSize / PrivateUsage 采集 | MKD-68 F8；MKD-47 MD-018；MD-057（MD-035 最小部分，待建单） | **下一切片**；需用户安装 MinGW-w64 与 Wine |
 | 3 | Piece Tree 候选 | MKD-59 MD-006 | 待开始 |
 | 4 | 选型裁定：Piece Tree 对 FlatBuffer、留出复核、`doc-1g` 内存门禁 | MKD-58 MD-007 | 待开始 |
 | 5 | 首版 GUI 路径 | MD-008—010、MD-013、MD-015、MD-044 等 | 待开始 |
@@ -35,7 +35,7 @@
 
 ## 当前切片
 
-MD-001 收口（MKD-64）。环境：开发机 Linux x86-64，GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 与 Wine 未安装。
+MKD-68 F8，然后 MKD-47 MD-018 Windows 工具链。环境：开发机 Linux x86-64，GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 与 Wine 未安装。
 
 ## 关键决策
 
