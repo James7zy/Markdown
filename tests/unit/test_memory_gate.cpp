@@ -34,6 +34,7 @@ class NoLoadBuffer final : public TextBuffer {
   bool load(std::shared_ptr<const ByteSource>) override { return false; }
   EditStatus replace(uint64_t, uint64_t, std::string_view) override { return EditStatus::OutOfRange; }
   EditStatus undo() override { return EditStatus::NothingToUndo; }
+  EditStatus redo() override { return EditStatus::NothingToRedo; }
   uint64_t size() const override { return 0; }
   uint64_t line_count() const override { return 1; }
   std::optional<uint64_t> line_start(uint64_t l) const override { return l == 0 ? std::optional<uint64_t>(0) : std::nullopt; }

@@ -124,6 +124,7 @@ class MutantBuffer final : public TextBuffer {
     const EditStatus st = f_.undo();
     return m_ == Mut::UndoEmptyOk ? EditStatus::Ok : st;
   }
+  EditStatus redo() override { return f_.redo(); }
   uint64_t size() const override { return f_.size(); }
   uint64_t line_count() const override { return f_.line_count(); }
   std::optional<uint64_t> line_start(uint64_t l) const override {

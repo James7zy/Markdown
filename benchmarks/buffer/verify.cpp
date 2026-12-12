@@ -110,6 +110,7 @@ EditStatus FaultyBuffer::replace(uint64_t s, uint64_t e, std::string_view b) {
 }
 
 EditStatus FaultyBuffer::undo() { return inner_.undo(); }
+EditStatus FaultyBuffer::redo() { return inner_.redo(); }
 uint64_t FaultyBuffer::size() const { return inner_.size(); }
 uint64_t FaultyBuffer::line_count() const { return inner_.line_count(); }
 

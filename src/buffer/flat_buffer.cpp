@@ -43,6 +43,8 @@ EditStatus FlatBuffer::undo() {
   return EditStatus::Ok;
 }
 
+EditStatus FlatBuffer::redo() { return EditStatus::NothingToRedo; }
+
 uint64_t FlatBuffer::size() const { return data_.size(); }
 
 void FlatBuffer::ensure_lines() const {

@@ -12,6 +12,7 @@ class FlatBuffer final : public TextBuffer {
   bool load(std::shared_ptr<const ByteSource> src) override;
   EditStatus replace(uint64_t start, uint64_t end, std::string_view bytes) override;
   EditStatus undo() override;
+  EditStatus redo() override;
   uint64_t size() const override;
   uint64_t line_count() const override;
   std::optional<uint64_t> line_start(uint64_t line) const override;

@@ -10,7 +10,7 @@
 
 namespace markdow {
 
-enum class EditStatus : uint8_t { Ok, OutOfRange, NotCharBoundary, InvalidUtf8, NothingToUndo };
+enum class EditStatus : uint8_t { Ok, OutOfRange, NotCharBoundary, InvalidUtf8, NothingToUndo, NothingToRedo };
 
 // Serialized form of "no value" for optional query results.
 inline constexpr uint64_t kNone = UINT64_MAX;
@@ -18,12 +18,16 @@ inline constexpr uint64_t kNone = UINT64_MAX;
 class TextBuffer {
  public:
   virtual ~TextBuffer() = default;
-  // Replaces the whole content with src's bytes and clears the undo stack. The buffer may keep src
+  // Replaces the whole content with src's bytes and clears the undo and redo stacks. The buffer may keep src
   // until the next load or its destruction. On a failed read returns false and is left empty.
   virtual bool load(std::shared_ptr<const ByteSource> src) = 0;
   // Replaces byte range [start, end) with bytes; records one undo entry unless rejected or a no-op.
+  // A recorded edit clears the redo stack (spec MKD-56).
   virtual EditStatus replace(uint64_t start, uint64_t end, std::string_view bytes) = 0;
+  // Reverts the last recorded edit and makes it available to redo().
   virtual EditStatus undo() = 0;
+  // Re-applies the last undone edit, which can then be undone again; NothingToRedo when there is none.
+  virtual EditStatus redo() = 0;
   virtual uint64_t size() const = 0;
   // Number of '\n' bytes plus one.
   virtual uint64_t line_count() const = 0;

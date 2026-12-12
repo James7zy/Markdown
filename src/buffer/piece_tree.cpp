@@ -198,6 +198,8 @@ EditStatus PieceTree::undo() {
   return EditStatus::Ok;
 }
 
+EditStatus PieceTree::redo() { return EditStatus::NothingToRedo; }
+
 std::optional<uint64_t> PieceTree::line_start(uint64_t line) const {
   if (line == 0) return 0;
   if (line >= line_count()) return std::nullopt;

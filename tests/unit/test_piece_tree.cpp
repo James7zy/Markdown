@@ -39,9 +39,13 @@ void differential(uint64_t block, uint64_t doc_size, uint64_t seed, int ops) {
   bench::SplitMix64 rng(seed * 7919 + block);
   for (int i = 0; i < ops; ++i) {
     EditStatus fs, ts;
-    if (rng.below(5) == 0) {
+    const uint64_t pick = rng.below(10);
+    if (pick < 2) {
       fs = flat.undo();
       ts = tree.undo();
+    } else if (pick < 4) {  // MKD-56 D4
+      fs = flat.redo();
+      ts = tree.redo();
     } else {
       const uint64_t s = rng.below(flat.size() + 2);
       const uint64_t e = s + rng.below(64);
@@ -139,6 +143,22 @@ TEST(piecetree_undo_keeps_no_copy) {
   (void)t.read(0, 1);  // the fixed 64 KiB read cache is not a copy; allocate it before measuring
   const uint64_t before = t.resident_bytes();
   CHECK(t.replace(0, t.size(), "") == EditStatus::Ok);
+  CHECK(t.resident_bytes() <= before + (64u << 10));
+  CHECK(t.undo() == EditStatus::Ok);
+  CHECK(t.read(0, t.size()) == doc);
+}
+
+TEST(piecetree_redo_keeps_no_copy) {  // MKD-56 D5
+  const std::string doc = bench::generate_document(4u << 20, 1);
+  PieceTree t;
+  CHECK(t.load(memory_source(doc)));
+  (void)t.read(0, 1);
+  const uint64_t before = t.resident_bytes();
+  CHECK(t.replace(0, t.size(), "") == EditStatus::Ok);
+  CHECK(t.undo() == EditStatus::Ok);
+  CHECK(t.resident_bytes() <= before + (64u << 10));
+  CHECK(t.redo() == EditStatus::Ok);
+  CHECK(t.size() == 0);
   CHECK(t.resident_bytes() <= before + (64u << 10));
   CHECK(t.undo() == EditStatus::Ok);
   CHECK(t.read(0, t.size()) == doc);
