@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# GUI smoke test under Wine + Xvfb (spec MKD-52 G1–G3, ADR-0005 §7): cross-builds markdow.exe, runs its
+# scripted --self-test against real window messages and saves screenshots to build-win/gui-shots/.
+# Functional evidence only: Wine cannot prove IME, DPI or Windows font rendering (Verification Gap).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/windows-env.sh
+TC=${MARKDOW_TOOLCHAIN:-$HOME/.local/opt/markdow-toolchain}
+XVFB=$TC/root/usr/bin/Xvfb
+[[ -x "$XVFB" ]] || { echo "FAIL: Xvfb missing; run scripts/bootstrap-toolchain.sh" >&2; exit 1; }
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+scripts/build-windows.sh >/dev/null
+scripts/build.sh >/dev/null  # host markdow-bench generates the large fixture
+EXE=build-win/markdow.exe
+[[ -f $EXE ]] || fail "markdow.exe not built"
+
+# G3: the GUI imports only system DLLs.
+allowed='^(KERNEL32|USER32|GDI32|ADVAPI32|SHELL32|OLE32|COMDLG32|IMM32|D2D1|DWRITE|PSAPI|msvcrt|api-ms-win-crt-[a-z0-9-]+)\.dll$'
+shopt -s nocasematch
+while read -r dll; do
+  [[ "$dll" =~ $allowed ]] || fail "markdow.exe imports $dll"
+done < <(x86_64-w64-mingw32-objdump -p "$EXE" | sed -n 's/^\s*DLL Name: //p')
+shopt -u nocasematch
+
+# A separate prefix for GUI runs; user32 needs zlib1.dll from system32 (WINEDLLPATH is not enough).
+export WINEPREFIX=$TC/wineprefix-gui
+if [[ ! -d "$WINEPREFIX/drive_c/windows/system32" ]]; then
+  "$WINE" wineboot -i >/dev/null 2>&1 || true
+fi
+cp -f "$TC/root/usr/x86_64-w64-mingw32/lib/zlib1.dll" "$WINEPREFIX/drive_c/windows/system32/"
+
+DISPLAY_NUM=${GUI_DISPLAY:-97}
+"$XVFB" ":$DISPLAY_NUM" -screen 0 1280x800x24 -nolisten tcp >/dev/null 2>&1 &
+XPID=$!
+trap 'kill $XPID 2>/dev/null || true; "$TC/root/usr/lib/wine/wineserver" -k 2>/dev/null || true' EXIT
+export DISPLAY=:$DISPLAY_NUM
+sleep 1
+
+# Fixtures in a fresh directory that Wine sees as a Windows path.
+work=$(mktemp -d "${TMPDIR:-/tmp}/markdow-gui.XXXXXX")
+mkdir -p "$work/out"
+printf 'a\r\nb\r\n' > "$work/crlf.md"
+printf '\xff\xfeh\x00i\x00' > "$work/utf16.md"
+printf 'text\x00more' > "$work/binary.bin"
+build/markdow-bench gen --out "$work/gen" --size 100m --seed 5 >/dev/null
+mv "$work/gen/doc-100m-s5.md" "$work/big.md"
+# Forward slashes: the script language uses backslash escapes, and Windows APIs accept "/".
+wdir=$("$WINE" winepath -w "$work" 2>/dev/null | tr -d '\r' | tr '\\' '/')
+sed "s|@DIR@|$wdir|g" scripts/gui-selftest.txt > "$work/script.txt"
+
+shots=build-win/gui-shots
+rm -rf "$shots" && mkdir -p "$shots"
+log="$work/log.txt"
+: > "$log"
+"$WINE" "$EXE" --self-test "$("$WINE" winepath -w "$work/script.txt" | tr -d '\r')" \
+  "$("$WINE" winepath -w "$log" | tr -d '\r')" >/dev/null 2>&1 &
+APP=$!
+taken=""
+while kill -0 $APP 2>/dev/null; do  # take a screenshot whenever the script announces one
+  while read -r name; do
+    [[ " $taken " == *" $name "* ]] && continue
+    xwd -root -silent -display ":$DISPLAY_NUM" > "$shots/$name.xwd" && taken+=" $name"
+    python3 scripts/xwd2png.py "$shots/$name.xwd" "$shots/$name.png" 2>/dev/null && rm -f "$shots/$name.xwd" || true
+  done < <(sed -n 's/^shot \([a-z0-9-]*\)$/\1/p' "$log")
+  sleep 0.3
+done
+wait $APP && rc=0 || rc=$?
+tr -d '\r' < "$log" | grep -v '^ok ' || true
+summary=$(tr -d '\r' < "$log" | tail -n1)
+[[ $rc -eq 0 && "$summary" == PASS:* ]] || fail "self-test rc=$rc: $summary"
+echo "screenshots:$taken (in $shots)"
+rm -rf "$work"
+echo "PASS: GUI self-test under Wine"

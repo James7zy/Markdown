@@ -1,0 +1,77 @@
+# GUI self-test (spec MKD-52 G1). @DIR@ becomes a Windows path with forward slashes (test-gui.sh);
+# arguments use backslash escapes (\n, \r, \t, \\).
+# New document, typing (Chinese, emoji), newline, backspace, undo/redo
+new
+expect-title 未命名 - markdow
+type # 标题\nHello 世界 😀
+expect-text # 标题\nHello 世界 😀
+expect-title *未命名 - markdow
+key back
+key back
+expect-text # 标题\nHello 世界
+cmd undo
+expect-text # 标题\nHello 世界 
+cmd redo
+expect-text # 标题\nHello 世界
+# Selection, copy, cut, paste with CRLF normalised to the document's LF
+key ctrl+home
+key shift+end
+cmd copy
+expect-clip # 标题
+key end
+clip \r\nline A\r\nline B
+cmd paste
+expect-text # 标题\nline A\nline B\nHello 世界
+key shift+up
+cmd cut
+expect-clip \nline B
+expect-text # 标题\nline A\nHello 世界
+cmd undo
+expect-text # 标题\nline A\nline B\nHello 世界
+# Find (case-insensitive) and go to line
+find hello
+expect-selection Hello
+goto 2
+expect-caret 9
+shot editing
+# Save as, then reopen and compare bytes
+saveas @DIR@/out/note.md
+expect-title note.md - markdow
+expect-dirty 0
+expect-file @DIR@/out/note.md|# 标题\nline A\nline B\nHello 世界
+open @DIR@/out/note.md
+expect-text # 标题\nline A\nline B\nHello 世界
+# CRLF document stays CRLF; save over the file we are reading, keep editing and undoing
+open @DIR@/crlf.md
+key ctrl+end
+type x\ny
+expect-text a\r\nb\r\nx\r\ny
+cmd save
+expect-file @DIR@/crlf.md|a\r\nb\r\nx\r\ny
+type z
+cmd undo
+cmd undo
+expect-text a\r\nb\r\nx\r\n
+cmd save
+expect-file @DIR@/crlf.md|a\r\nb\r\nx\r\n
+# A large file opens, scrolls and edits at both ends
+open @DIR@/big.md
+key ctrl+end
+type END
+key ctrl+home
+type START
+cmd save
+expect-dirty 0
+shot big
+# Refused files keep the current document
+expect-open-fails @DIR@/utf16.md
+expect-message UTF-16
+expect-open-fails @DIR@/binary.bin
+expect-message NUL
+expect-title big.md - markdow
+# A failed save leaves the document unsaved
+type more
+expect-save-fails @DIR@/missing/dir/x.md
+expect-dirty 1
+expect-message 保存失败
+quit

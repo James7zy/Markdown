@@ -1,0 +1,25 @@
+// Resource and command IDs for the Win32 shell (ADR-0005).
+#pragma once
+
+#define IDI_APP 1
+
+#define ID_FILE_NEW 1001
+#define ID_FILE_OPEN 1002
+#define ID_FILE_SAVE 1003
+#define ID_FILE_SAVE_AS 1004
+#define ID_FILE_EXIT 1005
+#define ID_EDIT_UNDO 1101
+#define ID_EDIT_REDO 1102
+#define ID_EDIT_CUT 1103
+#define ID_EDIT_COPY 1104
+#define ID_EDIT_PASTE 1105
+#define ID_EDIT_SELECT_ALL 1106
+#define ID_EDIT_FIND 1107
+#define ID_EDIT_FIND_NEXT 1108
+#define ID_EDIT_FIND_PREV 1109
+#define ID_EDIT_GOTO 1110
+#define ID_VIEW_WRAP 1201
+#define ID_VIEW_ZOOM_IN 1202
+#define ID_VIEW_ZOOM_OUT 1203
+#define ID_VIEW_ZOOM_RESET 1204
+#define ID_HELP_ABOUT 1301

@@ -3,3 +3,4 @@
 !/benchmarks/datasets/README.md
 /research/experiments/*/raw/
 /build-win/
+/dist/

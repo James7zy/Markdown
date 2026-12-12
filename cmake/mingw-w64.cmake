@@ -10,3 +10,6 @@ set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 # Self-contained executables: no libstdc++/libgcc/libwinpthread DLLs next to the .exe (spec MKD-47 W2).
 set(CMAKE_EXE_LINKER_FLAGS_INIT "-static")
+# windres preprocesses with the unsuffixed "x86_64-w64-mingw32-gcc", which only the alternatives system
+# provides; name the posix compiler explicitly.
+set(CMAKE_RC_FLAGS_INIT "--preprocessor=x86_64-w64-mingw32-gcc-posix --preprocessor-arg=-E --preprocessor-arg=-xc --preprocessor-arg=-DRC_INVOKED")

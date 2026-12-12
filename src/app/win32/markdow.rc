@@ -1,0 +1,31 @@
+#include <winuser.h>
+#include <winver.h>
+#include "resource.h"
+#include "app/win32/version.h"
+
+IDI_APP ICON "markdow.ico"
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "markdow.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION MARKDOW_VERSION_RC
+PRODUCTVERSION MARKDOW_VERSION_RC
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "080404b0"
+    BEGIN
+      VALUE "CompanyName", "markdow"
+      VALUE "FileDescription", "markdow Markdown editor"
+      VALUE "FileVersion", MARKDOW_VERSION_STR
+      VALUE "ProductName", "markdow"
+      VALUE "ProductVersion", MARKDOW_VERSION_STR
+      VALUE "OriginalFilename", "markdow.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0804, 1200
+  END
+END

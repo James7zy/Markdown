@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(markdow LANGUAGES CXX)
+project(markdow VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,6 +31,25 @@ else()
   add_library(markdow_platform STATIC src/platform/posix/platform_posix.cpp)
 endif()
 target_include_directories(markdow_platform PUBLIC src)
+
+# L4: Win32 shell (ADR-0005). Windows only; all editing logic lives in markdow_editor.
+if(WIN32)
+  enable_language(RC)
+  execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+                  OUTPUT_VARIABLE MARKDOW_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  if(NOT MARKDOW_COMMIT)
+    set(MARKDOW_COMMIT unknown)
+  endif()
+  add_executable(markdow WIN32
+    src/app/win32/main.cpp
+    src/app/win32/markdow.rc)
+  target_link_libraries(markdow PRIVATE markdow_editor markdow_platform
+    d2d1 dwrite imm32 comdlg32 ole32 shell32 user32 gdi32)
+  configure_file(src/app/win32/version.h.in ${CMAKE_BINARY_DIR}/generated/app/win32/version.h)
+  target_include_directories(markdow PRIVATE ${CMAKE_BINARY_DIR}/generated)
+  target_compile_definitions(markdow PRIVATE UNICODE _UNICODE)
+  target_link_options(markdow PRIVATE -municode)
+endif()
 
 # Neutral harness library (everything in benchmarks/buffer except main.cpp)
 add_library(markdow_harness STATIC
