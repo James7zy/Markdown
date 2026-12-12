@@ -77,13 +77,13 @@ bool drop_file_cache(const std::string& path) {
   return ok;
 }
 
-uint64_t peak_rss_kib() {
+MemoryStats memory_stats() {
+  MemoryStats m;
   rusage ru{};
-  if (::getrusage(RUSAGE_SELF, &ru) != 0) return 0;
-  return static_cast<uint64_t>(ru.ru_maxrss);  // KiB on Linux
+  if (::getrusage(RUSAGE_SELF, &ru) == 0 && ru.ru_maxrss > 0)
+    m.peak_rss_kib = static_cast<uint64_t>(ru.ru_maxrss);  // KiB on Linux
+  return m;
 }
-
-MemoryStats memory_stats() { return {}; }
 
 std::string os_name() {
   utsname u{};

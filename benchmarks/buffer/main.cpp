@@ -4,7 +4,8 @@
 //   fingerprint   prints a hash of what this build generates (64k seed-1 doc + traces + trace plans);
 //                 scripts/ensure-dataset.sh regenerates datasets whose stored fingerprint differs
 //   run   --impl NAME --doc FILE --trace FILE --rep N --experiment ID --commit SHA [--cold]
-//         prints one row matching the research/results.tsv header
+//         prints one row matching the research/results.tsv header; an incomplete row is an error (exit 2)
+//   header        prints the research/results.tsv header (spec MKD-68)
 // Exit codes: 0 pass, 1 verification failure, 2 usage or unreadable input.
 #include <algorithm>
 #include <chrono>
@@ -20,6 +21,7 @@
 #include "buffer/docgen.hpp"
 #include "buffer/hash.hpp"
 #include "buffer/registry.hpp"
+#include "buffer/result_row.hpp"
 #include "buffer/trace.hpp"
 #include "buffer/verify.hpp"
 #include "platform/platform.hpp"
@@ -165,6 +167,7 @@ std::string basename_no_ext(const std::string& path) {
 std::string tsv_safe(std::string s) {
   std::replace(s.begin(), s.end(), '\t', ' ');
   std::replace(s.begin(), s.end(), '\n', ' ');
+  std::replace(s.begin(), s.end(), '\r', ' ');
   return s;
 }
 
@@ -227,18 +230,30 @@ int cmd_run(const Args& a) {
   char date[32];
   const std::time_t now = std::time(nullptr);
   std::strftime(date, sizeof date, "%Y-%m-%dT%H:%M:%SZ", std::gmtime(&now));
-  std::printf(
-      "%s\t%s\t%s\t%s\t%s\t%016llx\t%s\t%016llx\t%llu\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%.3f\t%zu\t%llu\t%llu\t%llu\t%llu\t%llu\t%d\t%s\n",
-      date, a.at("experiment").c_str(), a.at("commit").c_str(), a.at("impl").c_str(),
-      basename_no_ext(a.at("doc")).c_str(), static_cast<unsigned long long>(trace->doc_hash),
-      kind_name(trace->kind), static_cast<unsigned long long>(trace_hash),
-      static_cast<unsigned long long>(trace->seed), a.at("rep").c_str(),
-      tsv_safe(platform::os_name()).c_str(), isa_name(), tsv_safe(platform::cpu_name()).c_str(),
-      tsv_safe("gcc " __VERSION__).c_str(), MARKDOW_BUILD_FLAGS, cold ? "cold" : "warm", open_ms, ns.size(),
-      static_cast<unsigned long long>(percentile(ns, 0.50)), static_cast<unsigned long long>(percentile(ns, 0.95)),
-      static_cast<unsigned long long>(percentile(ns, 0.99)),
-      static_cast<unsigned long long>(ns.empty() ? 0 : ns.back()),
-      static_cast<unsigned long long>(platform::peak_rss_kib()), correct ? 1 : 0, tsv_safe(note).c_str());
+  const auto u64 = [](uint64_t v) { return std::to_string(v); };
+  const auto hex = [](uint64_t v) {
+    char b[17];
+    std::snprintf(b, sizeof b, "%016llx", static_cast<unsigned long long>(v));
+    return std::string(b);
+  };
+  const auto kib = [&](std::optional<uint64_t> v) { return v ? u64(*v) : std::string("na"); };
+  char open_ms_s[32];
+  std::snprintf(open_ms_s, sizeof open_ms_s, "%.3f", open_ms);
+  const platform::MemoryStats mem = platform::memory_stats();
+  const auto row = format_result_row({
+      {"date", date}, {"experiment", a.at("experiment")}, {"commit", a.at("commit")}, {"impl", a.at("impl")},
+      {"dataset", basename_no_ext(a.at("doc"))}, {"dataset_hash", hex(trace->doc_hash)},
+      {"trace", kind_name(trace->kind)}, {"trace_hash", hex(trace_hash)}, {"seed", u64(trace->seed)},
+      {"rep", a.at("rep")}, {"os", tsv_safe(platform::os_name())}, {"isa", isa_name()},
+      {"cpu", tsv_safe(platform::cpu_name())}, {"compiler", tsv_safe("gcc " __VERSION__)},
+      {"flags", MARKDOW_BUILD_FLAGS}, {"cache", cold ? "cold" : "warm"}, {"open_ms", open_ms_s},
+      {"ops", u64(ns.size())}, {"p50_ns", u64(percentile(ns, 0.50))}, {"p95_ns", u64(percentile(ns, 0.95))},
+      {"p99_ns", u64(percentile(ns, 0.99))}, {"max_ns", u64(ns.empty() ? 0 : ns.back())},
+      {"peak_rss_kib", kib(mem.peak_rss_kib)}, {"peak_working_set_kib", kib(mem.peak_working_set_kib)},
+      {"private_usage_kib", kib(mem.private_usage_kib)}, {"correct", correct ? "1" : "0"},
+      {"note", tsv_safe(note)}});
+  if (!row) return usage(("result row incomplete: " + row.error()).c_str());
+  std::fputs((*row + "\n").c_str(), stdout);  // the only write to stdout: no half rows
   (void)window;
   return correct ? 0 : 1;
 }
@@ -253,5 +268,9 @@ int main(int argc, char** argv) {
   if (cmd == "check") return cmd_check(a);
   if (cmd == "run") return cmd_run(a);
   if (cmd == "fingerprint") return cmd_fingerprint();
+  if (cmd == "header") {
+    std::puts(result_header().c_str());
+    return 0;
+  }
   return usage("unknown command");
 }

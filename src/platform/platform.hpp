@@ -14,7 +14,6 @@ bool write_file(const std::string& path, const std::string& bytes);
 bool make_dirs(const std::string& path);
 // Evicts the file's pages from the OS cache so the next read is cold. Returns false if unsupported.
 bool drop_file_cache(const std::string& path);
-uint64_t peak_rss_kib();
 // Peak memory of this process (spec MKD-68). Fields a platform cannot measure stay empty.
 struct MemoryStats {
   std::optional<uint64_t> peak_rss_kib;          // Linux
