@@ -54,7 +54,7 @@ if ((QUICK == 0)); then
   if [[ -n "${CANDIDATES// }" ]]; then  # flat is the reference and exempt from the gate
     ensure_dataset 1g 1
     for kind in typing seek; do bench 1g 1 "$kind" warm "$CANDIDATES"; done
-    scripts/check-memory-gate.sh "$OUT"
+    scripts/check-memory-gate.sh "$OUT" "$COMMIT"
   fi
 fi
 echo "rows appended to $OUT"

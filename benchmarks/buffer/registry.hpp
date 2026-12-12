@@ -17,7 +17,7 @@ inline constexpr std::string_view kReferenceImpl = "flat";
 
 // Metadata gate (spec): loads 64 KiB into small and 4 MiB into large (generated, seed 1), touches
 // line_count() and read(0, 4096) on each, and reports whether large holds more than 64 KiB more
-// resident bytes than small.
+// resident bytes than small. A failed load or a wrong size() also counts as failing the gate.
 bool metadata_grows(TextBuffer& small, TextBuffer& large);
 
 }  // namespace markdow

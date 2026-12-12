@@ -1,5 +1,7 @@
 #include "buffer/registry.hpp"
 
+#include <optional>
+
 #include "buffer/docgen.hpp"
 #include "buffer/flat_buffer.hpp"
 
@@ -17,15 +19,16 @@ std::span<const std::string_view> buffer_names() {
 
 bool metadata_grows(TextBuffer& small, TextBuffer& large) {
   constexpr uint64_t kSlack = 64u << 10;
-  const auto touch = [](TextBuffer& b, uint64_t size) {
-    b.load(memory_source(bench::generate_document(size, 1)));
+  // A candidate that does not actually load the document fails the gate (gate-2 review).
+  const auto touch = [](TextBuffer& b, uint64_t size) -> std::optional<uint64_t> {
+    if (!b.load(memory_source(bench::generate_document(size, 1))) || b.size() != size) return std::nullopt;
     (void)b.line_count();
     (void)b.read(0, 4096);
     return b.resident_bytes();
   };
-  const uint64_t s = touch(small, 64u << 10);
-  const uint64_t l = touch(large, 4u << 20);
-  return l > s + kSlack;
+  const auto s = touch(small, 64u << 10);
+  const auto l = touch(large, 4u << 20);
+  return !s || !l || *l > *s + kSlack;
 }
 
 }  // namespace markdow

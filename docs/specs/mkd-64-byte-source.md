@@ -66,11 +66,11 @@ std::shared_ptr<const ByteSource> open_file_source(const std::string& path);
 ### 绝对内存门禁（基准，`scripts/benchmark.sh`）
 
 - 完整模式下，若 `IMPLS` 含 `flat` 以外的候选，生成 `doc-1g`（种子 1），对这些候选跑 `typing` 与 `seek`，再运行下面的检查脚本。
-- `scripts/check-memory-gate.sh FILE`：`results.tsv` 中 dataset 为 `doc-1g-*`、impl 不是 `flat` 的行，`peak_rss_kib` 超过 65536 即输出 `FAIL:` 并非零退出；否则输出 `PASS`。
+- `scripts/check-memory-gate.sh FILE [COMMIT]`：`results.tsv` 中 dataset 为 `doc-1g-*`、impl 不是 `flat`（给了 `COMMIT` 时还要求是该提交）的行，`peak_rss_kib` 不是正整数或超过 65536 即输出 `FAIL:` 并非零退出；一行都没有也判 `FAIL:`；否则输出 `PASS`。
 
 ### F5：故障自检断言退出码（MKD-65）
 
-`tests/scripts/expect_exit.sh CODE REGEX CMD...`：运行命令，要求退出码等于 `CODE` **且**标准输出首行匹配 `REGEX`，满足时输出 `PASS`，否则输出 `FAIL: ...`。两条故障自检（`drop-edit`、`line-off`）改用它，要求退出码 1 且首行匹配 `^FAIL flat `。
+`tests/scripts/expect_exit.sh CODE REGEX CMD...`：运行命令，要求退出码等于 `CODE` **且**输出首行（标准输出与标准错误合并后）匹配 `REGEX`，满足时输出 `PASS`，否则输出 `FAIL: ...`。两条故障自检（`drop-edit`、`line-off`）改用它，要求退出码 1 且首行匹配 `^FAIL flat `。
 
 ### F6：`--fault` 未生效时报错（MKD-66）
 
