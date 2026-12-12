@@ -33,24 +33,6 @@ std::string narrow(const std::wstring& w) {
   return s;
 }
 
-// Absolute path with forward slashes normalised; paths past MAX_PATH get the \\?\ prefix
-// so they work without the LongPathsEnabled policy (ADR-0004 §6, MD-021).
-std::wstring win_path(const std::string& utf8) {
-  std::wstring w = widen(utf8);
-  if (w.empty()) return w;
-  for (wchar_t& c : w)
-    if (c == L'/') c = L'\\';
-  if (w.rfind(L"\\\\?\\", 0) == 0) return w;
-  const DWORD n = ::GetFullPathNameW(w.c_str(), 0, nullptr, nullptr);
-  if (n == 0) return w;
-  std::wstring full(n, L'\0');
-  const DWORD got = ::GetFullPathNameW(w.c_str(), n, full.data(), nullptr);
-  full.resize(got);
-  if (full.size() < MAX_PATH) return full;
-  if (full.rfind(L"\\\\", 0) == 0) return L"\\\\?\\UNC\\" + full.substr(2);
-  return L"\\\\?\\" + full;
-}
-
 // Holds the handle for the session (ADR-0003 §1). Sharing READ|WRITE|DELETE lets other programs and our
 // own save path (MD-021) open or replace the file while we read it.
 class Win32FileSource final : public ByteSource {
@@ -86,11 +68,27 @@ class Win32FileSource final : public ByteSource {
 }  // namespace
 
 namespace win32 {
-std::wstring to_win_path(const std::string&) { return {}; }  // RED stub
+
+std::wstring to_win_path(const std::string& utf8) {
+  std::wstring w = widen(utf8);
+  if (w.empty()) return w;
+  for (wchar_t& c : w)
+    if (c == L'/') c = L'\\';
+  if (w.rfind(L"\\\\?\\", 0) == 0) return w;
+  const DWORD n = ::GetFullPathNameW(w.c_str(), 0, nullptr, nullptr);
+  if (n == 0) return w;
+  std::wstring full(n, L'\0');
+  const DWORD got = ::GetFullPathNameW(w.c_str(), n, full.data(), nullptr);
+  full.resize(got);
+  if (full.size() < kLongPathFrom || full.rfind(L"\\\\.\\", 0) == 0) return full;  // short, or a device path
+  if (full.rfind(L"\\\\", 0) == 0) return L"\\\\?\\UNC\\" + full.substr(2);
+  return L"\\\\?\\" + full;
+}
+
 }  // namespace win32
 
 std::shared_ptr<const ByteSource> open_file_source(const std::string& path) {
-  const std::wstring w = win_path(path);
+  const std::wstring w = win32::to_win_path(path);
   if (w.empty()) return nullptr;
   HANDLE h = ::CreateFileW(w.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -104,7 +102,7 @@ std::shared_ptr<const ByteSource> open_file_source(const std::string& path) {
 }
 
 bool write_file(const std::string& path, const std::string& bytes) {
-  HANDLE h = ::CreateFileW(win_path(path).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  HANDLE h = ::CreateFileW(win32::to_win_path(path).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (h == INVALID_HANDLE_VALUE) return false;
   size_t done = 0;
   bool ok = true;
@@ -119,7 +117,7 @@ bool write_file(const std::string& path, const std::string& bytes) {
 }
 
 bool make_dirs(const std::string& path) {
-  const std::wstring w = win_path(path);
+  const std::wstring w = win32::to_win_path(path);
   if (w.empty()) return false;
   // Create each missing ancestor; skip the \\?\ or drive prefix.
   size_t pos = w.rfind(L"\\\\?\\", 0) == 0 ? 4 : 0;
@@ -170,7 +168,8 @@ std::string cpu_name() {
     return "unknown";
   std::string s = narrow(name);
   const auto b = s.find_first_not_of(' ');
-  return b == std::string::npos ? "unknown" : s.substr(b);
+  if (b == std::string::npos) return "unknown";
+  return s.substr(b, s.find_last_not_of(' ') - b + 1);
 }
 
 }  // namespace markdow::platform

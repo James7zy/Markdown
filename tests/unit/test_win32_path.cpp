@@ -16,7 +16,7 @@ TEST(win_path_short_stays_plain) {
 }
 
 TEST(win_path_long_gets_prefix) {
-  for (size_t n : {kLongPathFrom, size_t{259}, size_t{260}, size_t{600}}) {
+  for (size_t n : {size_t{248}, size_t{259}, size_t{260}, size_t{600}}) {
     const std::wstring w = to_win_path(path_of_length(n));
     CHECK(w.rfind(L"\\\\?\\C:\\", 0) == 0);
     CHECK_EQ(w.size(), n + 4);
