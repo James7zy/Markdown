@@ -26,8 +26,8 @@
 | 1 | **MD-001 收口**：`ByteSource`、按需读取、posix 字节源、`doc-1g`、绝对内存预算；F5 故障自检断言退出码、F6 `--fault` 未生效时报错、F7 轨迹语义校验 | MKD-64 MD-001；MKD-65 F5、MKD-66 F6、MKD-67 F7 | 已合入 `develop`，报告 [docs/reports/mkd-64-byte-source.md](docs/reports/mkd-64-byte-source.md)；MKD-64 剩 BOM / 疑似二进制拒绝与只读视图合同 |
 | 2a | F8 结果行字段补全：带校验的结果行、Windows 内存预留列、表头守卫 | MKD-68 F8 | 已合入 `develop`，报告 [docs/reports/mkd-68-results-row.md](docs/reports/mkd-68-results-row.md) |
 | 2b | Windows 工具链：MinGW-w64 交叉构建、Wine 冒烟、win32 字节源、PeakWorkingSetSize / PrivateUsage 采集 | MKD-47 MD-018；MKD-69 MD-057 | 已合入 `develop`，报告 [docs/reports/mkd-47-windows-toolchain.md](docs/reports/mkd-47-windows-toolchain.md)；MKD-47 剩远端 CI |
-| 3 | Piece Tree 候选 | MKD-59 MD-006 | **下一切片** |
-| 4 | 选型裁定：Piece Tree 对 FlatBuffer、留出复核、`doc-1g` 内存门禁 | MKD-58 MD-007 | 待开始 |
+| 3 | Piece Tree 候选 | MKD-59 MD-006 | 已合入 `develop`，报告 [docs/reports/mkd-59-piece-tree.md](docs/reports/mkd-59-piece-tree.md)；doc-1g 峰值约 6.3 MiB；读失败上报归 MD-021 |
+| 4 | 选型裁定：Piece Tree 对 FlatBuffer、留出复核、`doc-1g` 内存门禁 | MKD-58 MD-007 | **下一切片** |
 | 5 | 首版 GUI 路径 | MD-008—010、MD-013、MD-015、MD-044 等 | 待开始 |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 待开始 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 仅当 Piece Tree 未过门禁时启动 |
@@ -36,7 +36,7 @@
 
 ## 当前切片
 
-MKD-59 MD-006 Piece Tree。必需门禁：`scripts/test.sh` 与 `scripts/test-windows.sh`（ADR-0002 §3）。环境：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
+MKD-58 MD-007 选型裁定（留出种子 9001 复核 + 选型 ADR）。必需门禁：`scripts/test.sh` 与 `scripts/test-windows.sh`（ADR-0002 §3）。环境：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
 
 ## 关键决策
 
