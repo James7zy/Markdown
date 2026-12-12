@@ -7,7 +7,7 @@
 
 namespace markdow {
 
-// Candidate implementations by name: "flat" now; "piece-tree" (S-003) and "rope" (S-004) later.
+// Candidate implementations by name: "flat" now; "piece-tree" (MKD-59) next, "rope" (MKD-60) only if needed.
 std::unique_ptr<TextBuffer> make_buffer(std::string_view name);
 
 // Every registered implementation name, the reference included.
