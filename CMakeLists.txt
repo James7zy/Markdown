@@ -13,7 +13,8 @@ add_compile_options(-Wall -Wextra)
 # L2: OS/ISA-neutral core (ADR-0002)
 add_library(markdow_core STATIC
   src/buffer/byte_source.cpp
-  src/buffer/flat_buffer.cpp)
+  src/buffer/flat_buffer.cpp
+  src/buffer/piece_tree.cpp)
 target_include_directories(markdow_core PUBLIC src)
 
 # L1: platform backend selected by target OS, never by #ifdef in core code
@@ -52,7 +53,8 @@ add_executable(markdow-unit
   tests/unit/test_byte_source.cpp
   tests/unit/test_file_source.cpp
   tests/unit/test_memory_gate.cpp
-  tests/unit/test_result_row.cpp)
+  tests/unit/test_result_row.cpp
+  tests/unit/test_piece_tree.cpp)
 if(WIN32)
   target_sources(markdow-unit PRIVATE tests/unit/test_win32_path.cpp)
 endif()
@@ -66,10 +68,13 @@ add_test(NAME unit COMMAND markdow-unit)
 set(_fx ${CMAKE_BINARY_DIR}/fixture)
 add_test(NAME gen_64k COMMAND markdow-bench gen --out ${_fx} --size 64k --seed 1)
 set_tests_properties(gen_64k PROPERTIES FIXTURES_SETUP fx64k)
-foreach(kind typing random seek mixed)
-  add_test(NAME cli_check_flat_${kind} COMMAND markdow-bench check --impl flat
-    --doc ${_fx}/doc-64k-s1.md --trace ${_fx}/64k-s1-${kind}.trace)
-  set_tests_properties(cli_check_flat_${kind} PROPERTIES FIXTURES_REQUIRED fx64k)
+foreach(impl flat piecetree)
+  foreach(kind typing random seek mixed)
+    add_test(NAME cli_check_${impl}_${kind} COMMAND markdow-bench check --impl ${impl}
+      --doc ${_fx}/doc-64k-s1.md --trace ${_fx}/64k-s1-${kind}.trace)
+    set_tests_properties(cli_check_${impl}_${kind} PROPERTIES FIXTURES_REQUIRED fx64k
+      PASS_REGULAR_EXPRESSION "^PASS ${impl} ")
+  endforeach()
 endforeach()
 # Fault self-tests must fail *verification*: exit code 1 and a "FAIL flat" line (spec F5, MKD-65).
 # A usage error (exit 2) or a fault that never fired (spec F6) must not count as a caught fault.
@@ -78,6 +83,10 @@ add_test(NAME cli_check_drop_edit COMMAND ${_ee} 1 "^FAIL flat " $<TARGET_FILE:m
   --doc ${_fx}/doc-64k-s1.md --trace ${_fx}/64k-s1-random.trace --fault drop-edit:10)
 add_test(NAME cli_check_line_off COMMAND ${_ee} 1 "^FAIL flat " $<TARGET_FILE:markdow-bench> check --impl flat
   --doc ${_fx}/doc-64k-s1.md --trace ${_fx}/64k-s1-seek.trace --fault line-off:1)
+# Spec MKD-59 P2: the planted fault is caught on the candidate too.
+add_test(NAME cli_check_piecetree_drop_edit COMMAND ${_ee} 1 "^FAIL piecetree " $<TARGET_FILE:markdow-bench> check --impl piecetree
+  --doc ${_fx}/doc-64k-s1.md --trace ${_fx}/64k-s1-random.trace --fault drop-edit:10)
+set_tests_properties(cli_check_piecetree_drop_edit PROPERTIES FIXTURES_REQUIRED fx64k PASS_REGULAR_EXPRESSION "^PASS")
 add_test(NAME cli_check_unknown_fault COMMAND ${_ee} 2 "bad --fault" $<TARGET_FILE:markdow-bench> check --impl flat
   --doc ${_fx}/doc-64k-s1.md --trace ${_fx}/64k-s1-random.trace --fault bogus:1)
 add_test(NAME cli_check_fault_never_fired COMMAND ${_ee} 2 "never fired" $<TARGET_FILE:markdow-bench> check --impl flat

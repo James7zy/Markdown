@@ -4,16 +4,18 @@
 
 #include "buffer/docgen.hpp"
 #include "buffer/flat_buffer.hpp"
+#include "buffer/piece_tree.hpp"
 
 namespace markdow {
 
 std::unique_ptr<TextBuffer> make_buffer(std::string_view name) {
   if (name == "flat") return std::make_unique<FlatBuffer>();
+  if (name == "piecetree") return std::make_unique<PieceTree>();
   return nullptr;
 }
 
 std::span<const std::string_view> buffer_names() {
-  static constexpr std::string_view kNames[] = {"flat"};
+  static constexpr std::string_view kNames[] = {"flat", "piecetree"};
   return kNames;
 }
 

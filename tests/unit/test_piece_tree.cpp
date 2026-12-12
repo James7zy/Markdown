@@ -1,0 +1,151 @@
+// Spec MKD-59 P1, P3, P4, P6: Piece Tree against the FlatBuffer oracle.
+#include <cstring>
+
+#include "buffer/byte_source.hpp"
+#include "buffer/docgen.hpp"
+#include "buffer/flat_buffer.hpp"
+#include "buffer/hash.hpp"
+#include "buffer/piece_tree.hpp"
+#include "buffer/rng.hpp"
+#include "test.hpp"
+
+using namespace markdow;
+
+namespace {
+
+bool same_queries(const TextBuffer& a, const TextBuffer& b, bench::SplitMix64& rng) {
+  if (a.size() != b.size() || a.line_count() != b.line_count()) return false;
+  for (int i = 0; i < 8; ++i) {
+    const uint64_t line = rng.below(a.line_count() + 2);
+    if (a.line_start(line) != b.line_start(line)) return false;
+    const uint64_t off = rng.below(a.size() + 2);
+    if (a.line_of(off) != b.line_of(off)) return false;
+    const uint64_t s = rng.below(a.size() + 1);
+    const uint64_t e = s + rng.below(a.size() - s + 2);
+    if (a.read(s, e) != b.read(s, e)) return false;
+  }
+  return true;
+}
+
+const char* const kSnippets[] = {"", "a", "\n", "\r\n", "中文", "😀\n", "# 标题\r\n- item\n", "xyz\n\n\n"};
+
+// Random edits and undos at arbitrary (often non-boundary) offsets, compared op by op.
+void differential(uint64_t block, uint64_t doc_size, uint64_t seed, int ops) {
+  const std::string doc = bench::generate_document(doc_size, seed);
+  FlatBuffer flat;
+  PieceTree tree(block);
+  CHECK(flat.load(memory_source(doc)));
+  CHECK(tree.load(memory_source(doc)));
+  bench::SplitMix64 rng(seed * 7919 + block);
+  for (int i = 0; i < ops; ++i) {
+    EditStatus fs, ts;
+    if (rng.below(5) == 0) {
+      fs = flat.undo();
+      ts = tree.undo();
+    } else {
+      const uint64_t s = rng.below(flat.size() + 2);
+      const uint64_t e = s + rng.below(64);
+      const std::string_view text = kSnippets[rng.below(std::size(kSnippets))];
+      fs = flat.replace(s, e, text);
+      ts = tree.replace(s, e, text);
+    }
+    CHECK(fs == ts);
+    if (!same_queries(flat, tree, rng)) {
+      std::fprintf(stderr, "  diverged: block %llu seed %llu op %d\n", static_cast<unsigned long long>(block),
+                   static_cast<unsigned long long>(seed), i);
+      CHECK(false);
+      return;
+    }
+  }
+  CHECK(tree.read(0, tree.size()) == flat.bytes());
+  while (flat.undo() == EditStatus::Ok) CHECK(tree.undo() == EditStatus::Ok);
+  CHECK(tree.undo() == EditStatus::NothingToUndo);
+  CHECK(tree.read(0, tree.size()) == doc);
+}
+
+class FailingSource final : public ByteSource {
+ public:
+  uint64_t size() const override { return 100; }
+  bool read_at(uint64_t, std::span<char>) const override { return false; }
+};
+
+}  // namespace
+
+TEST(piecetree_matches_flat_random) {
+  for (uint64_t block : {16ull, 1000ull, 65536ull})
+    for (uint64_t seed : {1ull, 2ull, 7ull}) differential(block, 20000, seed, 600);
+}
+
+TEST(piecetree_empty_file) {
+  PieceTree t(16);
+  CHECK(t.load(memory_source("")));
+  CHECK_EQ(t.size(), 0u);
+  CHECK_EQ(t.line_count(), 1u);
+  CHECK(t.line_start(0) == std::optional<uint64_t>(0));
+  CHECK(!t.line_start(1).has_value());
+  CHECK(t.line_of(0) == std::optional<uint64_t>(0));
+  CHECK(!t.line_of(1).has_value());
+  CHECK(t.replace(0, 0, "x\n") == EditStatus::Ok);
+  CHECK_EQ(t.line_count(), 2u);
+  CHECK(t.undo() == EditStatus::Ok);
+  CHECK_EQ(t.size(), 0u);
+}
+
+TEST(piecetree_crlf_and_multibyte_across_blocks) {
+  // Block size 4 splits "\r\n" and every 3-byte CJK character across pieces.
+  const std::string doc = "ab\r\n中文字\r\n😀z\n";
+  PieceTree t(4);
+  FlatBuffer f;
+  CHECK(t.load(memory_source(doc)));
+  CHECK(f.load(memory_source(doc)));
+  CHECK_EQ(t.line_count(), f.line_count());
+  for (uint64_t l = 0; l <= f.line_count(); ++l) CHECK(t.line_start(l) == f.line_start(l));
+  for (uint64_t o = 0; o <= doc.size() + 1; ++o) {
+    CHECK(t.line_of(o) == f.line_of(o));
+    CHECK(t.replace(o, o, "") == f.replace(o, o, ""));  // boundary check without changing content
+  }
+  CHECK(t.replace(5, 6, "x") == EditStatus::NotCharBoundary);
+  CHECK(t.replace(0, 0, "\xC0\xAF") == EditStatus::InvalidUtf8);
+  CHECK(t.undo() == EditStatus::NothingToUndo);
+}
+
+TEST(piecetree_edit_at_eof_and_undo_to_initial) {
+  const std::string doc = bench::generate_document(5000, 3);
+  PieceTree t(64);
+  CHECK(t.load(memory_source(doc)));
+  CHECK(t.replace(doc.size(), doc.size(), "tail\n") == EditStatus::Ok);
+  CHECK(t.replace(0, 10, "") == EditStatus::Ok);
+  CHECK(t.replace(t.size() + 1, t.size() + 1, "x") == EditStatus::OutOfRange);
+  CHECK(t.read(t.size() - 5, t.size()) == "tail\n");
+  CHECK(t.undo() == EditStatus::Ok);
+  CHECK(t.undo() == EditStatus::Ok);
+  CHECK(fnv1a64(t.read(0, t.size())) == fnv1a64(doc));
+}
+
+TEST(piecetree_load_resets_and_fails_cleanly) {
+  PieceTree t(16);
+  CHECK(t.load(memory_source("abc\n")));
+  CHECK(t.replace(0, 0, "x") == EditStatus::Ok);
+  CHECK(!t.load(std::make_shared<FailingSource>()));
+  CHECK_EQ(t.size(), 0u);
+  CHECK_EQ(t.line_count(), 1u);
+  CHECK(t.undo() == EditStatus::NothingToUndo);
+}
+
+TEST(piecetree_undo_keeps_no_copy) {
+  const std::string doc = bench::generate_document(4u << 20, 1);
+  PieceTree t;
+  CHECK(t.load(memory_source(doc)));
+  const uint64_t before = t.resident_bytes();
+  CHECK(t.replace(0, t.size(), "") == EditStatus::Ok);
+  CHECK(t.resident_bytes() <= before + (64u << 10));
+  CHECK(t.undo() == EditStatus::Ok);
+  CHECK(t.read(0, t.size()) == doc);
+}
+
+TEST(piecetree_read_does_not_copy_source) {
+  const std::string doc = bench::generate_document(4u << 20, 2);
+  PieceTree t;
+  CHECK(t.load(memory_source(doc)));
+  CHECK(t.resident_bytes() < (256u << 10));  // ~64 pieces + one 64 KiB read cache
+}

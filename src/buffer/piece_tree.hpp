@@ -1,0 +1,68 @@
+// Piece Tree candidate (spec MKD-59, ADR-0003): pieces reference the source file or an append-only add buffer,
+// kept in an implicit treap augmented with subtree byte and newline counts. The source is never copied whole.
+#pragma once
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "buffer/text_buffer.hpp"
+
+namespace markdow {
+
+class PieceTree final : public TextBuffer {
+ public:
+  // block_size: initial piece size and read-cache block; tests use tiny blocks to create many pieces.
+  explicit PieceTree(uint64_t block_size = 64u << 10);
+  ~PieceTree() override;
+  PieceTree(const PieceTree&) = delete;
+  PieceTree& operator=(const PieceTree&) = delete;
+
+  bool load(std::shared_ptr<const ByteSource> src) override;
+  EditStatus replace(uint64_t start, uint64_t end, std::string_view bytes) override;
+  EditStatus undo() override;
+  uint64_t size() const override;
+  uint64_t line_count() const override;
+  std::optional<uint64_t> line_start(uint64_t line) const override;
+  std::optional<uint64_t> line_of(uint64_t offset) const override;
+  std::string read(uint64_t start, uint64_t end) const override;
+  uint64_t resident_bytes() const override;
+
+ public:
+  struct Node;  // treap node, defined in piece_tree.cpp
+
+ private:
+  struct Piece {
+    bool added;       // false: source file, true: add buffer
+    uint64_t offset;  // into the source or the add buffer
+    uint64_t length;
+    uint64_t newlines;
+  };
+  using Tree = std::unique_ptr<Node>;
+  struct UndoRecord {
+    uint64_t start;
+    uint64_t inserted_len;
+    Tree removed;  // the pieces the edit took out, re-attached on undo (no byte copies)
+  };
+
+  static void update(Node* n);
+  Tree make_node(const Piece& p);
+  std::pair<Tree, Tree> split(Tree t, uint64_t pos);
+  static Tree merge(Tree a, Tree b);
+  // Bytes of [offset, offset + len) inside one piece; valid until the next call.
+  std::string_view piece_bytes(const Piece& p, uint64_t offset, uint64_t len) const;
+  uint64_t count_newlines(const Piece& p, uint64_t from, uint64_t to) const;
+  bool is_boundary(uint64_t pos) const;
+  void reset();
+
+  uint64_t block_size_;
+  std::shared_ptr<const ByteSource> src_;
+  std::string add_;
+  Tree root_;
+  std::vector<UndoRecord> undo_;
+  uint64_t nodes_ = 0;
+  uint64_t prio_state_ = 0x2545F4914F6CDD1Dull;
+  mutable uint64_t cache_block_ = UINT64_MAX;
+  mutable std::string cache_;
+};
+
+}  // namespace markdow
