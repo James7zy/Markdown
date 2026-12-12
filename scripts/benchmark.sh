@@ -57,16 +57,18 @@ bench() {  # size seed kind cache [impls]
 CANDIDATES=$(tr ' ' '\n' <<<"$IMPLS" | grep -vx flat | tr '\n' ' ' || true)
 
 if ((HOLDOUT)); then
+  if [[ -z "${CANDIDATES// }" ]]; then  # the held-out verdict needs the doc-1g memory gate (MKD-58 gate 2 M2)
+    echo "--holdout needs a candidate besides flat, e.g. IMPLS=\"flat piecetree\"" >&2
+    exit 2
+  fi
   S=9001
   ensure_dataset 1m $S
   for kind in typing random seek mixed; do bench 1m $S "$kind" warm; done
   ensure_dataset 100m $S
   for kind in typing seek mixed; do bench 100m $S "$kind" warm; done
-  if [[ -n "${CANDIDATES// }" ]]; then
-    ensure_dataset 1g $S
-    for kind in typing seek mixed; do bench 1g $S "$kind" warm "$CANDIDATES"; done
-    scripts/check-memory-gate.sh "$OUT" "$COMMIT"
-  fi
+  ensure_dataset 1g $S
+  for kind in typing seek mixed; do bench 1g $S "$kind" warm "$CANDIDATES"; done
+  scripts/check-memory-gate.sh "$OUT" "$COMMIT"
   echo "rows appended to $OUT"
   exit 0
 fi
