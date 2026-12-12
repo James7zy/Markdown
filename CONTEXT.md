@@ -27,16 +27,16 @@
 | 2a | F8 结果行字段补全：带校验的结果行、Windows 内存预留列、表头守卫 | MKD-68 F8 | 已合入 `develop`，报告 [docs/reports/mkd-68-results-row.md](docs/reports/mkd-68-results-row.md) |
 | 2b | Windows 工具链：MinGW-w64 交叉构建、Wine 冒烟、win32 字节源、PeakWorkingSetSize / PrivateUsage 采集 | MKD-47 MD-018；MKD-69 MD-057 | 已合入 `develop`，报告 [docs/reports/mkd-47-windows-toolchain.md](docs/reports/mkd-47-windows-toolchain.md)；MKD-47 剩远端 CI |
 | 3 | Piece Tree 候选 | MKD-59 MD-006 | 已合入 `develop`，报告 [docs/reports/mkd-59-piece-tree.md](docs/reports/mkd-59-piece-tree.md)；doc-1g 峰值约 6.3 MiB；读失败上报归 MD-021 |
-| 4 | 选型裁定：Piece Tree 对 FlatBuffer、留出复核、`doc-1g` 内存门禁 | MKD-58 MD-007 | **下一切片** |
-| 5 | 首版 GUI 路径 | MD-008—010、MD-013、MD-015、MD-044 等 | 待开始 |
+| 4 | 选型裁定：Piece Tree 对 FlatBuffer、留出复核、`doc-1g` 内存门禁 | MKD-58 MD-007 | 已合入 `develop`，[ADR-0006](docs/adr/0006-first-release-buffer-piece-tree.md) 采纳 Piece Tree，报告 [docs/reports/mkd-58-selection.md](docs/reports/mkd-58-selection.md) |
+| 5 | 首版 GUI 路径：5a redo（MKD-56）→ 5b 中立编辑器核心（MKD-50 第 1 部分）→ 5c Win32 外壳与保存（MKD-52、MKD-27、MKD-50、MKD-44 部分）→ 打包（MKD-46） | MD-009、MD-013、MD-015、MD-021、MD-039、MD-019 | **5a 下一切片** |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 待开始 |
-| 条件 | Rope 候选 | MKD-60 MD-005 | 仅当 Piece Tree 未过门禁时启动 |
+| 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
 首版另有 MKD-72 MD-056 本地崩溃日志（从 MD-053 拆出）。
 
 ## 当前切片
 
-MKD-58 MD-007 选型裁定（留出种子 9001 复核 + 选型 ADR）。必需门禁：`scripts/test.sh` 与 `scripts/test-windows.sh`（ADR-0002 §3）。环境：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
+MKD-56 MD-009 `TextBuffer::redo`。必需门禁：`scripts/test.sh` 与 `scripts/test-windows.sh`（ADR-0002 §3）。环境：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
 
 ## 关键决策
 
@@ -44,3 +44,4 @@ MKD-58 MD-007 选型裁定（留出种子 9001 复核 + 选型 ADR）。必需�
 - [ADR-0002](docs/adr/0002-platform-arch-layering.md)：L2/L3 OS 与 ISA 中立；平台与架构差异只进后端目录。
 - [ADR-0003](docs/adr/0003-byte-source-and-absolute-memory-budget.md)：`ByteSource` 按需读取；与文件大小无关的 64 MiB 内存上限；只做 Piece Tree，Rope 作为备选；选型只在 Linux host 上测。
 - [ADR-0004](docs/adr/0004-first-release-requirements-and-acceptance.md)：首版需求补全与验收口径；北极星进 GUI 验收（Job Object 512 MiB 打开 2 GiB）；首版性能目标值（未实测，基线后冻结）；结单与拆单；切片改用 Jira 单号。
+- [ADR-0006](docs/adr/0006-first-release-buffer-piece-tree.md)：首版 Buffer 用 Piece Tree（留出种子 9001 复核 R1–R5 全过）；FlatBuffer 只作差分参考；Rope 不启动。
