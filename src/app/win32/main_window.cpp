@@ -202,7 +202,7 @@ bool MainWindow::key_down(int vk) const {
 
 int MainWindow::message(const std::wstring& text, UINT flags) {
   last_message_ = text;
-  if (quiet_) return (flags & MB_YESNOCANCEL) == MB_YESNOCANCEL ? IDNO : IDOK;  // self-test: discard, never block
+  if (quiet_) return (flags & MB_YESNOCANCEL) == MB_YESNOCANCEL ? quiet_answer_ : IDOK;  // self-test: never block
   return ::MessageBoxW(hwnd_, text.c_str(), kAppName, flags);
 }
 
@@ -305,7 +305,10 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       if (GET_KEYSTATE_WPARAM(w) & MK_CONTROL) {
         view_.zoom(delta > 0 ? 1 : -1);
       } else {
-        view_.scroll_rows(-delta * 3 / WHEEL_DELTA);
+        wheel_rest_ += delta * 3;  // three rows per notch, kept exact for partial notches
+        const int rows = wheel_rest_ / WHEEL_DELTA;
+        wheel_rest_ -= rows * WHEEL_DELTA;
+        view_.scroll_rows(-rows);
       }
       update_scrollbar();
       ::InvalidateRect(hwnd_, nullptr, FALSE);
@@ -325,9 +328,11 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
         case SB_BOTTOM: view_.scroll_to_line(editor_->buffer().line_count() - 1); break;
         case SB_THUMBTRACK:
         case SB_THUMBPOSITION: {
-          // Positions are scaled to 0..kScrollRange so files with more lines than an int still scroll.
+          // Positions are scaled to 0..1e6 - page so files with more lines than an int still scroll; the
+          // same scale as update_scrollbar, so the thumb stays where it is dropped.
           const uint64_t lines = editor_->buffer().line_count();
-          view_.scroll_to_line(static_cast<uint64_t>(static_cast<double>(si.nTrackPos) / 1000000.0 *
+          const double span = std::max(1.0, 1000000.0 - static_cast<double>(si.nPage));
+          view_.scroll_to_line(static_cast<uint64_t>(std::min(1.0, static_cast<double>(si.nTrackPos) / span) *
                                                      static_cast<double>(lines > 1 ? lines - 1 : 0)));
           break;
         }
@@ -348,6 +353,8 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
     case WM_CLOSE:
       if (confirm_discard()) ::DestroyWindow(hwnd_);
       return 0;
+    case WM_QUERYENDSESSION:  // logoff, restart, Windows Update: ask like closing does (gate-2 M1)
+      return confirm_discard() ? TRUE : FALSE;
     case WM_DESTROY:
       ::PostQuitMessage(exit_code_);
       return 0;
@@ -641,13 +648,19 @@ void MainWindow::cmd_copy(bool cut) {
   ::EmptyClipboard();
   HGLOBAL g = ::GlobalAlloc(GMEM_MOVEABLE, (w.size() + 1) * sizeof(wchar_t));
   if (g) {
-    auto* p = static_cast<wchar_t*>(::GlobalLock(g));
-    std::copy(w.begin(), w.end(), p);
-    p[w.size()] = 0;
-    ::GlobalUnlock(g);
-    if (!::SetClipboardData(CF_UNICODETEXT, g)) ::GlobalFree(g);
+    if (auto* p = static_cast<wchar_t*>(::GlobalLock(g))) {
+      std::copy(w.begin(), w.end(), p);
+      p[w.size()] = 0;
+      ::GlobalUnlock(g);
+      if (::SetClipboardData(CF_UNICODETEXT, g)) g = nullptr;
+    }
+    if (g) ::GlobalFree(g);
   }
   ::CloseClipboard();
+  if (cut && g) {  // the clipboard did not take the text: keep it in the document
+    message(L"无法写入剪贴板，未剪切。");
+    return;
+  }
   if (cut) {
     std::string ignored;
     editor_->cut(&ignored);
@@ -657,13 +670,24 @@ void MainWindow::cmd_copy(bool cut) {
 void MainWindow::cmd_paste() {
   if (!::OpenClipboard(hwnd_)) return;
   std::string text;
+  bool too_big = false;
   if (HANDLE h = ::GetClipboardData(CF_UNICODETEXT)) {
-    if (const auto* p = static_cast<const char16_t*>(::GlobalLock(h))) {
-      text = encode_utf8(p);
+    // Each UTF-16 unit is at least one UTF-8 byte: refuse before converting anything over the edit limit.
+    const SIZE_T units = ::GlobalSize(h) / sizeof(char16_t);
+    if (units > kMaxPasteBytes + 1) {
+      too_big = true;
+    } else if (const auto* p = static_cast<const char16_t*>(::GlobalLock(h))) {
+      size_t n = 0;  // up to the terminator, never past the block
+      while (n < units && p[n] != 0) ++n;
+      text = encode_utf8(std::u16string_view(p, n));
       ::GlobalUnlock(h);
     }
   }
   ::CloseClipboard();
+  if (too_big) {
+    message(L"粘贴内容超过 64 MiB，已拒绝。");
+    return;
+  }
   if (text.empty()) return;
   if (editor_->insert(text) == EditResult::Rejected) message(L"粘贴内容超过 64 MiB，已拒绝。");
 }
@@ -783,8 +807,18 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (!open_path(to_wide(arg))) fail("open failed: " + to_utf8(last_message_));
     } else if (cmd == "expect-open-fails") {  // refused files keep the current document
       if (open_path(to_wide(arg))) fail("open unexpectedly succeeded");
-    } else if (cmd == "new") {
-      cmd_new();
+    } else if (cmd == "new") {  // through the menu command, like a user
+      ::SendMessageW(hwnd_, WM_COMMAND, ID_FILE_NEW, 0);
+    } else if (cmd == "expect-max-layout-width") {
+      ::InvalidateRect(hwnd_, nullptr, FALSE);
+      pump(100);
+      const float w = view_.max_visible_layout_width();
+      if (w > std::stof(arg)) fail("widest layout is " + std::to_string(w));
+    } else if (cmd == "answer") {  // reply to later save prompts
+      quiet_answer_ = arg == "yes" ? IDYES : arg == "cancel" ? IDCANCEL : IDNO;
+    } else if (cmd == "expect-endsession") {  // "1": the session may end; "0": blocked by the user
+      const LRESULT r = ::SendMessageW(hwnd_, WM_QUERYENDSESSION, 0, ENDSESSION_LOGOFF);
+      if ((r != 0) != (arg == "1")) fail("WM_QUERYENDSESSION returned " + std::to_string(r));
     } else if (cmd == "type") {
       const std::wstring w = to_wide(arg);
       for (wchar_t c : w) ::SendMessageW(hwnd_, WM_CHAR, c == L'\n' ? L'\r' : c, 0);

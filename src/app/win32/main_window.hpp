@@ -64,6 +64,8 @@ class MainWindow {
   bool find_match_case_ = false;
   int exit_code_ = 0;
   bool quiet_ = false;  // self-test: message boxes are logged instead of shown
+  int quiet_answer_ = IDNO;  // self-test: the reply to a save prompt ("answer yes|no|cancel")
+  int wheel_rest_ = 0;  // wheel delta not yet turned into rows (precision touchpads send small steps)
   std::wstring last_message_;
 };
 

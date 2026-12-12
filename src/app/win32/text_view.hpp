@@ -47,7 +47,9 @@ struct Com {  // minimal owning COM pointer
 
 // Lines longer than this are shown truncated and never wrapped (ADR-0004 §4: > 1 MiB lines only render
 // a window; the first release shows the first 64 KiB of such a line).
-inline constexpr uint64_t kMaxRenderedLineBytes = 64u << 10;
+// Each byte decodes to at most one UTF-16 unit, so a layout stays far below 65535 units, where Wine's
+// DirectWrite overflows a 16-bit cluster count and crashes (MKD-52 gate-2 B1).
+inline constexpr uint64_t kMaxRenderedLineBytes = 32u << 10;
 
 class TextView {
  public:
@@ -81,6 +83,7 @@ class TextView {
   // False where DirectWrite hit testing is unavailable (Wine 9 stubs it): positions are then estimated on a
   // monospace grid, soft wrap is off and vertical moves go by logical line.
   bool precise() const { return hit_ok_; }
+  float max_visible_layout_width() const;  // self-test: widest line layout on screen, in DIPs
 
  private:
   struct Layout {

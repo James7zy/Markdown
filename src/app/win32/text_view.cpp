@@ -39,22 +39,29 @@ bool TextView::init(HWND hwnd) {
 }
 
 void TextView::zoom(int steps) {
-  font_size_ = steps == 0 ? default_font_size_ : std::clamp(font_size_ + static_cast<float>(steps), 6.0f, 72.0f);
-  dw_->CreateTextFormat(font_family_.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-                        DWRITE_FONT_STRETCH_NORMAL, font_size_, L"zh-cn", format_.put());
-  dw_->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-                        DWRITE_FONT_STRETCH_NORMAL, 12.0f, L"zh-cn", status_format_.put());
+  const float size = steps == 0 ? default_font_size_ : std::clamp(font_size_ + static_cast<float>(steps), 6.0f, 72.0f);
+  Com<IDWriteTextFormat> text_format, status_format;
+  if (FAILED(dw_->CreateTextFormat(font_family_.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+                                   DWRITE_FONT_STRETCH_NORMAL, size, L"zh-cn", text_format.put())) ||
+      FAILED(dw_->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+                                   DWRITE_FONT_STRETCH_NORMAL, 12.0f, L"zh-cn", status_format.put()))) {
+    if (format_ && status_format_) return;  // keep the current size
+    throw std::runtime_error("DirectWrite cannot create a text format");
+  }
+  font_size_ = size;
+  format_ = std::move(text_format);
+  status_format_ = std::move(status_format);
   status_format_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   // Measure one row and one character of the chosen font.
   Com<IDWriteTextLayout> probe;
-  dw_->CreateTextLayout(L"M", 1, format_.p, 1000.0f, 1000.0f, probe.put());
   DWRITE_TEXT_METRICS m{};
-  probe->GetMetrics(&m);
+  if (FAILED(dw_->CreateTextLayout(L"M", 1, format_.p, 1000.0f, 1000.0f, probe.put()))) probe = {};
+  if (probe) probe->GetMetrics(&m);
   line_height_ = m.height > 0 ? m.height : font_size_ * 1.3f;
   {
     float px = 0, py = 0;
     DWRITE_HIT_TEST_METRICS hm{};
-    hit_ok_ = SUCCEEDED(probe->HitTestTextPosition(0, FALSE, &px, &py, &hm));
+    hit_ok_ = probe && SUCCEEDED(probe->HitTestTextPosition(0, FALSE, &px, &py, &hm));
   }
   char_width_ = m.widthIncludingTrailingWhitespace > 0 ? m.widthIncludingTrailingWhitespace : font_size_ * 0.6f;
   format_->SetIncrementalTabStop(char_width_ * 4);
@@ -107,6 +114,15 @@ void TextView::set_wrap(bool on) {
   visible_.clear();
 }
 
+float TextView::max_visible_layout_width() const {
+  float w = 0;
+  for (const auto& l : visible_) {
+    DWRITE_TEXT_METRICS m{};
+    if (l.layout && SUCCEEDED(l.layout->GetMetrics(&m))) w = std::max(w, m.widthIncludingTrailingWhitespace);
+  }
+  return w;
+}
+
 float TextView::layout_width() const {
   const float w = static_cast<float>(width_px_) * 96.0f / static_cast<float>(dpi_) - 2 * kMargin;
   return std::max(w, char_width_ * 4);
@@ -128,8 +144,13 @@ bool TextView::make_layout(uint64_t line, Layout* out) {
   }
   out->line = line;
   out->start = *start;
-  out->truncated = end - *start > kMaxRenderedLineBytes;
-  out->shown_end = out->truncated ? *start + kMaxRenderedLineBytes : end;
+  // Without wrapping there is no horizontal scrolling, so about three window widths of text are enough; Wine
+  // draws nothing for glyph runs wider than ~16k px, and the fallback hit test is quadratic in the line length.
+  const bool want_wrap = wrap_ && hit_ok_;
+  const uint64_t cells = static_cast<uint64_t>(layout_width() / std::max(1.0f, char_width_));
+  const uint64_t cap = want_wrap ? kMaxRenderedLineBytes : std::clamp<uint64_t>(3 * cells + 64, 256, kMaxRenderedLineBytes);
+  out->truncated = end - *start > cap;
+  out->shown_end = out->truncated ? *start + cap : end;
   std::string bytes = b.read(*start, out->shown_end);
   if (out->truncated) {  // cut on a character boundary
     while (!bytes.empty() && (static_cast<unsigned char>(bytes.back()) & 0xC0) == 0x80) bytes.pop_back();
@@ -139,7 +160,7 @@ bool TextView::make_layout(uint64_t line, Layout* out) {
   out->text = decode_line(bytes);
   std::u16string shown = out->text.text;
   if (out->truncated) shown += u"  …";
-  const bool wrap = wrap_ && hit_ok_ && !out->truncated;
+  const bool wrap = want_wrap && !out->truncated;
   if (FAILED(dw_->CreateTextLayout(as_w(shown), static_cast<UINT32>(shown.size()), format_.p,
                                    wrap ? layout_width() : 1.0e7f, 1.0e7f, out->layout.put())))
     return false;
@@ -267,7 +288,10 @@ void TextView::paint() {
     visible_.push_back(std::move(l));
   }
   draw_status();
-  if (rt_->EndDraw() == static_cast<HRESULT>(D2DERR_RECREATE_TARGET)) discard_device();
+  if (rt_->EndDraw() == static_cast<HRESULT>(D2DERR_RECREATE_TARGET)) {
+    discard_device();
+    ::InvalidateRect(hwnd_, nullptr, FALSE);  // paint again with a new device
+  }
 }
 
 void TextView::draw_status() {
@@ -284,7 +308,7 @@ void TextView::draw_status() {
   std::swprintf(text, 256, L"  行 %llu，列 %ls    |    UTF-8    |    %ls    |    %llu 字节    |    %ls%ls",
                 static_cast<unsigned long long>(line + 1), col,
                 ed_->line_ending() == LineEnding::CrLf ? L"CRLF" : L"LF", static_cast<unsigned long long>(b.size()),
-                wrap_ ? L"自动换行" : L"不换行", ed_->dirty() ? L"    |    已修改" : L"");
+                wrap_ && hit_ok_ ? L"自动换行" : L"不换行", ed_->dirty() ? L"    |    已修改" : L"");
   rt_->DrawText(text, static_cast<UINT32>(wcslen(text)), status_format_.p, D2D1::RectF(0, h - kStatusHeight, w, h),
                 status_text_brush_.p);
 }

@@ -83,10 +83,12 @@ expect-endsession 1
 # Lines over 64 KiB (more than 65535 UTF-16 units with the ellipsis) show truncated, never crash (gate-2 B1)
 open @DIR@/long.md
 pause 300
+# Without wrapping only a window's width can be seen; Wine draws nothing for runs wider than ~16k px
+expect-max-layout-width 16000
 key ctrl+end
 type !
 pause 300
-key ctrl+a
+cmd selectall
 cmd copy
 cmd new
 cmd paste
