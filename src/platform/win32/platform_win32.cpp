@@ -116,6 +116,10 @@ bool write_file(const std::string& path, const std::string& bytes) {
   return ::CloseHandle(h) && ok;
 }
 
+SaveResult save_file(const std::string&, uint64_t, const std::function<bool(uint64_t, std::span<char>)>&) {
+  return {SaveError::Write, "not implemented"};  // RED stub (MKD-44 part 1)
+}
+
 bool make_dirs(const std::string& path) {
   const std::wstring w = win32::to_win_path(path);
   if (w.empty()) return false;

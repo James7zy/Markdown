@@ -1,0 +1,140 @@
+// Spec MKD-44 part 1 (S1–S6): atomic save through the platform layer, on every backend.
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+#include "platform/platform.hpp"
+#include "test.hpp"
+
+using namespace markdow;
+namespace fs = std::filesystem;
+
+namespace {
+
+std::string utf8(const fs::path& p) {
+  const std::u8string u = p.u8string();
+  return std::string(u.begin(), u.end());
+}
+
+fs::path fresh_dir(const std::string& name) {
+  const fs::path d = fs::temp_directory_path() / ("markdow-save-" + name);
+  fs::remove_all(d);
+  fs::create_directories(d);
+  return d;
+}
+
+std::string slurp(const fs::path& p) {
+  std::ifstream f(p, std::ios::binary);
+  std::stringstream ss;
+  ss << f.rdbuf();
+  return ss.str();
+}
+
+void put(const fs::path& p, const std::string& bytes) {
+  std::ofstream(p, std::ios::binary).write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+}
+
+// Serves bytes from a string; optionally fails at the given offset.
+auto from(const std::string& s, uint64_t fail_at = UINT64_MAX) {
+  return [&s, fail_at](uint64_t off, std::span<char> out) {
+    if (off + out.size() > fail_at) return false;
+    std::copy_n(s.data() + off, out.size(), out.data());
+    return true;
+  };
+}
+
+size_t entries(const fs::path& d) {
+  size_t n = 0;
+  for ([[maybe_unused]] const auto& e : fs::directory_iterator(d)) ++n;
+  return n;
+}
+
+}  // namespace
+
+TEST(save_creates_a_new_file) {  // S1, S3
+  const fs::path d = fresh_dir("new");
+  const std::string text = "# 新文件\r\nbody\n";
+  const auto r = platform::save_file(utf8(d / "a.md"), text.size(), from(text));
+  CHECK(r.error == platform::SaveError::None);
+  CHECK(slurp(d / "a.md") == text);
+  CHECK_EQ(entries(d), 1u);  // no temp file left
+}
+
+TEST(save_replaces_and_handles_multiple_chunks) {  // S1, S3
+  const fs::path d = fresh_dir("replace");
+  put(d / "a.md", "old");
+  std::string text(3u << 20, 'x');  // three 1 MiB chunks
+  text[0] = 'A';
+  text.back() = 'Z';
+  CHECK(platform::save_file(utf8(d / "a.md"), text.size(), from(text)).error == platform::SaveError::None);
+  CHECK(slurp(d / "a.md") == text);
+  CHECK_EQ(entries(d), 1u);
+}
+
+TEST(save_empty_document) {
+  const fs::path d = fresh_dir("empty");
+  put(d / "a.md", "old");
+  const std::string text;
+  CHECK(platform::save_file(utf8(d / "a.md"), 0, from(text)).error == platform::SaveError::None);
+  CHECK(slurp(d / "a.md").empty());
+}
+
+TEST(save_read_failure_keeps_the_original) {  // S2
+  const fs::path d = fresh_dir("readfail");
+  put(d / "a.md", "original");
+  const std::string text(2u << 20, 'n');
+  const auto r = platform::save_file(utf8(d / "a.md"), text.size(), from(text, 1u << 20));
+  CHECK(r.error == platform::SaveError::Read);
+  CHECK(slurp(d / "a.md") == "original");
+  CHECK_EQ(entries(d), 1u);
+}
+
+TEST(save_into_missing_directory_fails_cleanly) {  // S2, S3
+  const fs::path d = fresh_dir("nodir");
+  const std::string text = "x";
+  const auto r = platform::save_file(utf8(d / "missing" / "a.md"), 1, from(text));
+  CHECK(r.error == platform::SaveError::CreateTemp);
+  CHECK(!r.detail.empty());
+  CHECK_EQ(entries(d), 0u);
+}
+
+TEST(save_over_a_file_we_are_reading) {  // S4: the Piece Tree keeps reading the old bytes
+  const fs::path d = fresh_dir("open");
+  const std::string old_text = "old contents\n";
+  put(d / "a.md", old_text);
+  const auto src = platform::open_file_source(utf8(d / "a.md"));
+  CHECK(src != nullptr);
+  if (!src) return;
+  const std::string text = "new contents, longer than before\n";
+  const auto r = platform::save_file(utf8(d / "a.md"), text.size(), from(text));
+  CHECK(r.error == platform::SaveError::None);
+  CHECK(slurp(d / "a.md") == text);
+  std::string got(old_text.size(), '\0');
+  CHECK(src->read_at(0, std::span<char>(got.data(), got.size())));
+  CHECK(got == old_text);
+  // Saving again while the old source is still alive also works.
+  CHECK(platform::save_file(utf8(d / "a.md"), old_text.size(), from(old_text)).error == platform::SaveError::None);
+  CHECK(slurp(d / "a.md") == old_text);
+}
+
+TEST(save_cjk_path) {  // S6
+  const fs::path d = fresh_dir("cjk") / u8"笔记目录";
+  fs::create_directories(d);
+  const std::string text = "中文\n";
+  CHECK(platform::save_file(utf8(d / u8"文档.md"), text.size(), from(text)).error == platform::SaveError::None);
+  CHECK(slurp(d / u8"文档.md") == text);
+}
+
+#ifndef _WIN32
+TEST(save_keeps_posix_permission_bits) {  // S5
+  const fs::path d = fresh_dir("perm");
+  put(d / "a.sh", "old");
+  fs::permissions(d / "a.sh", fs::perms::owner_read | fs::perms::owner_write | fs::perms::owner_exec |
+                                  fs::perms::group_read);
+  const std::string text = "#!/bin/sh\n";
+  CHECK(platform::save_file(utf8(d / "a.sh"), text.size(), from(text)).error == platform::SaveError::None);
+  const auto p = fs::status(d / "a.sh").permissions();
+  CHECK((p & fs::perms::all) ==
+        (fs::perms::owner_read | fs::perms::owner_write | fs::perms::owner_exec | fs::perms::group_read));
+}
+#endif

@@ -63,7 +63,8 @@ add_executable(markdow-unit
   tests/unit/test_piece_tree.cpp
   tests/unit/test_redo.cpp
   tests/unit/test_editor.cpp
-  tests/unit/test_line_text.cpp)
+  tests/unit/test_line_text.cpp
+  tests/unit/test_save.cpp)
 if(WIN32)
   target_sources(markdow-unit PRIVATE tests/unit/test_win32_path.cpp)
 endif()
