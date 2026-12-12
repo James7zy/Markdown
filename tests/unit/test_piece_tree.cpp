@@ -136,6 +136,7 @@ TEST(piecetree_undo_keeps_no_copy) {
   const std::string doc = bench::generate_document(4u << 20, 1);
   PieceTree t;
   CHECK(t.load(memory_source(doc)));
+  (void)t.read(0, 1);  // the fixed 64 KiB read cache is not a copy; allocate it before measuring
   const uint64_t before = t.resident_bytes();
   CHECK(t.replace(0, t.size(), "") == EditStatus::Ok);
   CHECK(t.resident_bytes() <= before + (64u << 10));

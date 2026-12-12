@@ -1,20 +1,271 @@
-// RED stub: replaced by the implementation in the GREEN commit (spec MKD-59).
 #include "buffer/piece_tree.hpp"
+
+#include <algorithm>
+#include <cstring>
+
+#include "buffer/utf8.hpp"
 
 namespace markdow {
 
-struct PieceTree::Node {};
+struct PieceTree::Node {
+  Piece piece;
+  uint64_t prio = 0;
+  uint64_t bytes = 0;  // subtree totals
+  uint64_t lines = 0;
+  Tree left, right;
+};
 
-PieceTree::PieceTree(uint64_t block_size) : block_size_(block_size) {}
+namespace {
+
+using Node = PieceTree::Node;
+
+uint64_t bytes_of(const Node* n) { return n ? n->bytes : 0; }
+uint64_t lines_of(const Node* n) { return n ? n->lines : 0; }
+
+uint64_t count_nodes(const Node* n) { return n ? 1 + count_nodes(n->left.get()) + count_nodes(n->right.get()) : 0; }
+
+uint64_t count_lf(std::string_view s) { return static_cast<uint64_t>(std::count(s.begin(), s.end(), '\n')); }
+
+}  // namespace
+
+void PieceTree::update(Node* n) {
+  n->bytes = n->piece.length + bytes_of(n->left.get()) + bytes_of(n->right.get());
+  n->lines = n->piece.newlines + lines_of(n->left.get()) + lines_of(n->right.get());
+}
+
+PieceTree::PieceTree(uint64_t block_size) : block_size_(block_size ? block_size : 1) {}
+
 PieceTree::~PieceTree() = default;
-bool PieceTree::load(std::shared_ptr<const ByteSource>) { return false; }
-EditStatus PieceTree::replace(uint64_t, uint64_t, std::string_view) { return EditStatus::OutOfRange; }
-EditStatus PieceTree::undo() { return EditStatus::NothingToUndo; }
-uint64_t PieceTree::size() const { return 0; }
-uint64_t PieceTree::line_count() const { return 1; }
-std::optional<uint64_t> PieceTree::line_start(uint64_t) const { return std::nullopt; }
-std::optional<uint64_t> PieceTree::line_of(uint64_t) const { return std::nullopt; }
-std::string PieceTree::read(uint64_t, uint64_t) const { return {}; }
-uint64_t PieceTree::resident_bytes() const { return 0; }
+
+PieceTree::Tree PieceTree::make_node(const Piece& p) {
+  // xorshift64*: deterministic priorities, so equal edit sequences build equal trees.
+  prio_state_ ^= prio_state_ >> 12;
+  prio_state_ ^= prio_state_ << 25;
+  prio_state_ ^= prio_state_ >> 27;
+  auto n = std::make_unique<Node>();
+  n->piece = p;
+  n->prio = prio_state_ * 0x2545F4914F6CDD1Dull;
+  update(n.get());
+  ++nodes_;
+  return n;
+}
+
+std::string_view PieceTree::piece_bytes(const Piece& p, uint64_t offset, uint64_t len) const {
+  if (p.added) return std::string_view(add_).substr(p.offset + offset, len);
+  // Source pieces never cross a block boundary (load aligns them; splits only shrink), so one
+  // cached block serves every read inside a piece.
+  const uint64_t at = p.offset + offset;
+  const uint64_t block = at / block_size_;
+  if (block != cache_block_) {
+    const uint64_t start = block * block_size_;
+    const uint64_t n = std::min(block_size_, src_->size() - start);
+    cache_.resize(n);
+    if (!src_->read_at(start, std::span<char>(cache_.data(), n))) {
+      // The source changed or failed under us (ADR-0003 §5 assumes it does not). Serve zero bytes
+      // rather than stale data; MD-021 adds change detection.
+      std::fill(cache_.begin(), cache_.end(), '\0');
+    }
+    cache_block_ = block;
+  }
+  return std::string_view(cache_).substr(at - block * block_size_, len);
+}
+
+uint64_t PieceTree::count_newlines(const Piece& p, uint64_t from, uint64_t to) const {
+  return count_lf(piece_bytes(p, from, to - from));
+}
+
+std::pair<PieceTree::Tree, PieceTree::Tree> PieceTree::split(Tree t, uint64_t pos) {
+  if (!t) return {nullptr, nullptr};
+  const uint64_t lb = bytes_of(t->left.get());
+  const uint64_t len = t->piece.length;
+  if (pos <= lb) {
+    auto [a, b] = split(std::move(t->left), pos);
+    t->left = std::move(b);
+    update(t.get());
+    return {std::move(a), std::move(t)};
+  }
+  if (pos >= lb + len) {
+    auto [a, b] = split(std::move(t->right), pos - lb - len);
+    t->right = std::move(a);
+    update(t.get());
+    return {std::move(t), std::move(b)};
+  }
+  // pos falls inside this node's piece: cut the piece in two.
+  const uint64_t k = pos - lb;
+  Piece right = t->piece;
+  right.offset += k;
+  right.length = len - k;
+  right.newlines = count_newlines(t->piece, k, len);
+  t->piece.length = k;
+  t->piece.newlines -= right.newlines;
+  Tree rest = std::move(t->right);
+  update(t.get());
+  return {std::move(t), merge(make_node(right), std::move(rest))};
+}
+
+PieceTree::Tree PieceTree::merge(Tree a, Tree b) {
+  if (!a) return b;
+  if (!b) return a;
+  if (a->prio > b->prio) {
+    a->right = merge(std::move(a->right), std::move(b));
+    update(a.get());
+    return a;
+  }
+  b->left = merge(std::move(a), std::move(b->left));
+  update(b.get());
+  return b;
+}
+
+void PieceTree::reset() {
+  root_.reset();
+  undo_.clear();
+  add_.clear();
+  add_.shrink_to_fit();
+  src_.reset();
+  cache_.clear();
+  cache_.shrink_to_fit();
+  cache_block_ = UINT64_MAX;
+  nodes_ = 0;
+}
+
+bool PieceTree::load(std::shared_ptr<const ByteSource> src) {
+  reset();
+  src_ = std::move(src);
+  const uint64_t size = src_->size();
+  std::string block;
+  for (uint64_t at = 0; at < size; at += block_size_) {
+    const uint64_t n = std::min(block_size_, size - at);
+    block.resize(n);
+    if (!src_->read_at(at, std::span<char>(block.data(), n))) {
+      reset();
+      return false;
+    }
+    root_ = merge(std::move(root_), make_node({false, at, n, count_lf(block)}));
+  }
+  return true;
+}
+
+uint64_t PieceTree::size() const { return bytes_of(root_.get()); }
+
+uint64_t PieceTree::line_count() const { return lines_of(root_.get()) + 1; }
+
+bool PieceTree::is_boundary(uint64_t pos) const {
+  if (pos >= size()) return pos == size();
+  const Node* n = root_.get();
+  while (n) {
+    const uint64_t lb = bytes_of(n->left.get());
+    if (pos < lb) {
+      n = n->left.get();
+    } else if (pos < lb + n->piece.length) {
+      const auto c = static_cast<unsigned char>(piece_bytes(n->piece, pos - lb, 1)[0]);
+      return (c & 0xC0) != 0x80;
+    } else {
+      pos -= lb + n->piece.length;
+      n = n->right.get();
+    }
+  }
+  return false;
+}
+
+EditStatus PieceTree::replace(uint64_t start, uint64_t end, std::string_view bytes) {
+  if (start > end || end > size()) return EditStatus::OutOfRange;
+  if (!is_boundary(start) || !is_boundary(end)) return EditStatus::NotCharBoundary;
+  if (!is_valid_utf8(bytes)) return EditStatus::InvalidUtf8;
+  if (start == end && bytes.empty()) return EditStatus::Ok;  // no-op: not recorded
+  auto [left, rest] = split(std::move(root_), start);
+  auto [removed, right] = split(std::move(rest), end - start);
+  Tree inserted;
+  if (!bytes.empty()) {
+    inserted = make_node({true, add_.size(), bytes.size(), count_lf(bytes)});
+    add_.append(bytes);
+  }
+  root_ = merge(merge(std::move(left), std::move(inserted)), std::move(right));
+  undo_.push_back({start, bytes.size(), std::move(removed)});
+  return EditStatus::Ok;
+}
+
+EditStatus PieceTree::undo() {
+  if (undo_.empty()) return EditStatus::NothingToUndo;
+  UndoRecord r = std::move(undo_.back());
+  undo_.pop_back();
+  auto [left, rest] = split(std::move(root_), r.start);
+  auto [inserted, right] = split(std::move(rest), r.inserted_len);
+  nodes_ -= count_nodes(inserted.get());  // the add-buffer bytes stay; only the pieces go
+  root_ = merge(merge(std::move(left), std::move(r.removed)), std::move(right));
+  return EditStatus::Ok;
+}
+
+std::optional<uint64_t> PieceTree::line_start(uint64_t line) const {
+  if (line == 0) return 0;
+  if (line >= line_count()) return std::nullopt;
+  uint64_t k = line;  // find the k-th newline; the line starts right after it
+  uint64_t base = 0;
+  const Node* n = root_.get();
+  while (n) {
+    const uint64_t ll = lines_of(n->left.get());
+    if (k <= ll) {
+      n = n->left.get();
+      continue;
+    }
+    k -= ll;
+    base += bytes_of(n->left.get());
+    if (k <= n->piece.newlines) {
+      const std::string_view s = piece_bytes(n->piece, 0, n->piece.length);
+      for (uint64_t i = 0; i < s.size(); ++i)
+        if (s[i] == '\n' && --k == 0) return base + i + 1;
+      return std::nullopt;  // counts out of sync with the bytes: source changed (ADR-0003 §5)
+    }
+    k -= n->piece.newlines;
+    base += n->piece.length;
+    n = n->right.get();
+  }
+  return std::nullopt;
+}
+
+std::optional<uint64_t> PieceTree::line_of(uint64_t offset) const {
+  if (offset > size()) return std::nullopt;
+  uint64_t lines = 0;  // newlines strictly before offset
+  const Node* n = root_.get();
+  while (n) {
+    const uint64_t lb = bytes_of(n->left.get());
+    if (offset < lb) {
+      n = n->left.get();
+      continue;
+    }
+    lines += lines_of(n->left.get());
+    offset -= lb;
+    if (offset <= n->piece.length) {
+      lines += count_newlines(n->piece, 0, offset);
+      break;
+    }
+    lines += n->piece.newlines;
+    offset -= n->piece.length;
+    n = n->right.get();
+  }
+  return lines;
+}
+
+std::string PieceTree::read(uint64_t start, uint64_t end) const {
+  if (start > end || end > size()) return {};
+  std::string out;
+  out.reserve(end - start);
+  // In-order walk over the pieces that overlap [start, end); base is the subtree's first offset.
+  const auto walk = [&](auto&& self, const Node* n, uint64_t base) -> void {
+    if (!n || base >= end || base + n->bytes <= start) return;
+    const uint64_t lb = bytes_of(n->left.get());
+    self(self, n->left.get(), base);
+    const uint64_t ps = base + lb;
+    const uint64_t pe = ps + n->piece.length;
+    const uint64_t s = std::max(ps, start), e = std::min(pe, end);
+    if (s < e) out.append(piece_bytes(n->piece, s - ps, e - s));
+    self(self, n->right.get(), pe);
+  };
+  walk(walk, root_.get(), 0);
+  return out;
+}
+
+uint64_t PieceTree::resident_bytes() const {
+  return nodes_ * sizeof(Node) + add_.capacity() + cache_.capacity() + undo_.capacity() * sizeof(UndoRecord);
+}
 
 }  // namespace markdow
