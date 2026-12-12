@@ -52,3 +52,7 @@
 - 双击选词与 UTF-16 / NUL 拒绝规则写在 L4，宿主测试覆盖不到，后续移入 `src/editor`（ADR-0002）。
 - 撤销按每次按键计；查找同步、不可取消（MD-010）。
 - 截图证据里没有选区高亮画面（选区行为由断言覆盖）。
+
+## 合入后修复
+
+- 合入 `develop` 后在主工作目录交叉构建失败：已有的 `build-win/` 在加入 RC 语言之前配置过，`CMAKE_RC_FLAGS_INIT` 只在首次配置时生效，缓存里的 windres 参数为空，windres 找不到不带后缀的 gcc。`cmake/mingw-w64.cmake` 改为每次配置都强制写入缓存；旧缓存（RED：`FAILED: markdow.rc.res`）与全新目录都能构建，四个门禁脚本全部 PASS。
