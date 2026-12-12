@@ -150,3 +150,35 @@ TEST(piecetree_read_does_not_copy_source) {
   CHECK(t.load(memory_source(doc)));
   CHECK(t.resident_bytes() < (256u << 10));  // ~64 pieces + one 64 KiB read cache
 }
+
+namespace {
+// Serves bytes but fails exactly one read: the n-th call to read_at (gate-2 Minor-1).
+class FlakySource final : public ByteSource {
+ public:
+  FlakySource(std::string bytes, int fail_call) : bytes_(std::move(bytes)), fail_call_(fail_call) {}
+  uint64_t size() const override { return bytes_.size(); }
+  bool read_at(uint64_t offset, std::span<char> out) const override {
+    if (++calls_ == fail_call_) return false;
+    if (offset > bytes_.size() || out.size() > bytes_.size() - offset) return false;
+    std::memcpy(out.data(), bytes_.data() + offset, out.size());
+    return true;
+  }
+
+ private:
+  std::string bytes_;
+  int fail_call_;
+  mutable int calls_ = 0;
+};
+}  // namespace
+
+TEST(piecetree_transient_read_failure_is_not_cached) {
+  const std::string doc = "a\nb\nc\nd\n";
+  PieceTree t(8);
+  CHECK(t.load(std::make_shared<FlakySource>(doc, 2)));  // call 1 is the load scan; call 2 fails
+  (void)t.read(0, 1);                                   // hits the failing read
+  CHECK(t.read(0, t.size()) == doc);                    // the next read goes back to the source
+  CHECK(t.replace(1, 1, "Z") == EditStatus::Ok);
+  CHECK(t.read(0, t.size()) == "aZ\nb\nc\nd\n");
+  CHECK_EQ(t.line_count(), 5u);
+  CHECK(t.line_start(1) == std::optional<uint64_t>(3));
+}

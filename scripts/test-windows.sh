@@ -36,13 +36,16 @@ win_fp=$(wine_run "$W/markdow-bench.exe" fingerprint 2>/dev/null | tr -d '\r')
 fx=$(mktemp -d)
 trap 'rm -rf "$fx"' EXIT
 build/markdow-bench gen --out "$fx" --size 64k --seed 1 >/dev/null || fail "host gen"
-for kind in typing random seek mixed; do
-  line=$(wine_run "$W/markdow-bench.exe" check --impl flat --doc "$fx/doc-64k-s1.md" --trace "$fx/64k-s1-$kind.trace" 2>&1 | tr -d '\r' | head -n1)
-  [[ "$line" == "PASS flat $kind"* ]] || fail "check $kind: $line"
+impls="flat piecetree"  # every registered TextBuffer implementation
+for impl in $impls; do
+  for kind in typing random seek mixed; do
+    line=$(wine_run "$W/markdow-bench.exe" check --impl "$impl" --doc "$fx/doc-64k-s1.md" --trace "$fx/64k-s1-$kind.trace" 2>&1 | tr -d '\r' | head -n1)
+    [[ "$line" == "PASS $impl $kind"* ]] || fail "check $impl $kind: $line"
+  done
 done
 out=$(wine_run "$W/markdow-bench.exe" check --impl flat --doc "$fx/doc-64k-s1.md" --trace "$fx/64k-s1-random.trace" --fault drop-edit:10 2>&1); rc=$?
 [[ $rc == 1 && "$(head -n1 <<<"$out" | tr -d '\r')" == "FAIL flat "* ]] || fail "drop-edit fault not caught (rc=$rc)"
-echo "bench: fingerprint $win_fp, 4 traces PASS, planted fault caught"
+echo "bench: fingerprint $win_fp, 4 traces PASS for: $impls; planted fault caught"
 
 # W5: a real run row with Windows memory columns.
 row=$(wine_run "$W/markdow-bench.exe" run --impl flat --doc "$fx/doc-64k-s1.md" --trace "$fx/64k-s1-typing.trace" \
