@@ -1,0 +1,219 @@
+// Editor core (ADR-0005 §5, MD-015 editing chain): caret, selection, edits, undo/redo, find, line endings.
+#include "buffer/byte_source.hpp"
+#include "buffer/piece_tree.hpp"
+#include "editor/editor.hpp"
+#include "test.hpp"
+
+using namespace markdow;
+
+namespace {
+Editor open_text(std::string_view text) {
+  Editor e(std::make_unique<PieceTree>(8));
+  CHECK(e.open(memory_source(std::string(text))));
+  return e;
+}
+std::string all(const Editor& e) { return e.buffer().read(0, e.buffer().size()); }
+}  // namespace
+
+TEST(editor_new_document_is_empty_lf_clean) {
+  Editor e(std::make_unique<PieceTree>());
+  e.new_document();
+  CHECK_EQ(e.buffer().size(), 0u);
+  CHECK(e.line_ending() == LineEnding::Lf);
+  CHECK(!e.dirty());
+}
+
+TEST(editor_detects_crlf_and_normalises_inserted_breaks) {
+  Editor e = open_text("a\r\nb\r\n");
+  CHECK(e.line_ending() == LineEnding::CrLf);
+  e.move_doc_end(false);
+  CHECK(e.insert("x\ny\r\nz\r") == EditResult::Ok);
+  CHECK(all(e) == "a\r\nb\r\nx\r\ny\r\nz\r\n");
+  CHECK(e.newline() == EditResult::Ok);
+  CHECK(all(e).ends_with("z\r\n\r\n"));
+}
+
+TEST(editor_lf_document_normalises_pasted_crlf) {
+  Editor e = open_text("a\nb\n");
+  e.move_doc_end(false);
+  CHECK(e.insert("1\r\n2\r\n") == EditResult::Ok);
+  CHECK(all(e) == "a\nb\n1\n2\n");
+}
+
+TEST(editor_moves_by_character_and_treats_crlf_as_one) {
+  Editor e = open_text("中a\r\nb");
+  e.move_right(false);
+  CHECK_EQ(e.caret(), 3u);  // over the 3-byte character
+  e.move_right(false);
+  e.move_right(false);
+  CHECK_EQ(e.caret(), 6u);  // over "\r\n" in one step
+  e.move_left(false);
+  CHECK_EQ(e.caret(), 4u);
+  e.move_left(false);
+  e.move_left(false);
+  CHECK_EQ(e.caret(), 0u);
+  e.move_left(false);
+  CHECK_EQ(e.caret(), 0u);
+}
+
+TEST(editor_up_down_keep_preferred_column_in_characters) {
+  Editor e = open_text("abcdef\nxy\n中文字符串\n");
+  e.set_caret(5, false);  // line 0, column 5
+  e.move_down(false);
+  CHECK_EQ(e.caret_line(), 1u);
+  CHECK_EQ(e.caret_column(), 2u);  // clamped to "xy"
+  e.move_down(false);
+  CHECK_EQ(e.caret_line(), 2u);
+  CHECK_EQ(e.caret_column(), 5u);  // preferred column restored
+  CHECK_EQ(e.caret(), 10u + 15u);
+  e.move_up(false);
+  e.move_up(false);
+  CHECK_EQ(e.caret(), 5u);
+}
+
+TEST(editor_home_end_and_document_ends) {
+  Editor e = open_text("ab\r\ncd");
+  e.set_caret(1, false);
+  e.move_line_end(false);
+  CHECK_EQ(e.caret(), 2u);  // before "\r\n"
+  e.move_line_start(false);
+  CHECK_EQ(e.caret(), 0u);
+  e.move_doc_end(false);
+  CHECK_EQ(e.caret(), 6u);
+  e.move_doc_start(true);
+  CHECK_EQ(e.sel_start(), 0u);
+  CHECK_EQ(e.sel_end(), 6u);
+}
+
+TEST(editor_typing_replaces_selection_and_backspace_deletes_characters) {
+  Editor e = open_text("hello 世界");
+  e.set_caret(0, false);
+  e.set_caret(5, true);
+  CHECK(e.insert("bye") == EditResult::Ok);
+  CHECK(all(e) == "bye 世界");
+  e.move_doc_end(false);
+  CHECK(e.backspace() == EditResult::Ok);
+  CHECK(all(e) == "bye 世");
+  e.move_doc_start(false);
+  CHECK(e.backspace() == EditResult::NoChange);
+  CHECK(e.delete_forward() == EditResult::Ok);
+  CHECK(all(e) == "ye 世");
+  CHECK(e.dirty());
+}
+
+TEST(editor_backspace_removes_crlf_as_one) {
+  Editor e = open_text("a\r\nb");
+  e.set_caret(3, false);
+  CHECK(e.backspace() == EditResult::Ok);
+  CHECK(all(e) == "ab");
+}
+
+TEST(editor_undo_redo_restore_text_and_caret) {
+  Editor e = open_text("abc");
+  e.move_doc_end(false);
+  CHECK(e.insert("d") == EditResult::Ok);
+  CHECK(e.insert("e") == EditResult::Ok);
+  CHECK(e.undo());
+  CHECK(all(e) == "abcd");
+  CHECK_EQ(e.caret(), 4u);
+  CHECK(e.redo());
+  CHECK(all(e) == "abcde");
+  CHECK_EQ(e.caret(), 5u);
+  CHECK(e.undo());
+  CHECK(e.undo());
+  CHECK(!e.undo());
+  CHECK(all(e) == "abc");
+  CHECK(!e.dirty());  // back to the saved state
+  CHECK(e.redo());
+  CHECK(e.insert("X") == EditResult::Ok);
+  CHECK(!e.redo());  // a new edit clears redo
+}
+
+TEST(editor_cut_copy_select_all) {
+  Editor e = open_text("one\ntwo\n");
+  e.select_all();
+  CHECK(e.selected_text() == "one\ntwo\n");
+  std::string cut;
+  CHECK(e.cut(&cut) == EditResult::Ok);
+  CHECK(cut == "one\ntwo\n");
+  CHECK_EQ(e.buffer().size(), 0u);
+}
+
+TEST(editor_rejects_invalid_and_oversized_paste) {
+  Editor e = open_text("x");
+  CHECK(e.insert("\xff") == EditResult::Rejected);
+  CHECK(e.insert(std::string(kMaxPasteBytes + 1, 'a')) == EditResult::Rejected);
+  CHECK(all(e) == "x");
+  CHECK(!e.dirty());
+}
+
+TEST(editor_find_forward_backward_wraps_and_ascii_case) {
+  Editor e = open_text("Foo bar foo BAR");
+  CHECK(e.find("foo", true, true));
+  CHECK_EQ(e.sel_start(), 8u);
+  CHECK(e.find("foo", true, true));  // wraps around to the only other exact match? none: stays
+  CHECK_EQ(e.sel_start(), 8u);
+  CHECK(e.find("bar", false, true));
+  CHECK_EQ(e.sel_start(), 12u);
+  CHECK(e.find("bar", false, false));
+  CHECK_EQ(e.sel_start(), 4u);
+  CHECK(!e.find("zzz", false, true));
+  CHECK(e.find("中", true, true) == false);
+}
+
+TEST(editor_find_across_pieces) {
+  Editor e = open_text("0123456789abcdefghij");  // block size 8: needle spans pieces
+  CHECK(e.find("6789ab", true, true));
+  CHECK_EQ(e.sel_start(), 6u);
+  CHECK_EQ(e.sel_end(), 12u);
+}
+
+TEST(editor_goto_line) {
+  Editor e = open_text("a\nbb\nccc");
+  CHECK(e.goto_line(3));
+  CHECK_EQ(e.caret(), 5u);
+  CHECK(!e.goto_line(4));
+  CHECK(!e.goto_line(0));
+  CHECK_EQ(e.caret(), 5u);
+}
+
+TEST(editor_mark_saved_clears_dirty) {
+  Editor e = open_text("a");
+  e.move_doc_end(false);
+  CHECK(e.insert("b") == EditResult::Ok);
+  CHECK(e.dirty());
+  e.mark_saved();
+  CHECK(!e.dirty());
+  CHECK(e.undo());
+  CHECK(e.dirty());
+}
+
+TEST(editor_find_across_scan_chunks_both_directions) {
+  std::string doc(65534, 'x');
+  doc += "needle";
+  doc += std::string(100, 'x');
+  Editor e(std::make_unique<PieceTree>());
+  CHECK(e.open(memory_source(doc)));
+  CHECK(e.find("NEEDLE", false, true));
+  CHECK_EQ(e.sel_start(), 65534u);
+  e.move_doc_end(false);
+  CHECK(e.find("needle", true, false));
+  CHECK_EQ(e.sel_start(), 65534u);
+}
+
+TEST(editor_word_moves_stop_at_word_starts) {
+  Editor e = open_text("foo_bar, 中文 baz");  // 中文 occupies bytes 9..15
+  e.move_word_right(false);
+  CHECK_EQ(e.caret(), 9u);
+  e.move_word_right(false);
+  CHECK_EQ(e.caret(), 16u);
+  e.move_word_right(true);
+  CHECK_EQ(e.caret(), 19u);  // end of document
+  CHECK_EQ(e.sel_start(), 16u);
+  e.move_word_left(false);
+  CHECK_EQ(e.caret(), 16u);  // from the end back to the start of "baz"; the selection collapses
+  e.move_word_left(false);
+  CHECK_EQ(e.caret(), 9u);
+  e.move_word_left(false);
+  CHECK_EQ(e.caret(), 0u);
+}

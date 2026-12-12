@@ -17,6 +17,12 @@ add_library(markdow_core STATIC
   src/buffer/piece_tree.cpp)
 target_include_directories(markdow_core PUBLIC src)
 
+# L3: OS-neutral editor core over a TextBuffer (ADR-0005 §5)
+add_library(markdow_editor STATIC
+  src/editor/editor.cpp
+  src/editor/line_text.cpp)
+target_link_libraries(markdow_editor PUBLIC markdow_core)
+
 # L1: platform backend selected by target OS, never by #ifdef in core code
 if(WIN32)
   add_library(markdow_platform STATIC src/platform/win32/platform_win32.cpp)
@@ -55,12 +61,14 @@ add_executable(markdow-unit
   tests/unit/test_memory_gate.cpp
   tests/unit/test_result_row.cpp
   tests/unit/test_piece_tree.cpp
-  tests/unit/test_redo.cpp)
+  tests/unit/test_redo.cpp
+  tests/unit/test_editor.cpp
+  tests/unit/test_line_text.cpp)
 if(WIN32)
   target_sources(markdow-unit PRIVATE tests/unit/test_win32_path.cpp)
 endif()
 target_include_directories(markdow-unit PRIVATE tests/unit)
-target_link_libraries(markdow-unit PRIVATE markdow_harness markdow_platform)
+target_link_libraries(markdow-unit PRIVATE markdow_harness markdow_editor markdow_platform)
 
 enable_testing()
 add_test(NAME unit COMMAND markdow-unit)
@@ -115,7 +123,7 @@ set_tests_properties(memory_gate_this_commit_only PROPERTIES PASS_REGULAR_EXPRES
 
 # ADR-0002 neutrality gate (spec A7, review F2): the real core must pass, every forbidden form must be caught.
 set(_nc ${CMAKE_SOURCE_DIR}/scripts/check-neutrality.sh)
-add_test(NAME neutrality_core COMMAND ${_nc} src/buffer benchmarks/buffer WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME neutrality_core COMMAND ${_nc} src/buffer src/editor benchmarks/buffer WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME neutrality_allowed COMMAND ${_nc} tests/neutrality/allowed.hpp WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 file(GLOB _forbidden RELATIVE ${CMAKE_SOURCE_DIR} CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/tests/neutrality/forbidden/*)
 foreach(f ${_forbidden})

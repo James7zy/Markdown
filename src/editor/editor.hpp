@@ -1,0 +1,95 @@
+// Editor core (ADR-0005 §5): caret, selection, edits, undo/redo, search and line endings over a TextBuffer.
+// L3, OS-neutral. All offsets are bytes and always sit on UTF-8 character boundaries; "\r\n" is one step.
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "buffer/text_buffer.hpp"
+
+namespace markdow {
+
+enum class LineEnding : uint8_t { Lf, CrLf };
+enum class EditResult : uint8_t { Ok, NoChange, Rejected };
+
+// Single paste / insert limit (ADR-0004 §4); larger inputs are rejected explicitly.
+inline constexpr uint64_t kMaxPasteBytes = 64ull << 20;
+
+class Editor {
+ public:
+  explicit Editor(std::unique_ptr<TextBuffer> buffer);
+
+  bool open(std::shared_ptr<const ByteSource> src);
+  void new_document();
+  const TextBuffer& buffer() const { return *buf_; }
+
+  uint64_t caret() const { return caret_; }
+  uint64_t anchor() const { return anchor_; }
+  uint64_t sel_start() const { return caret_ < anchor_ ? caret_ : anchor_; }
+  uint64_t sel_end() const { return caret_ < anchor_ ? anchor_ : caret_; }
+  bool has_selection() const { return caret_ != anchor_; }
+  uint64_t caret_line() const;
+  uint64_t caret_column() const;  // characters from the line start
+
+  void set_caret(uint64_t offset, bool select);
+  void move_left(bool select);
+  void move_right(bool select);
+  void move_word_left(bool select);
+  void move_word_right(bool select);
+  void move_up(bool select) { move_lines(-1, select); }
+  void move_down(bool select) { move_lines(1, select); }
+  void move_lines(int64_t delta, bool select);
+  void move_line_start(bool select);
+  void move_line_end(bool select);
+  void move_doc_start(bool select) { set_caret(0, select); }
+  void move_doc_end(bool select) { set_caret(buf_->size(), select); }
+  void select_all();
+
+  EditResult insert(std::string_view text);
+  EditResult newline();
+  EditResult backspace();
+  EditResult delete_forward();
+  std::string selected_text() const;
+  EditResult cut(std::string* out);
+  bool undo();
+  bool redo();
+
+  bool find(std::string_view needle, bool match_case, bool forward);
+  bool goto_line(uint64_t line1);
+
+  bool dirty() const { return version_ != saved_version_; }
+  void mark_saved() { saved_version_ = version_; }
+  LineEnding line_ending() const { return eol_; }
+
+ private:
+  struct Change {
+    uint64_t start;
+    uint64_t removed_len;
+    uint64_t inserted_len;
+    uint64_t version_before;
+  };
+
+  EditResult replace(uint64_t start, uint64_t end, std::string_view text);
+  uint64_t prev_char(uint64_t pos) const;
+  uint64_t next_char(uint64_t pos) const;
+  uint64_t line_content_end(uint64_t line) const;  // before "\n" or "\r\n"
+  uint64_t offset_at_column(uint64_t line, uint64_t column) const;
+  uint64_t column_of(uint64_t offset) const;
+  void place(uint64_t offset, bool select, bool keep_column = false);
+
+  std::unique_ptr<TextBuffer> buf_;
+  uint64_t caret_ = 0;
+  uint64_t anchor_ = 0;
+  uint64_t preferred_column_ = 0;  // characters; computed lazily on the first vertical move
+  bool column_valid_ = false;
+  LineEnding eol_ = LineEnding::Lf;
+  std::vector<Change> undo_;
+  std::vector<Change> redo_;  // version_before: the version the redo restores
+  uint64_t version_ = 0;
+  uint64_t next_version_ = 1;
+  uint64_t saved_version_ = 0;
+};
+
+}  // namespace markdow

@@ -4,4 +4,4 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 scripts/build.sh
 ctest --test-dir build --output-on-failure
-scripts/check-neutrality.sh src/buffer benchmarks/buffer
+scripts/check-neutrality.sh src/buffer src/editor benchmarks/buffer
