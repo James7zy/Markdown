@@ -23,7 +23,7 @@ VERSION=$(sed -n 's/^project(markdow VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 [[ -n "$VERSION" ]] || fail "no project version in CMakeLists.txt"
 stage=build-win/stage
 rm -rf "$stage" && mkdir -p "$stage" dist
-cp build-win/markdow.exe packaging/windows/内测说明.txt packaging/windows/markdow.ico "$stage/"
+cp build-win/markdow.exe packaging/windows/内测说明.txt src/app/win32/markdow.ico "$stage/"
 setup=dist/markdow-$VERSION-setup.exe
 portable=dist/markdow-$VERSION-portable.zip
 "$MAKENSIS" -V2 -DVERSION="$VERSION" -DSRCDIR="$(realpath "$stage")" -DOUTFILE="$(realpath -m "$setup")" \

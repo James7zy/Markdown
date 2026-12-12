@@ -41,6 +41,8 @@ Git 与 Jira 是长期状态；对话只是临时运行状态。
 | `scripts/bootstrap-toolchain.sh` | 无需 sudo，把 MinGW-w64 GCC 13、Wine 9、NSIS 解包到 `~/.local/opt/markdow-toolchain`（`MARKDOW_TOOLCHAIN` 可覆盖） |
 | `scripts/build-windows.sh` | MinGW-w64 交叉构建 Windows x86-64 到 `build-win/`（静态链接） |
 | `scripts/test-windows.sh` | 交叉构建 + Wine 下运行单元测试与门禁冒烟（功能冒烟，不计性能） |
+| `scripts/test-gui.sh` | 交叉构建 `markdow.exe` + Wine/Xvfb 下跑 GUI 自检脚本 `scripts/gui-selftest.txt`，截图到 `build-win/gui-shots/` |
+| `scripts/package-windows.sh` | 生成 `dist/` 下的内测安装包与便携 zip，并在全新 Wine prefix 中静默安装 / 试用 / 卸载检查 |
 | `scripts/benchmark.sh [--quick]` | 确保数据集最新并运行基准，结果追加到 `research/results.tsv`（`IMPLS`、`REPS` 可覆盖） |
 | `scripts/check-neutrality.sh PATH...` | ADR-0002 核心中立检查（`test.sh` 已包含） |
 | `build/markdow-bench gen/check/run/fingerprint` | 数据集生成、轨迹校验（含 `--fault`）、单次测量、生成器指纹 |
@@ -50,6 +52,9 @@ Git 与 Jira 是长期状态；对话只是临时运行状态。
 ```text
 src/<模块>/        L2/L3 中立代码（buffer、parser、layout）
 src/platform/<os>/ L1 平台后端（win32 首发、posix）
+src/editor/        L3 中立编辑器核心（光标、选区、查找、撤销重做）
+src/app/win32/     L4 Win32 外壳（ADR-0005）
+packaging/windows/ NSIS 安装脚本与内测说明
 src/arch/<isa>/    L1 架构内核（scalar 必备；x86_64、arm64 按需）
 tests/unit/        零依赖单元测试，接入 ctest
 benchmarks/<模块>/ 基准与 harness；benchmarks/datasets/ 为生成数据，不入库
