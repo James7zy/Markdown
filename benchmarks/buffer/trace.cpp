@@ -375,6 +375,60 @@ const char* kind_name(TraceKind k) {
   return "?";
 }
 
-std::optional<std::string> validate_trace(const Trace&, uint64_t) { return std::nullopt; }  // RED stub
+std::optional<std::string> validate_trace(const Trace& t, uint64_t doc_size) {
+  struct Edit {
+    uint64_t removed, inserted;
+  };
+  std::vector<Edit> undo;
+  uint64_t size = doc_size;
+  const auto bad = [](uint64_t i, const std::string& why) {
+    return std::optional<std::string>("op " + std::to_string(i) + ": " + why);
+  };
+  for (uint64_t i = 0; i < t.ops.size(); ++i) {
+    const Op& op = t.ops[i];
+    const auto st = static_cast<EditStatus>(op.expect_status);
+    const bool status_op = op.type == OpType::Replace || op.type == OpType::Undo;
+    if (status_op && op.expect_status > static_cast<uint8_t>(EditStatus::NothingToUndo))
+      return bad(i, "expected status " + std::to_string(op.expect_status) + " is not an EditStatus");
+    switch (op.type) {
+      case OpType::Replace: {
+        const bool fits = op.a <= op.b && op.b <= size;
+        if (st == EditStatus::OutOfRange) {
+          if (fits) return bad(i, "expects OutOfRange for an in-range edit");
+          break;
+        }
+        if (!fits) return bad(i, "range [" + std::to_string(op.a) + ", " + std::to_string(op.b) + ") exceeds size " + std::to_string(size));
+        if (st == EditStatus::NothingToUndo) return bad(i, "replace cannot expect NothingToUndo");
+        if (st != EditStatus::Ok || (op.a == op.b && op.text.empty())) break;  // rejected or no-op
+        undo.push_back({op.b - op.a, op.text.size()});
+        size = size - (op.b - op.a) + op.text.size();
+        break;
+      }
+      case OpType::Undo:
+        if (st == EditStatus::Ok) {
+          if (undo.empty()) return bad(i, "expects Ok with an empty undo history");
+          size = size - undo.back().inserted + undo.back().removed;
+          undo.pop_back();
+        } else if (st == EditStatus::NothingToUndo) {
+          if (!undo.empty()) return bad(i, "expects NothingToUndo with " + std::to_string(undo.size()) + " edits to undo");
+        } else {
+          return bad(i, "undo can only expect Ok or NothingToUndo");
+        }
+        break;
+      case OpType::Checkpoint:
+        if (op.expect != size) return bad(i, "checkpoint size " + std::to_string(op.expect) + " != simulated " + std::to_string(size));
+        break;
+      case OpType::UndoAll:
+        undo.clear();
+        size = doc_size;
+        break;
+      default: break;
+    }
+  }
+  const uint64_t n = t.ops.size();
+  if (n < 2 || t.ops[n - 2].type != OpType::Checkpoint || t.ops[n - 1].type != OpType::UndoAll)
+    return bad(n, "trace must end with a checkpoint followed by undo-all");
+  return std::nullopt;
+}
 
 }  // namespace markdow::bench

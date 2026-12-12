@@ -126,6 +126,7 @@ int load_inputs(const Args& a, Inputs& in) {
   const auto doc_hash = hash_source(*doc);
   if (!doc_hash) return usage("cannot read --doc");
   if (*doc_hash != trace->doc_hash) return usage("--doc does not match the trace's document hash");
+  if (auto why = validate_trace(*trace, doc->size())) return usage(("trace fails semantic validation: " + *why).c_str());
   in.doc = std::move(doc);
   in.trace = std::move(*trace);
   return 0;
@@ -210,6 +211,7 @@ int cmd_run(const Args& a) {
   const std::string window = buf->read(0, buf->line_start(64).value_or(buf->size()));
   const auto t1 = Clock::now();
   const double open_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+  if (auto why = validate_trace(*trace, doc->size())) return usage(("trace fails semantic validation: " + *why).c_str());
 
   bool correct = hash_buffer(*buf) == trace->doc_hash;  // untimed
   std::string note = correct ? "" : "document does not match trace";
