@@ -1,7 +1,7 @@
 # MKD-44 切片报告（第 1 部分）：原子保存 `platform::save_file`
 
 - Jira：MKD-44（MD-021 Windows 文件契约，本切片只做保存与替换）· 规格 [docs/specs/mkd-44-save.md](../specs/mkd-44-save.md) · devlog [docs/devlog/mkd-44-save.md](../devlog/mkd-44-save.md)
-- 提交：RED `16cf431` → GREEN `df5931e` → 关卡② RED → 修复 `df21115` → 文档
+- 提交：RED `aee94e4` → GREEN `1690774` → 关卡② RED `50599ce` → 修复 `58fd71a` → 文档（rebase 到含编辑器核心的 `develop` 之后的哈希；测试专家复核时的修复提交为 `df21115`，代码相同）
 
 ## 结果
 
