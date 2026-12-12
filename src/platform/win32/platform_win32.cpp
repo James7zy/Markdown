@@ -87,7 +87,13 @@ std::wstring to_win_path(const std::string& utf8) {
   return L"\\\\?\\" + full;
 }
 
-std::wstring sibling_path(const std::wstring&, const std::wstring&) { return {}; }  // RED stub
+std::wstring sibling_path(const std::wstring& target, const std::wstring& name) {
+  const size_t slash = target.find_last_of(L'\\');
+  std::wstring s = (slash == std::wstring::npos ? std::wstring() : target.substr(0, slash + 1)) + name;
+  if (s.size() < kLongPathFrom || s.rfind(L"\\\\?\\", 0) == 0 || s.rfind(L"\\\\.\\", 0) == 0) return s;
+  if (s.rfind(L"\\\\", 0) == 0) return L"\\\\?\\UNC\\" + s.substr(2);
+  return L"\\\\?\\" + s;
+}
 
 }  // namespace win32
 
@@ -162,17 +168,34 @@ SaveResult save_file(const std::string& path, uint64_t size,
   const std::wstring target = win32::to_win_path(path);
   if (target.empty()) return {SaveError::CreateTemp, "invalid path"};
   const size_t slash = target.find_last_of(L'\\');
-  const std::wstring dir = slash == std::wstring::npos ? L"" : target.substr(0, slash + 1);
   const std::wstring name = slash == std::wstring::npos ? target : target.substr(slash + 1);
-  const std::wstring tmp_path = dir + L"." + name + L"." + std::to_wstring(::GetCurrentProcessId()) + L".markdow-tmp";
-  // DELETE access is needed to rename the handle; FILE_SHARE_DELETE is not, since no one else should open it.
-  HANDLE h = ::CreateFileW(tmp_path.c_str(), GENERIC_WRITE | DELETE, 0, nullptr, CREATE_NEW,
-                           FILE_ATTRIBUTE_NORMAL, nullptr);
-  if (h == INVALID_HANDLE_VALUE) return {SaveError::CreateTemp, last_error_text(::GetLastError())};
-  const auto fail = [&](SaveError e, DWORD err) {
+  const DWORD attrs = ::GetFileAttributesW(target.c_str());
+  if (attrs != INVALID_FILE_ATTRIBUTES) {  // refuse before touching anything (gate-2 B1, M1)
+    if (attrs & FILE_ATTRIBUTE_DIRECTORY) return {SaveError::Replace, "目标是一个文件夹"};
+    if (attrs & FILE_ATTRIBUTE_READONLY) return {SaveError::Replace, "目标文件是只读的"};
+  }
+  // Unique sibling names: stale temp files from a crashed run, or set-aside files still pending deletion,
+  // never block a save.
+  static unsigned counter = 0;
+  const auto sibling = [&](const wchar_t* kind) {
+    return win32::sibling_path(target, L"." + name + L"." + std::to_wstring(::GetCurrentProcessId()) + L"-" +
+                                           std::to_wstring(counter++) + kind);
+  };
+  std::wstring tmp_path;
+  HANDLE h = INVALID_HANDLE_VALUE;
+  DWORD err = 0;
+  for (int attempt = 0; attempt < 100 && h == INVALID_HANDLE_VALUE; ++attempt) {
+    tmp_path = sibling(L".markdow-tmp");
+    // DELETE access is needed to rename the handle; no one else should open the temp file.
+    h = ::CreateFileW(tmp_path.c_str(), GENERIC_WRITE | DELETE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    err = ::GetLastError();
+    if (h == INVALID_HANDLE_VALUE && err != ERROR_FILE_EXISTS && err != ERROR_ALREADY_EXISTS) break;
+  }
+  if (h == INVALID_HANDLE_VALUE) return {SaveError::CreateTemp, last_error_text(err)};
+  const auto fail = [&](SaveError e, DWORD code) {
     ::CloseHandle(h);
     ::DeleteFileW(tmp_path.c_str());
-    return SaveResult{e, last_error_text(err)};
+    return SaveResult{e, last_error_text(code)};
   };
   std::vector<char> chunk(1u << 20);
   for (uint64_t off = 0; off < size;) {
@@ -183,27 +206,42 @@ SaveResult save_file(const std::string& path, uint64_t size,
     off += n;
   }
   if (!::FlushFileBuffers(h)) return fail(SaveError::Write, ::GetLastError());
-  DWORD err = 0;
-  if (replace_file(h, target, &err)) {
+  if (replace_file(h, target, &err)) {  // (1) POSIX-semantics rename over the target
     ::CloseHandle(h);
     return {};
   }
   ::CloseHandle(h);
   if (::MoveFileExW(tmp_path.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return {};
-  err = ::GetLastError();
-  // Classic rename semantics (FAT/exFAT, network shares, Wine) refuse to replace a file that is still open,
-  // and our own Win32FileSource holds the original. Renaming an open file is allowed when every handle shares
-  // DELETE, so move the original aside, move the new file in, and delete the old one (it disappears when the
-  // source closes it). If the second move fails, the original gets its name back.
-  if (::GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES) {
-    const std::wstring old_path = dir + L"." + name + L"." + std::to_wstring(::GetCurrentProcessId()) + L".markdow-old";
-    if (::MoveFileExW(target.c_str(), old_path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+  err = ::GetLastError();  // (2) classic replace failed
+  // (3) Classic semantics (FAT/exFAT, network shares, Wine) refuse to replace a file that is still open, and our
+  // own Win32FileSource holds the original. Renaming an open file is allowed when every handle shares DELETE, so
+  // move the original aside, move the new file in and delete the old one (it disappears once the source closes
+  // it). Only for an existing regular file that was refused for access or sharing reasons.
+  const DWORD now = ::GetFileAttributesW(target.c_str());
+  const bool regular = now != INVALID_FILE_ATTRIBUTES && !(now & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY));
+  if (regular && (err == ERROR_ACCESS_DENIED || err == ERROR_SHARING_VIOLATION)) {
+    std::wstring old_path;
+    bool moved = false;
+    for (int attempt = 0; attempt < 100 && !moved; ++attempt) {
+      old_path = sibling(L".markdow-old");
+      moved = ::MoveFileExW(target.c_str(), old_path.c_str(), MOVEFILE_WRITE_THROUGH);
+      const DWORD e = moved ? 0 : ::GetLastError();
+      if (!moved && e != ERROR_FILE_EXISTS && e != ERROR_ALREADY_EXISTS) {
+        err = e;
+        break;
+      }
+    }
+    if (moved) {
       if (::MoveFileExW(tmp_path.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH)) {
         ::DeleteFileW(old_path.c_str());
         return {};
       }
       err = ::GetLastError();
-      ::MoveFileExW(old_path.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH);
+      if (!::MoveFileExW(old_path.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH)) {
+        ::DeleteFileW(tmp_path.c_str());  // the original is intact, only under the set-aside name (gate-2 m3)
+        std::wstring where = old_path.rfind(L"\\\\?\\", 0) == 0 ? old_path.substr(4) : old_path;
+        return {SaveError::Replace, last_error_text(err) + "；原文件已改名为 " + narrow(where)};
+      }
     }
   }
   ::DeleteFileW(tmp_path.c_str());

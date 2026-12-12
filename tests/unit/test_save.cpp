@@ -23,6 +23,9 @@ std::string utf8(const fs::path& p) {
 
 fs::path fresh_dir(const std::string& name) {
   const fs::path d = fs::temp_directory_path() / ("markdow-save-" + name);
+  std::error_code ec;  // read-only leftovers from an earlier run must not stop the cleanup
+  for (const auto& e : fs::recursive_directory_iterator(d, ec))
+    fs::permissions(e.path(), fs::perms::owner_write, fs::perm_options::add, ec);
   fs::remove_all(d);
   fs::create_directories(d);
   return d;

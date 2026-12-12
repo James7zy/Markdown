@@ -38,11 +38,11 @@ TEST(win_path_rejects_invalid_utf8) { CHECK(to_win_path("C:\\\xff").empty()); }
 using markdow::platform::win32::sibling_path;
 
 TEST(win_sibling_path_gets_prefix_when_it_grows_past_the_limit) {
-  const std::wstring target = to_win_path(path_of_length(240));  // short enough to stay plain
+  const std::wstring target = to_win_path("C:\\" + std::string(230, 'd') + "\\a.md");  // 238: stays plain
   CHECK(target.rfind(L"\\\\?\\", 0) != 0);
-  const std::wstring s = sibling_path(target, L".aaaa.1.markdow-tmp");
+  const std::wstring s = sibling_path(target, L".a.md.1.markdow-tmp");  // 253
   CHECK(s.rfind(L"\\\\?\\C:\\", 0) == 0);
-  CHECK(s.ends_with(L"\\.aaaa.1.markdow-tmp"));
+  CHECK(s.ends_with(L"\\.a.md.1.markdow-tmp"));
   CHECK(sibling_path(L"C:\\d\\a.md", L"b") == L"C:\\d\\b");
   const std::wstring longer = to_win_path(path_of_length(300));
   CHECK(sibling_path(longer, L"b").rfind(L"\\\\?\\C:\\", 0) == 0);

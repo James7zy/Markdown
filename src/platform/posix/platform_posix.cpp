@@ -6,6 +6,7 @@
 
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -67,12 +68,29 @@ namespace {
 std::string errno_text(int e) { return std::strerror(e); }
 }  // namespace
 
-SaveResult save_file(const std::string& path, uint64_t size,
+SaveResult save_file(const std::string& requested, uint64_t size,
                      const std::function<bool(uint64_t, std::span<char>)>& read) {
+  std::string path = requested;
+  struct stat lst{};
+  if (::lstat(path.c_str(), &lst) == 0 && S_ISLNK(lst.st_mode)) {  // S7: write through the link, keep the link
+    if (char* real = ::realpath(path.c_str(), nullptr)) {
+      path = real;
+      std::free(real);
+    }
+  }
+  struct stat cur{};
+  if (::stat(path.c_str(), &cur) == 0 && !S_ISREG(cur.st_mode)) return {SaveError::Replace, errno_text(EISDIR)};
   const std::filesystem::path target(path);
-  const std::filesystem::path tmp =
-      target.parent_path() / ("." + target.filename().string() + "." + std::to_string(::getpid()) + ".markdow-tmp");
-  const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+  // Unique temp name: a stale one from a crashed run (possibly with our pid) never blocks a save.
+  static unsigned counter = 0;
+  std::filesystem::path tmp;
+  int fd = -1;
+  for (int attempt = 0; attempt < 100 && fd < 0; ++attempt) {
+    tmp = target.parent_path() / ("." + target.filename().string() + "." + std::to_string(::getpid()) + "-" +
+                                  std::to_string(counter++) + ".markdow-tmp");
+    fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+    if (fd < 0 && errno != EEXIST) break;
+  }
   if (fd < 0) return {SaveError::CreateTemp, errno_text(errno)};
   const auto fail = [&](SaveError e, int err) {
     ::close(fd);
