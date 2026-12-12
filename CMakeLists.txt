@@ -53,6 +53,9 @@ add_executable(markdow-unit
   tests/unit/test_file_source.cpp
   tests/unit/test_memory_gate.cpp
   tests/unit/test_result_row.cpp)
+if(WIN32)
+  target_sources(markdow-unit PRIVATE tests/unit/test_win32_path.cpp)
+endif()
 target_include_directories(markdow-unit PRIVATE tests/unit)
 target_link_libraries(markdow-unit PRIVATE markdow_harness markdow_platform)
 

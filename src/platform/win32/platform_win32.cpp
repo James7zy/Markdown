@@ -9,6 +9,7 @@
 #include <string>
 
 #include "platform/platform.hpp"
+#include "platform/win32/win_path.hpp"
 
 namespace markdow::platform {
 
@@ -83,6 +84,10 @@ class Win32FileSource final : public ByteSource {
 };
 
 }  // namespace
+
+namespace win32 {
+std::wstring to_win_path(const std::string&) { return {}; }  // RED stub
+}  // namespace win32
 
 std::shared_ptr<const ByteSource> open_file_source(const std::string& path) {
   const std::wstring w = win_path(path);
