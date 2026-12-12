@@ -29,9 +29,10 @@ case $mode in
       $col["peak_working_set_kib"] != "na" || $col["private_usage_kib"] != "na" { print "Windows memory columns not na on posix"; exit }
       $col["peak_rss_kib"] !~ /^[1-9][0-9]*$/ { print "peak_rss_kib not positive"; exit }' "$tmp")
     if [[ -z "$why" ]]; then
-      # The memory gate must read this row: relabel it as a doc-1g candidate and expect the gate to pass.
+      # The memory gate must read this row: relabel it as a doc-1g candidate with a tiny peak (this checks
+      # the format, not the memory use of a 64 KiB run) and expect the gate to pass.
       awk -F'\t' 'BEGIN { OFS = "\t" } NR == 1 { for (i = 1; i <= NF; i++) col[$i] = i; print; next }
-        { $col["impl"] = "ctestcand"; $col["dataset"] = "doc-1g-s1"; print }' "$tmp" > "$tmp.gate"
+        { $col["impl"] = "ctestcand"; $col["dataset"] = "doc-1g-s1"; $col["peak_rss_kib"] = 1; print }' "$tmp" > "$tmp.gate"
       gate_out=$("$(dirname "$0")/../../scripts/check-memory-gate.sh" "$tmp.gate" 2>&1) && gate_rc=0 || gate_rc=$?
       ((gate_rc == 0)) || why="memory gate cannot read the row: $gate_out"
     fi
