@@ -12,6 +12,7 @@ add_compile_options(-Wall -Wextra)
 
 # L2: OS/ISA-neutral core (ADR-0002)
 add_library(markdow_core STATIC
+  src/buffer/byte_source.cpp
   src/buffer/flat_buffer.cpp)
 target_include_directories(markdow_core PUBLIC src)
 
@@ -45,9 +46,12 @@ add_executable(markdow-unit
   tests/unit/test_flat_buffer.cpp
   tests/unit/test_docgen.cpp
   tests/unit/test_trace.cpp
-  tests/unit/test_verify.cpp)
+  tests/unit/test_verify.cpp
+  tests/unit/test_byte_source.cpp
+  tests/unit/test_file_source.cpp
+  tests/unit/test_memory_gate.cpp)
 target_include_directories(markdow-unit PRIVATE tests/unit)
-target_link_libraries(markdow-unit PRIVATE markdow_harness)
+target_link_libraries(markdow-unit PRIVATE markdow_harness markdow_platform)
 
 enable_testing()
 add_test(NAME unit COMMAND markdow-unit)
@@ -61,14 +65,31 @@ foreach(kind typing random seek mixed)
     --doc ${_fx}/doc-64k-s1.md --trace ${_fx}/64k-s1-${kind}.trace)
   set_tests_properties(cli_check_flat_${kind} PROPERTIES FIXTURES_REQUIRED fx64k)
 endforeach()
-add_test(NAME cli_check_drop_edit COMMAND markdow-bench check --impl flat
+# Fault self-tests must fail *verification*: exit code 1 and a "FAIL flat" line (spec F5, MKD-65).
+# A usage error (exit 2) or a fault that never fired (spec F6) must not count as a caught fault.
+set(_ee ${CMAKE_SOURCE_DIR}/tests/scripts/expect_exit.sh)
+add_test(NAME cli_check_drop_edit COMMAND ${_ee} 1 "^FAIL flat " $<TARGET_FILE:markdow-bench> check --impl flat
   --doc ${_fx}/doc-64k-s1.md --trace ${_fx}/64k-s1-random.trace --fault drop-edit:10)
-add_test(NAME cli_check_line_off COMMAND markdow-bench check --impl flat
+add_test(NAME cli_check_line_off COMMAND ${_ee} 1 "^FAIL flat " $<TARGET_FILE:markdow-bench> check --impl flat
   --doc ${_fx}/doc-64k-s1.md --trace ${_fx}/64k-s1-seek.trace --fault line-off:1)
-# Must fail *verification* (exit 1, "FAIL ..."), not merely exit non-zero:
-# WILL_FAIL would also accept a usage error (exit 2) and hide a broken gate.
-set_tests_properties(cli_check_drop_edit cli_check_line_off PROPERTIES
-  FIXTURES_REQUIRED fx64k PASS_REGULAR_EXPRESSION "^FAIL flat ")
+add_test(NAME cli_check_unknown_fault COMMAND ${_ee} 2 "bad --fault" $<TARGET_FILE:markdow-bench> check --impl flat
+  --doc ${_fx}/doc-64k-s1.md --trace ${_fx}/64k-s1-random.trace --fault bogus:1)
+add_test(NAME cli_check_fault_never_fired COMMAND ${_ee} 2 "never fired" $<TARGET_FILE:markdow-bench> check --impl flat
+  --doc ${_fx}/doc-64k-s1.md --trace ${_fx}/64k-s1-random.trace --fault drop-edit:1000000)
+set_tests_properties(cli_check_drop_edit cli_check_line_off cli_check_unknown_fault cli_check_fault_never_fired
+  PROPERTIES FIXTURES_REQUIRED fx64k PASS_REGULAR_EXPRESSION "^PASS")
+# The wrapper itself must reject a matching line with exit 0, and a right exit code with the wrong line.
+add_test(NAME expect_exit_rejects_zero_exit COMMAND ${_ee} 1 "^FAIL flat " sh -c "echo 'FAIL flat x'; exit 0")
+add_test(NAME expect_exit_rejects_wrong_output COMMAND ${_ee} 1 "^FAIL flat " sh -c "echo nope; exit 1")
+set_tests_properties(expect_exit_rejects_zero_exit expect_exit_rejects_wrong_output PROPERTIES
+  PASS_REGULAR_EXPRESSION "^FAIL: ")
+
+# ADR-0003 §2 doc-1g memory gate script (flat exempt).
+set(_mg ${CMAKE_SOURCE_DIR}/scripts/check-memory-gate.sh)
+add_test(NAME memory_gate_pass COMMAND ${_mg} ${CMAKE_SOURCE_DIR}/tests/scripts/fixtures/memory-gate-pass.tsv)
+set_tests_properties(memory_gate_pass PROPERTIES PASS_REGULAR_EXPRESSION "^PASS")
+add_test(NAME memory_gate_fail COMMAND ${_mg} ${CMAKE_SOURCE_DIR}/tests/scripts/fixtures/memory-gate-fail.tsv)
+set_tests_properties(memory_gate_fail PROPERTIES PASS_REGULAR_EXPRESSION "^FAIL: ")
 
 # ADR-0002 neutrality gate (spec A7, review F2): the real core must pass, every forbidden form must be caught.
 set(_nc ${CMAKE_SOURCE_DIR}/scripts/check-neutrality.sh)

@@ -28,7 +28,7 @@ TEST(verify_flat_passes_all_kinds) {
     const auto t = generate_trace(k, 1, doc64k(), trace_plan(65536));
     CHECK(!t.ops.empty());
     FlatBuffer b;
-    const auto r = replay_and_verify(b, doc64k(), t);
+    const auto r = replay_and_verify(b, memory_source(doc64k()), t);
     CHECK(r.ok);
     if (!r.ok) std::fprintf(stderr, "  kind %s: %s\n", kind_name(k), r.message.c_str());
   }
@@ -38,10 +38,24 @@ TEST(verify_catches_dropped_edit) {
   const auto t = generate_trace(TraceKind::Random, 1, doc64k(), trace_plan(65536));
   FlatBuffer inner;
   FaultyBuffer b(inner, FaultKind::DropEdit, 10);
-  const auto r = replay_and_verify(b, doc64k(), t);
+  const auto r = replay_and_verify(b, memory_source(doc64k()), t);
   CHECK(!r.ok);
   CHECK(r.first_bad_op < t.ops.size());
   CHECK(!r.message.empty());
+}
+
+TEST(faulty_buffer_fired_flag) {
+  const auto t = generate_trace(TraceKind::Random, 1, doc64k(), trace_plan(65536));
+  FlatBuffer a, b, c;
+  FaultyBuffer early(a, FaultKind::DropEdit, 10);
+  replay_and_verify(early, memory_source(doc64k()), t);
+  CHECK(early.fired());
+  FaultyBuffer never(b, FaultKind::DropEdit, 1000000);
+  CHECK(replay_and_verify(never, memory_source(doc64k()), t).ok);
+  CHECK(!never.fired());
+  FaultyBuffer none(c, FaultKind::None, 1);
+  replay_and_verify(none, memory_source(doc64k()), t);
+  CHECK(!none.fired());
 }
 
 TEST(verify_catches_dropped_equal_length_replace) {
@@ -54,7 +68,7 @@ TEST(verify_catches_dropped_equal_length_replace) {
   rep.expect_status = static_cast<uint8_t>(EditStatus::Ok);
   t.ops.push_back(rep);
   FlatBuffer ref;
-  ref.load(doc);
+  ref.load(memory_source(doc));
   ref.replace(0, 1, "b");
   Op cp{};
   cp.type = OpType::Checkpoint;
@@ -62,10 +76,10 @@ TEST(verify_catches_dropped_equal_length_replace) {
   cp.expect3 = fnv1a64("bbc\ndef");
   t.ops.push_back(cp);
   FlatBuffer clean;
-  CHECK(replay_and_verify(clean, doc, t).ok);
+  CHECK(replay_and_verify(clean, memory_source(doc), t).ok);
   FlatBuffer inner;
   FaultyBuffer b(inner, FaultKind::DropEdit, 1);
-  const auto r = replay_and_verify(b, doc, t);
+  const auto r = replay_and_verify(b, memory_source(doc), t);
   CHECK(!r.ok);
   CHECK_EQ(r.first_bad_op, 1u);
 }
@@ -74,14 +88,14 @@ TEST(verify_catches_line_start_off_by_one) {
   const auto t = generate_trace(TraceKind::Seek, 1, doc64k(), trace_plan(65536));
   FlatBuffer inner;
   FaultyBuffer b(inner, FaultKind::LineStartOffByOne, 1);
-  CHECK(!replay_and_verify(b, doc64k(), t).ok);
+  CHECK(!replay_and_verify(b, memory_source(doc64k()), t).ok);
 }
 
 TEST(verify_clean_faulty_wrapper_passes) {
   const auto t = generate_trace(TraceKind::Random, 1, doc64k(), trace_plan(65536));
   FlatBuffer inner;
   FaultyBuffer b(inner, FaultKind::None, 1);
-  CHECK(replay_and_verify(b, doc64k(), t).ok);
+  CHECK(replay_and_verify(b, memory_source(doc64k()), t).ok);
 }
 
 // ---- Review F1: each mutant breaks exactly one spec bullet of the TextBuffer contract.
@@ -94,7 +108,8 @@ enum class Mut { LineOfEofNone, LineOfEofAfterNewline, LineOfPastEndLast, LineSt
 class MutantBuffer final : public TextBuffer {
  public:
   explicit MutantBuffer(Mut m) : m_(m) {}
-  void load(std::string bytes) override { f_.load(std::move(bytes)); }
+  bool load(std::shared_ptr<const ByteSource> src) override { return f_.load(std::move(src)); }
+  uint64_t resident_bytes() const override { return f_.resident_bytes(); }
   EditStatus replace(uint64_t s, uint64_t e, std::string_view b) override {
     if (m_ == Mut::Utf8BeforeBoundary && s <= e && e <= f_.size() && !is_valid_utf8(b))
       return EditStatus::InvalidUtf8;
@@ -137,7 +152,7 @@ class MutantBuffer final : public TextBuffer {
 bool caught(Mut m, TraceKind k) {
   const auto t = generate_trace(k, 1, doc64k(), trace_plan(65536));
   MutantBuffer b(m);
-  return !replay_and_verify(b, doc64k(), t).ok;
+  return !replay_and_verify(b, memory_source(doc64k()), t).ok;
 }
 }  // namespace
 

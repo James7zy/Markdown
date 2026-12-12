@@ -6,7 +6,7 @@ using namespace markdow;
 
 static FlatBuffer make(std::string s) {
   FlatBuffer b;
-  b.load(std::move(s));
+  b.load(memory_source(std::move(s)));
   return b;
 }
 
@@ -92,7 +92,7 @@ TEST(flat_read_out_of_range_empty) {
 TEST(flat_load_clears_undo) {
   auto b = make("abc");
   CHECK(b.replace(0, 1, "") == EditStatus::Ok);
-  b.load("xyz");
+  b.load(memory_source("xyz"));
   CHECK(b.undo() == EditStatus::NothingToUndo);
   CHECK_EQ(hash_buffer(b), fnv1a64("xyz"));
 }

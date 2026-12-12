@@ -6,6 +6,8 @@
 #include <string>
 #include <string_view>
 
+#include "buffer/byte_source.hpp"
+
 namespace markdow {
 
 enum class EditStatus : uint8_t { Ok, OutOfRange, NotCharBoundary, InvalidUtf8, NothingToUndo };
@@ -16,8 +18,9 @@ inline constexpr uint64_t kNone = UINT64_MAX;
 class TextBuffer {
  public:
   virtual ~TextBuffer() = default;
-  // Replaces the whole content and clears the undo stack.
-  virtual void load(std::string bytes) = 0;
+  // Replaces the whole content with src's bytes and clears the undo stack. The buffer may keep src
+  // until the next load or its destruction. On a failed read returns false and is left empty.
+  virtual bool load(std::shared_ptr<const ByteSource> src) = 0;
   // Replaces byte range [start, end) with bytes; records one undo entry unless rejected or a no-op.
   virtual EditStatus replace(uint64_t start, uint64_t end, std::string_view bytes) = 0;
   virtual EditStatus undo() = 0;
@@ -28,6 +31,9 @@ class TextBuffer {
   virtual std::optional<uint64_t> line_of(uint64_t offset) const = 0;
   // Copies [start, end); empty when out of range.
   virtual std::string read(uint64_t start, uint64_t end) const = 0;
+  // Bytes the buffer itself holds in memory (content copies, metadata, caches, undo records),
+  // excluding bytes still left in the source. Used by the metadata gate (ADR-0003 §2).
+  virtual uint64_t resident_bytes() const = 0;
 };
 
 }  // namespace markdow

@@ -4,8 +4,12 @@
 #include <optional>
 #include <string>
 
+#include "buffer/byte_source.hpp"
+
 namespace markdow::platform {
 
+// Opens path and holds the handle until the source is destroyed (ADR-0003 §1); nullptr on failure.
+std::shared_ptr<const ByteSource> open_file_source(const std::string& path);
 std::optional<std::string> read_file(const std::string& path);
 bool write_file(const std::string& path, const std::string& bytes);
 bool make_dirs(const std::string& path);

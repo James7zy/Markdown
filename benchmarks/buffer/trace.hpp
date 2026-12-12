@@ -42,4 +42,8 @@ bool write_trace(const std::string& path, const Trace& t);
 std::optional<Trace> read_trace(const std::string& path);
 const char* kind_name(TraceKind k);
 
+// Semantic check that needs no document content (spec F7): simulates document size and undo depth
+// and checks every expectation against them. Empty when valid, otherwise "op N: <reason>".
+std::optional<std::string> validate_trace(const Trace& t, uint64_t doc_size);
+
 }  // namespace markdow::bench

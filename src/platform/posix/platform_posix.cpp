@@ -11,6 +11,8 @@
 
 namespace markdow::platform {
 
+std::shared_ptr<const ByteSource> open_file_source(const std::string&) { return nullptr; }  // RED stub
+
 std::optional<std::string> read_file(const std::string& path) {
   std::FILE* f = std::fopen(path.c_str(), "rb");
   if (!f) return std::nullopt;

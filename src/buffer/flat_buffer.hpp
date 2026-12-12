@@ -9,7 +9,7 @@ namespace markdow {
 
 class FlatBuffer final : public TextBuffer {
  public:
-  void load(std::string bytes) override;
+  bool load(std::shared_ptr<const ByteSource> src) override;
   EditStatus replace(uint64_t start, uint64_t end, std::string_view bytes) override;
   EditStatus undo() override;
   uint64_t size() const override;
@@ -17,6 +17,7 @@ class FlatBuffer final : public TextBuffer {
   std::optional<uint64_t> line_start(uint64_t line) const override;
   std::optional<uint64_t> line_of(uint64_t offset) const override;
   std::string read(uint64_t start, uint64_t end) const override;
+  uint64_t resident_bytes() const override;
   const std::string& bytes() const { return data_; }
 
  private:

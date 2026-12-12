@@ -118,3 +118,90 @@ TEST(trace_golden_hashes_64k_seed1) {
   }
   std::remove("trace_golden.trace");
 }
+
+// ---- Spec F7 (MKD-67): semantic validation without document content.
+namespace {
+constexpr uint64_t kDocSize = 7;  // e.g. "abc\ndef"
+
+Op replace_op(uint64_t a, uint64_t b, std::string text, EditStatus st) {
+  Op o{};
+  o.type = OpType::Replace;
+  o.a = a;
+  o.b = b;
+  o.text = std::move(text);
+  o.expect_status = static_cast<uint8_t>(st);
+  return o;
+}
+Op undo_op(EditStatus st) {
+  Op o{};
+  o.type = OpType::Undo;
+  o.expect_status = static_cast<uint8_t>(st);
+  return o;
+}
+Op checkpoint_op(uint64_t size) {
+  Op o{};
+  o.type = OpType::Checkpoint;
+  o.expect = size;
+  return o;
+}
+Op undo_all_op() {
+  Op o{};
+  o.type = OpType::UndoAll;
+  return o;
+}
+// Appends a valid ending so each test isolates one violation.
+Trace with_tail(std::vector<Op> ops, uint64_t final_size) {
+  ops.push_back(checkpoint_op(final_size));
+  ops.push_back(undo_all_op());
+  return {TraceKind::Random, 0, 0, std::move(ops)};
+}
+bool rejected(const Trace& t) {
+  const auto r = validate_trace(t, kDocSize);
+  if (r) std::fprintf(stderr, "    (rejected: %s)\n", r->c_str());
+  return r.has_value();
+}
+}  // namespace
+
+TEST(validate_accepts_generated_traces) {
+  for (auto k : {TraceKind::Typing, TraceKind::Random, TraceKind::Seek, TraceKind::Mixed}) {
+    const auto r = validate_trace(generate_trace(k, 1, doc64k(), trace_plan(65536)), doc64k().size());
+    if (r) std::fprintf(stderr, "  %s: %s\n", kind_name(k), r->c_str());
+    CHECK(!r.has_value());
+  }
+}
+
+TEST(validate_accepts_minimal_valid_trace) {
+  CHECK(!rejected(with_tail({replace_op(0, 1, "xy", EditStatus::Ok), undo_op(EditStatus::Ok),
+                             undo_op(EditStatus::NothingToUndo)},
+                            kDocSize)));
+}
+
+TEST(validate_rejects_ok_replace_out_of_bounds) {
+  CHECK(rejected(with_tail({replace_op(0, 8, "", EditStatus::Ok)}, kDocSize)));
+}
+
+TEST(validate_rejects_out_of_range_that_fits) {
+  CHECK(rejected(with_tail({replace_op(0, 1, "", EditStatus::OutOfRange)}, kDocSize)));
+}
+
+TEST(validate_rejects_bad_status_value) {
+  Op o = replace_op(0, 1, "", EditStatus::Ok);
+  o.expect_status = 9;
+  CHECK(rejected(with_tail({o}, kDocSize)));
+}
+
+TEST(validate_rejects_undo_beyond_history) {
+  CHECK(rejected(with_tail({undo_op(EditStatus::Ok)}, kDocSize)));
+}
+
+TEST(validate_rejects_nothing_to_undo_with_history) {
+  CHECK(rejected(with_tail({replace_op(0, 1, "x", EditStatus::Ok), undo_op(EditStatus::NothingToUndo)}, kDocSize)));
+}
+
+TEST(validate_rejects_checkpoint_size_mismatch) {
+  CHECK(rejected(with_tail({checkpoint_op(6)}, kDocSize)));
+}
+
+TEST(validate_rejects_missing_final_undo_all) {
+  CHECK(rejected(Trace{TraceKind::Random, 0, 0, {checkpoint_op(kDocSize)}}));
+}

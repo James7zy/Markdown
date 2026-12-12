@@ -20,7 +20,7 @@ struct VerifyResult {
 VerifyResult replay(TextBuffer& buf, const Trace& t, std::vector<uint64_t>* op_ns = nullptr);
 
 // Loads doc into buf, then replay().
-VerifyResult replay_and_verify(TextBuffer& buf, const std::string& doc, const Trace& t);
+VerifyResult replay_and_verify(TextBuffer& buf, std::shared_ptr<const ByteSource> doc, const Trace& t);
 
 enum class FaultKind : uint8_t { None, DropEdit, LineStartOffByOne };
 
@@ -30,7 +30,7 @@ enum class FaultKind : uint8_t { None, DropEdit, LineStartOffByOne };
 class FaultyBuffer final : public TextBuffer {
  public:
   FaultyBuffer(TextBuffer& inner, FaultKind kind, uint64_t nth) : inner_(inner), kind_(kind), nth_(nth) {}
-  void load(std::string bytes) override;
+  bool load(std::shared_ptr<const ByteSource> src) override;
   EditStatus replace(uint64_t start, uint64_t end, std::string_view bytes) override;
   EditStatus undo() override;
   uint64_t size() const override;
@@ -38,6 +38,9 @@ class FaultyBuffer final : public TextBuffer {
   std::optional<uint64_t> line_start(uint64_t line) const override;
   std::optional<uint64_t> line_of(uint64_t offset) const override;
   std::string read(uint64_t start, uint64_t end) const override;
+  uint64_t resident_bytes() const override;
+  // True once the fault has actually been injected (spec F6: a fault that never fires proves nothing).
+  bool fired() const;
 
  private:
   TextBuffer& inner_;

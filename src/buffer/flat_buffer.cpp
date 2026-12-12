@@ -7,11 +7,9 @@
 
 namespace markdow {
 
-void FlatBuffer::load(std::string bytes) {
-  data_ = std::move(bytes);
-  undo_.clear();
-  lines_dirty_ = true;
-}
+bool FlatBuffer::load(std::shared_ptr<const ByteSource>) { return false; }  // RED stub
+
+uint64_t FlatBuffer::resident_bytes() const { return 0; }  // RED stub
 
 EditStatus FlatBuffer::replace(uint64_t start, uint64_t end, std::string_view bytes) {
   if (start > end || end > data_.size()) return EditStatus::OutOfRange;

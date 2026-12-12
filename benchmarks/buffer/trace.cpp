@@ -20,7 +20,7 @@ constexpr std::array<std::string_view, 14> kPieces = {
 // Drives the reference buffer and records every op with its expected result.
 class Recorder {
  public:
-  Recorder(const std::string& doc, uint64_t seed) : rng_(seed ^ 0x7472616365ull) { ref_.load(doc); }
+  Recorder(const std::string& doc, uint64_t seed) : rng_(seed ^ 0x7472616365ull) { ref_.load(memory_source(doc)); }
 
   SplitMix64& rng() { return rng_; }
   const FlatBuffer& ref() const { return ref_; }
@@ -374,5 +374,7 @@ const char* kind_name(TraceKind k) {
   }
   return "?";
 }
+
+std::optional<std::string> validate_trace(const Trace&, uint64_t) { return std::nullopt; }  // RED stub
 
 }  // namespace markdow::bench

@@ -122,7 +122,7 @@ int cmd_check(const Args& a) {
   uint64_t nth = 1;
   if (a.count("fault") && !parse_fault(a.at("fault"), kind, nth)) return usage("bad --fault");
   FaultyBuffer buf(*in.buf, kind, nth);
-  const VerifyResult r = replay_and_verify(buf, in.doc, in.trace);
+  const VerifyResult r = replay_and_verify(buf, memory_source(in.doc), in.trace);
   std::printf("%s %s %s: %s\n", r.ok ? "PASS" : "FAIL", a.at("impl").c_str(), kind_name(in.trace.kind),
               r.message.c_str());
   return r.ok ? 0 : 1;
@@ -186,7 +186,7 @@ int cmd_run(const Args& a) {
   const auto t0 = Clock::now();
   auto doc = platform::read_file(a.at("doc"));
   if (!doc) return usage("cannot read --doc");
-  buf->load(std::move(*doc));
+  buf->load(memory_source(std::move(*doc)));  // temporary until GREEN
   const std::string window = buf->read(0, buf->line_start(64).value_or(buf->size()));
   const auto t1 = Clock::now();
   const double open_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();

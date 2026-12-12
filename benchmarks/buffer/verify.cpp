@@ -84,12 +84,14 @@ VerifyResult replay(TextBuffer& buf, const Trace& t, std::vector<uint64_t>* op_n
   return {true, 0, "all " + std::to_string(t.ops.size()) + " ops match"};
 }
 
-VerifyResult replay_and_verify(TextBuffer& buf, const std::string& doc, const Trace& t) {
-  buf.load(doc);
+VerifyResult replay_and_verify(TextBuffer& buf, std::shared_ptr<const ByteSource> doc, const Trace& t) {
+  if (!buf.load(std::move(doc))) return {false, 0, "load failed"};
   return replay(buf, t);
 }
 
-void FaultyBuffer::load(std::string bytes) { inner_.load(std::move(bytes)); }
+bool FaultyBuffer::load(std::shared_ptr<const ByteSource> src) { return inner_.load(std::move(src)); }
+uint64_t FaultyBuffer::resident_bytes() const { return inner_.resident_bytes(); }
+bool FaultyBuffer::fired() const { return false; }  // RED stub
 
 EditStatus FaultyBuffer::replace(uint64_t s, uint64_t e, std::string_view b) {
   const EditStatus st = inner_.replace(s, e, b);
