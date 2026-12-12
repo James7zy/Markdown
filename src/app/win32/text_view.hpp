@@ -78,7 +78,7 @@ class TextView {
 
   void set_wrap(bool on);
   bool wrap() const { return wrap_; }
-  void zoom(int steps);  // steps of 1 DIP font size; 0 resets
+  bool zoom(int steps);  // steps of 1 DIP font size; 0 resets; false if no text format could be made
   float font_size() const { return font_size_; }
   // False where DirectWrite hit testing is unavailable (Wine 9 stubs it): positions are then estimated on a
   // monospace grid, soft wrap is off and vertical moves go by logical line.

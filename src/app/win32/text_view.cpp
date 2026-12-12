@@ -34,19 +34,18 @@ bool TextView::init(HWND hwnd) {
     }
   }
   dpi_ = ::GetDpiForWindow(hwnd);
-  zoom(0);
+  if (!zoom(0)) return false;
   return true;
 }
 
-void TextView::zoom(int steps) {
+bool TextView::zoom(int steps) {
   const float size = steps == 0 ? default_font_size_ : std::clamp(font_size_ + static_cast<float>(steps), 6.0f, 72.0f);
   Com<IDWriteTextFormat> text_format, status_format;
   if (FAILED(dw_->CreateTextFormat(font_family_.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
                                    DWRITE_FONT_STRETCH_NORMAL, size, L"zh-cn", text_format.put())) ||
       FAILED(dw_->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
                                    DWRITE_FONT_STRETCH_NORMAL, 12.0f, L"zh-cn", status_format.put()))) {
-    if (format_ && status_format_) return;  // keep the current size
-    throw std::runtime_error("DirectWrite cannot create a text format");
+    return format_ && status_format_;  // keep the current size; at start-up the window is not created
   }
   font_size_ = size;
   format_ = std::move(text_format);
@@ -66,6 +65,7 @@ void TextView::zoom(int steps) {
   char_width_ = m.widthIncludingTrailingWhitespace > 0 ? m.widthIncludingTrailingWhitespace : font_size_ * 0.6f;
   format_->SetIncrementalTabStop(char_width_ * 4);
   visible_.clear();
+  return true;
 }
 
 bool TextView::create_device() {
