@@ -83,6 +83,8 @@ uint64_t peak_rss_kib() {
   return static_cast<uint64_t>(ru.ru_maxrss);  // KiB on Linux
 }
 
+MemoryStats memory_stats() { return {}; }
+
 std::string os_name() {
   utsname u{};
   if (::uname(&u) != 0) return "posix";

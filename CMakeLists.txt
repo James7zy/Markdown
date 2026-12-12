@@ -29,7 +29,8 @@ add_library(markdow_harness STATIC
   benchmarks/buffer/docgen.cpp
   benchmarks/buffer/trace.cpp
   benchmarks/buffer/verify.cpp
-  benchmarks/buffer/registry.cpp)
+  benchmarks/buffer/registry.cpp
+  benchmarks/buffer/result_row.cpp)
 target_include_directories(markdow_harness PUBLIC benchmarks)
 target_link_libraries(markdow_harness PUBLIC markdow_core)
 
@@ -49,7 +50,8 @@ add_executable(markdow-unit
   tests/unit/test_verify.cpp
   tests/unit/test_byte_source.cpp
   tests/unit/test_file_source.cpp
-  tests/unit/test_memory_gate.cpp)
+  tests/unit/test_memory_gate.cpp
+  tests/unit/test_result_row.cpp)
 target_include_directories(markdow-unit PRIVATE tests/unit)
 target_link_libraries(markdow-unit PRIVATE markdow_harness markdow_platform)
 
@@ -111,3 +113,13 @@ endforeach()
 # Review F4: stale datasets are regenerated, current ones are reused.
 add_test(NAME dataset_staleness COMMAND ${CMAKE_SOURCE_DIR}/tests/scripts/test_ensure_dataset.sh $<TARGET_FILE:markdow-bench>)
 set_tests_properties(dataset_staleness PROPERTIES PASS_REGULAR_EXPRESSION "^PASS")
+
+# Spec MKD-68 C6-C8: the code's header is the repo's header, every stored row is complete,
+# and a real run emits a complete row the memory gate can read.
+set(_rt ${CMAKE_SOURCE_DIR}/tests/scripts/check_results_tsv.sh)
+add_test(NAME results_header_matches COMMAND ${_rt} header $<TARGET_FILE:markdow-bench> ${CMAKE_SOURCE_DIR}/research/results.tsv)
+add_test(NAME results_rows_have_all_columns COMMAND ${_rt} columns $<TARGET_FILE:markdow-bench> ${CMAKE_SOURCE_DIR}/research/results.tsv)
+add_test(NAME cli_run_row_complete COMMAND ${_rt} run $<TARGET_FILE:markdow-bench> ${_fx})
+set_tests_properties(cli_run_row_complete PROPERTIES FIXTURES_REQUIRED fx64k)
+set_tests_properties(results_header_matches results_rows_have_all_columns cli_run_row_complete
+  PROPERTIES PASS_REGULAR_EXPRESSION "^PASS")
