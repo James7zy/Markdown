@@ -139,6 +139,10 @@ int cmd_check(const Args& a) {
   if (a.count("fault") && !parse_fault(a.at("fault"), kind, nth)) return usage("bad --fault");
   FaultyBuffer buf(*in.buf, kind, nth);
   const VerifyResult r = replay_and_verify(buf, in.doc, in.trace);
+  if (kind != FaultKind::None && !buf.fired()) {  // spec F6: an uninjected fault proves nothing
+    std::fprintf(stderr, "markdow-bench: --fault %s never fired\n", a.at("fault").c_str());
+    return 2;
+  }
   std::printf("%s %s %s: %s\n", r.ok ? "PASS" : "FAIL", a.at("impl").c_str(), kind_name(in.trace.kind),
               r.message.c_str());
   return r.ok ? 0 : 1;

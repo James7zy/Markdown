@@ -91,7 +91,14 @@ VerifyResult replay_and_verify(TextBuffer& buf, std::shared_ptr<const ByteSource
 
 bool FaultyBuffer::load(std::shared_ptr<const ByteSource> src) { return inner_.load(std::move(src)); }
 uint64_t FaultyBuffer::resident_bytes() const { return inner_.resident_bytes(); }
-bool FaultyBuffer::fired() const { return false; }  // RED stub
+bool FaultyBuffer::fired() const {
+  switch (kind_) {
+    case FaultKind::DropEdit: return replace_ok_calls_ >= nth_;
+    case FaultKind::LineStartOffByOne: return line_start_calls_ >= nth_;
+    case FaultKind::None: break;
+  }
+  return false;
+}
 
 EditStatus FaultyBuffer::replace(uint64_t s, uint64_t e, std::string_view b) {
   const EditStatus st = inner_.replace(s, e, b);
