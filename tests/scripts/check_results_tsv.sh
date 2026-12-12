@@ -24,17 +24,20 @@ case $mode in
     [[ $lines == 1 ]] || { echo "FAIL: run printed $lines lines"; exit 1; }
     tmp=$(mktemp)
     printf '%s\n%s\n' "$header" "$row" > "$tmp"
-    awk -F'\t' -v n="$ncol" 'NR == 1 { for (i = 1; i <= NF; i++) col[$i] = i; next }
-      NF != n { printf "FAIL: row has %d fields, header has %d\n", NF, n; exit 1 }
-      $col["peak_working_set_kib"] != "na" || $col["private_usage_kib"] != "na" { print "FAIL: Windows memory columns not na on posix"; exit 1 }
-      $col["peak_rss_kib"] !~ /^[1-9][0-9]*$/ { print "FAIL: peak_rss_kib not positive"; exit 1 }
-      { print "PASS: run row has " n " fields" }' "$tmp"
-    rc=$?
-    if ((rc == 0)) && "$(dirname "$0")/../../scripts/check-memory-gate.sh" "$tmp" | grep -q "missing column"; then
-      echo "FAIL: memory gate cannot read the row"; rc=1
+    why=$(awk -F'\t' -v n="$ncol" 'NR == 1 { for (i = 1; i <= NF; i++) col[$i] = i; next }
+      NF != n { printf "row has %d fields, header has %d", NF, n; exit }
+      $col["peak_working_set_kib"] != "na" || $col["private_usage_kib"] != "na" { print "Windows memory columns not na on posix"; exit }
+      $col["peak_rss_kib"] !~ /^[1-9][0-9]*$/ { print "peak_rss_kib not positive"; exit }' "$tmp")
+    if [[ -z "$why" ]]; then
+      # The memory gate must read this row: relabel it as a doc-1g candidate and expect the gate to pass.
+      awk -F'\t' 'BEGIN { OFS = "\t" } NR == 1 { for (i = 1; i <= NF; i++) col[$i] = i; print; next }
+        { $col["impl"] = "ctestcand"; $col["dataset"] = "doc-1g-s1"; print }' "$tmp" > "$tmp.gate"
+      gate_out=$("$(dirname "$0")/../../scripts/check-memory-gate.sh" "$tmp.gate" 2>&1) && gate_rc=0 || gate_rc=$?
+      ((gate_rc == 0)) || why="memory gate cannot read the row: $gate_out"
     fi
-    rm -f "$tmp"
-    exit $rc
+    rm -f "$tmp" "$tmp.gate"
+    [[ -z "$why" ]] || { echo "FAIL: $why"; exit 1; }
+    echo "PASS: run row has $ncol fields and the memory gate reads it"
     ;;
   *) echo "FAIL: unknown mode $mode"; exit 2 ;;
 esac

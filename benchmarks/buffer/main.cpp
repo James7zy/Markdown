@@ -253,7 +253,9 @@ int cmd_run(const Args& a) {
       {"private_usage_kib", kib(mem.private_usage_kib)}, {"correct", correct ? "1" : "0"},
       {"note", tsv_safe(note)}});
   if (!row) return usage(("result row incomplete: " + row.error()).c_str());
-  std::fputs((*row + "\n").c_str(), stdout);  // the only write to stdout: no half rows
+  // The only write to stdout: no half rows. A failed write (e.g. disk full) is an error, not a result.
+  if (std::fputs((*row + "\n").c_str(), stdout) < 0 || std::fflush(stdout) != 0)
+    return usage("cannot write the result row to stdout");
   (void)window;
   return correct ? 0 : 1;
 }

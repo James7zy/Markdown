@@ -22,6 +22,7 @@ BIN=build/markdow-bench
 OUT=research/results.tsv
 
 scripts/build.sh >/dev/null
+scripts/check-results-header.sh "$BIN" "$OUT"  # never append rows under a different header
 COMMIT=$(git rev-parse --short HEAD)
 if [[ -n "$(git status --porcelain --untracked-files=no -- src benchmarks CMakeLists.txt)" ]]; then
   COMMIT="$COMMIT-dirty"

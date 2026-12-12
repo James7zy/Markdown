@@ -3,4 +3,13 @@
 # Creates TSV with the bench header if it does not exist; otherwise its first line must equal the header.
 set -euo pipefail
 bench=$1 tsv=$2
-echo "FAIL: not implemented"; exit 1
+header=$("$bench" header)
+if [[ ! -e "$tsv" ]]; then
+  printf '%s\n' "$header" > "$tsv"
+  exit 0
+fi
+first=$(head -n1 "$tsv" | tr -d '\r')
+if [[ "$first" != "$header" ]]; then
+  echo "FAIL: $tsv header differs from '$bench header'; migrate it before appending rows"
+  exit 1
+fi
