@@ -123,3 +123,18 @@ add_test(NAME cli_run_row_complete COMMAND ${_rt} run $<TARGET_FILE:markdow-benc
 set_tests_properties(cli_run_row_complete PROPERTIES FIXTURES_REQUIRED fx64k)
 set_tests_properties(results_header_matches results_rows_have_all_columns cli_run_row_complete
   PROPERTIES PASS_REGULAR_EXPRESSION "^PASS")
+# Gate-2 review of MKD-68: the run check must fail when the memory gate cannot read the row (M1);
+# benchmark.sh must refuse to append under a different header (m1); a failed stdout write is an error (m2).
+add_test(NAME cli_run_row_rejects_unreadable_header COMMAND ${_rt} run ${CMAKE_SOURCE_DIR}/tests/scripts/fixtures/fake-bench-renamed-commit.sh ${_fx})
+set_tests_properties(cli_run_row_rejects_unreadable_header PROPERTIES FIXTURES_REQUIRED fx64k
+  ENVIRONMENT MARKDOW_REAL_BENCH=$<TARGET_FILE:markdow-bench> PASS_REGULAR_EXPRESSION "^FAIL: ")
+set(_rh ${CMAKE_SOURCE_DIR}/scripts/check-results-header.sh)
+add_test(NAME results_guard_rejects_old_header COMMAND ${_ee} 1 "^FAIL: " ${_rh} $<TARGET_FILE:markdow-bench>
+  ${CMAKE_SOURCE_DIR}/tests/scripts/fixtures/results-25-columns.tsv)
+add_test(NAME results_guard_creates_missing COMMAND sh -c
+  "f=$(mktemp -u) && ${_rh} $<TARGET_FILE:markdow-bench> $f && [ \"$(cat $f)\" = \"$($<TARGET_FILE:markdow-bench> header)\" ] && echo PASS; rm -f $f")
+add_test(NAME cli_run_write_failure COMMAND ${_ee} 2 "cannot write" sh -c
+  "$<TARGET_FILE:markdow-bench> run --impl flat --doc ${_fx}/doc-64k-s1.md --trace ${_fx}/64k-s1-typing.trace --rep 1 --experiment ctest --commit 0000000 > /dev/full")
+set_tests_properties(results_guard_rejects_old_header results_guard_creates_missing cli_run_write_failure
+  PROPERTIES PASS_REGULAR_EXPRESSION "^PASS")
+set_tests_properties(cli_run_write_failure PROPERTIES FIXTURES_REQUIRED fx64k)
