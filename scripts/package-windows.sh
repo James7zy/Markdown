@@ -38,8 +38,20 @@ PY
 
 # Smoke test in a fresh prefix, so "nothing left behind" is checked against a clean registry.
 export WINEPREFIX=$(realpath -m build-win/wineprefix-pkg)
-rm -rf "$WINEPREFIX"
 export WINEDEBUG=-all
+export WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d"  # no menu entries on the Linux host
+WINESERVER=$(dirname "$WINE")/wineserver
+[[ -x "$WINESERVER" ]] || WINESERVER=$(command -v wineserver || echo "$TC/root/usr/lib/wine/wineserver")
+work=$(mktemp -d "${TMPDIR:-/tmp}/markdow-pkg.XXXXXX")
+XPID=
+cleanup() {
+  [[ -n "$XPID" ]] && kill "$XPID" 2>/dev/null
+  "$WINESERVER" -k 2>/dev/null
+  rm -rf "$work"
+  return 0
+}
+trap cleanup EXIT
+rm -rf "$WINEPREFIX"
 "$WINE" wineboot -i >/dev/null 2>&1 || true
 cp -f "$TC/root/usr/x86_64-w64-mingw32/lib/zlib1.dll" "$WINEPREFIX/drive_c/windows/system32/"
 DISPLAY_NUM=${PKG_DISPLAY:-96}
@@ -47,13 +59,20 @@ DISPLAY_NUM=${PKG_DISPLAY:-96}
 XPID=$!
 sleep 1
 kill -0 $XPID 2>/dev/null || fail "Xvfb could not start on :$DISPLAY_NUM (set PKG_DISPLAY to a free display)"
-trap 'kill $XPID 2>/dev/null || true; WINEPREFIX=$WINEPREFIX "$TC/root/usr/lib/wine/wineserver" -k 2>/dev/null || true' EXIT
 export DISPLAY=:$DISPLAY_NUM
 reg_has() { "$WINE" reg query "$1" ${2:+/v "$2"} >/dev/null 2>&1; }
+reg_default() { "$WINE" reg query "$1" /ve 2>/dev/null | tr -d '\r' | grep -v '(value not set)' | sed -n 's/.*REG_SZ[[:space:]]*//p'; }
+winpath() { "$WINE" winepath -w "$1" 2>/dev/null | tr -d '\r'; }
 UNINST='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\markdow'
 
+# Another program's association exists before we install; install and uninstall must keep it (P3, P4).
+"$WINE" reg add 'HKCU\Software\Classes\.md' /ve /t REG_SZ /d other.md /f >/dev/null 2>&1 || fail "cannot seed registry"
+"$WINE" reg add 'HKCU\Software\Classes\.md\OpenWithProgids' /v other.md /t REG_SZ /d "" /f >/dev/null 2>&1 ||
+  fail "cannot seed registry"
+
 "$WINE" "$setup" /S >/dev/null 2>&1 || fail "silent install failed"
-user_dir=$(ls -d "$WINEPREFIX"/drive_c/users/*/ | grep -v '/Public/$' | head -n1)
+user_dir=$(ls -d "$WINEPREFIX"/drive_c/users/*/ | grep -v '/Public/$' | head -n1 || true)
+[[ -n "$user_dir" ]] || fail "no user profile in the Wine prefix"
 inst="${user_dir}AppData/Local/Programs/markdow"
 for f in markdow.exe uninstall.exe 内测说明.txt; do [[ -f "$inst/$f" ]] || fail "installed file missing: $f"; done
 cmp -s "$inst/markdow.exe" build-win/markdow.exe || fail "installed markdow.exe differs from the build"
@@ -62,37 +81,50 @@ for v in UninstallString QuietUninstallString InstallLocation EstimatedSize; do 
 reg_has 'HKCU\Software\Classes\markdow.md\shell\open\command' || fail "ProgID missing"
 reg_has 'HKCU\Software\Classes\.md\OpenWithProgids' markdow.md || fail ".md Open with entry missing"
 reg_has 'HKCU\Software\Classes\.markdown\OpenWithProgids' markdow.md || fail ".markdown Open with entry missing"
-# The default program for .md is the key's default value; the installer must not set it.
-"$WINE" reg query 'HKCU\Software\Classes\.md' /ve 2>/dev/null | tr -d '\r' | grep -v '(value not set)' | grep -q 'REG_SZ[[:space:]]*[^[:space:]]' &&
-  fail "installer took over the default program for .md"
+[[ "$(reg_default 'HKCU\Software\Classes\.md')" == other.md ]] || fail "installer changed the default program for .md"
+[[ -z "$(reg_default 'HKCU\Software\Classes\.markdown')" ]] || fail "installer set a default program for .markdown"
 [[ -n "$(find "${user_dir}" -path '*Start Menu/Programs/markdow.lnk' -print -quit)" ]] || fail "Start menu shortcut missing"
 
-# Another program's association survives our uninstall (P4).
-"$WINE" reg add 'HKCU\Software\Classes\.md\OpenWithProgids' /v other.md /t REG_SZ /d "" /f >/dev/null 2>&1
-
 # The installed program runs: new document, Chinese text, Save As, byte-exact check.
-work=$(mktemp -d "${TMPDIR:-/tmp}/markdow-pkg.XXXXXX")
-wdir=$("$WINE" winepath -w "$work" 2>/dev/null | tr -d '\r' | tr '\\' '/')
+wdir=$(winpath "$work" | tr '\\' '/')
 : > "$work/log.txt"  # the self-test appends to an existing log
 printf 'new\ntype 安装后试用\\n第二行\nsaveas %s/try.md\nexpect-dirty 0\nquit\n' "$wdir" > "$work/script.txt"
-"$WINE" "$inst/markdow.exe" --self-test "$("$WINE" winepath -w "$work/script.txt" | tr -d '\r')" \
-  "$("$WINE" winepath -w "$work/log.txt" | tr -d '\r')" >/dev/null 2>&1 || true
-summary=$(tr -d '\r' < "$work/log.txt" 2>/dev/null | tail -n1)
-[[ "$summary" == PASS:* ]] || { tr -d '\r' < "$work/log.txt" 2>/dev/null | grep -v '^ok ' >&2; fail "installed program self-test: $summary"; }
+"$WINE" "$inst/markdow.exe" --self-test "$(winpath "$work/script.txt")" "$(winpath "$work/log.txt")" >/dev/null 2>&1 || true
+summary=$(tr -d '\r' < "$work/log.txt" | tail -n1)
+[[ "$summary" == PASS:* ]] || { tr -d '\r' < "$work/log.txt" | grep -v '^ok ' >&2; fail "installed program self-test: $summary"; }
 [[ "$(cat "$work/try.md")" == $'安装后试用\n第二行' ]] || fail "installed program saved wrong bytes"
-rm -rf "$work"
 
-# _?= runs the uninstaller in place and waits for it; it cannot delete its own file then, so we do.
-"$WINE" "$inst/uninstall.exe" /S _?="$("$WINE" winepath -w "$inst" | tr -d '\r')" >/dev/null 2>&1 ||
-  fail "silent uninstall failed"
-[[ ! -e "$inst/markdow.exe" && ! -e "$inst/内测说明.txt" ]] || fail "uninstall left program files"
-rm -f "$inst/uninstall.exe" && rmdir "$inst"
+# While markdow runs, a silent uninstall or reinstall refuses (exit code 3) and changes nothing (gate-2 M1).
+: > "$work/run.txt"
+printf 'new\npause 30000\nquit\n' > "$work/hold.txt"
+"$WINE" "$inst/markdow.exe" --self-test "$(winpath "$work/hold.txt")" "$(winpath "$work/run.txt")" >/dev/null 2>&1 &
+APP=$!
+for _ in $(seq 100); do grep -q '^ok   new' "$work/run.txt" 2>/dev/null && break; sleep 0.3; done
+grep -q '^ok   new' "$work/run.txt" || fail "installed program did not start"
+rc=0
+"$WINE" "$inst/uninstall.exe" /S _?="$(winpath "$inst")" >/dev/null 2>&1 || rc=$?
+[[ $rc -eq 3 ]] || fail "uninstall while markdow runs exited $rc, expected 3"
+rc=0
+"$WINE" "$setup" /S >/dev/null 2>&1 || rc=$?
+[[ $rc -eq 3 ]] || fail "install while markdow runs exited $rc, expected 3"
+[[ -f "$inst/markdow.exe" && -f "$inst/uninstall.exe" ]] || fail "refused uninstall removed files"
+reg_has "$UNINST" || fail "refused uninstall removed the uninstall entry"
+wait $APP || true
+
+# Uninstall exactly as Settings > Apps does it: QuietUninstallString (copies itself to %TEMP% and returns).
+quiet=$("$WINE" reg query "$UNINST" /v QuietUninstallString 2>/dev/null | tr -d '\r' | sed -n 's/.*REG_SZ[[:space:]]*//p')
+[[ "$quiet" == '"'*'uninstall.exe" /S' ]] || fail "unexpected QuietUninstallString: $quiet"
+"$WINE" cmd /c "$quiet" >/dev/null 2>&1 || fail "silent uninstall failed"
+for _ in $(seq 100); do [[ -e "$inst" ]] || break; sleep 0.3; done
+[[ ! -e "$inst" ]] || fail "uninstall left $(ls "$inst" | tr '\n' ' ')"
 [[ -z "$(find "${user_dir}" -path '*Start Menu/Programs/markdow.lnk' -print -quit)" ]] || fail "uninstall left the shortcut"
 for key in "$UNINST" 'HKCU\Software\markdow' 'HKCU\Software\Classes\markdow.md' 'HKCU\Software\Classes\Applications\markdow.exe'; do
   if reg_has "$key"; then fail "uninstall left $key"; fi
 done
 if reg_has 'HKCU\Software\Classes\.md\OpenWithProgids' markdow.md; then fail "uninstall left the .md Open with entry"; fi
+if reg_has 'HKCU\Software\Classes\.markdown'; then fail "uninstall left the .markdown key"; fi
 reg_has 'HKCU\Software\Classes\.md\OpenWithProgids' other.md || fail "uninstall removed another program's .md entry"
+[[ "$(reg_default 'HKCU\Software\Classes\.md')" == other.md ]] || fail "uninstall changed the default program for .md"
 
 ls -l "$setup" "$portable" | awk '{print $5, $9}'
 echo "PASS: Windows packages built and install/uninstall checked under Wine"
