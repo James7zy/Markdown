@@ -122,6 +122,7 @@ PieceTree::Tree PieceTree::merge(Tree a, Tree b) {
 void PieceTree::reset() {
   root_.reset();
   undo_.clear();
+  redo_.clear();
   add_.clear();
   add_.shrink_to_fit();
   src_.reset();
@@ -175,30 +176,44 @@ EditStatus PieceTree::replace(uint64_t start, uint64_t end, std::string_view byt
   if (!is_boundary(start) || !is_boundary(end)) return EditStatus::NotCharBoundary;
   if (!is_valid_utf8(bytes)) return EditStatus::InvalidUtf8;
   if (start == end && bytes.empty()) return EditStatus::Ok;  // no-op: not recorded
-  auto [left, rest] = split(std::move(root_), start);
-  auto [removed, right] = split(std::move(rest), end - start);
   Tree inserted;
   if (!bytes.empty()) {
     inserted = make_node({true, add_.size(), bytes.size(), count_lf(bytes)});
     add_.append(bytes);
   }
-  root_ = merge(merge(std::move(left), std::move(inserted)), std::move(right));
-  undo_.push_back({start, bytes.size(), std::move(removed)});
+  undo_.push_back(swap({start, end - start, std::move(inserted)}));
+  drop_redo();
   return EditStatus::Ok;
+}
+
+PieceTree::UndoRecord PieceTree::swap(UndoRecord r) {
+  const uint64_t len = bytes_of(r.other.get());
+  auto [left, rest] = split(std::move(root_), r.start);
+  auto [cur, right] = split(std::move(rest), r.cur_len);
+  root_ = merge(merge(std::move(left), std::move(r.other)), std::move(right));
+  return {r.start, len, std::move(cur)};
+}
+
+void PieceTree::drop_redo() {
+  for (const UndoRecord& r : redo_) nodes_ -= count_nodes(r.other.get());  // add-buffer bytes stay (append-only)
+  redo_.clear();
 }
 
 EditStatus PieceTree::undo() {
   if (undo_.empty()) return EditStatus::NothingToUndo;
   UndoRecord r = std::move(undo_.back());
   undo_.pop_back();
-  auto [left, rest] = split(std::move(root_), r.start);
-  auto [inserted, right] = split(std::move(rest), r.inserted_len);
-  nodes_ -= count_nodes(inserted.get());  // the add-buffer bytes stay; only the pieces go
-  root_ = merge(merge(std::move(left), std::move(r.removed)), std::move(right));
+  redo_.push_back(swap(std::move(r)));
   return EditStatus::Ok;
 }
 
-EditStatus PieceTree::redo() { return EditStatus::NothingToRedo; }
+EditStatus PieceTree::redo() {
+  if (redo_.empty()) return EditStatus::NothingToRedo;
+  UndoRecord r = std::move(redo_.back());
+  redo_.pop_back();
+  undo_.push_back(swap(std::move(r)));
+  return EditStatus::Ok;
+}
 
 std::optional<uint64_t> PieceTree::line_start(uint64_t line) const {
   if (line == 0) return 0;
@@ -270,7 +285,7 @@ std::string PieceTree::read(uint64_t start, uint64_t end) const {
 }
 
 uint64_t PieceTree::resident_bytes() const {
-  return nodes_ * sizeof(Node) + add_.capacity() + cache_.capacity() + undo_.capacity() * sizeof(UndoRecord);
+  return nodes_ * sizeof(Node) + add_.capacity() + cache_.capacity() + (undo_.capacity() + redo_.capacity()) * sizeof(UndoRecord);
 }
 
 }  // namespace markdow

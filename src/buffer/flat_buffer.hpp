@@ -22,15 +22,18 @@ class FlatBuffer final : public TextBuffer {
   const std::string& bytes() const { return data_; }
 
  private:
+  // The document holds cur_len bytes at start; swapping in `other` reverts (undo) or re-applies (redo).
   struct UndoRecord {
     uint64_t start;
-    std::string removed;
-    uint64_t inserted_len;
+    std::string other;
+    uint64_t cur_len;
   };
   void ensure_lines() const;
+  UndoRecord swap(UndoRecord r);  // applies r, returns the record that reverses it
 
   std::string data_;
   std::vector<UndoRecord> undo_;
+  std::vector<UndoRecord> redo_;
   mutable std::vector<uint64_t> line_starts_;
   mutable bool lines_dirty_ = true;
 };

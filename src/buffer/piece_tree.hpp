@@ -39,10 +39,12 @@ class PieceTree final : public TextBuffer {
     uint64_t newlines;
   };
   using Tree = std::unique_ptr<Node>;
+  // The document holds cur_len bytes at start; swapping in the pieces `other` reverts the edit (undo
+  // stack) or re-applies it (redo stack). Pieces move between the tree and the records: no byte copies.
   struct UndoRecord {
     uint64_t start;
-    uint64_t inserted_len;
-    Tree removed;  // the pieces the edit took out, re-attached on undo (no byte copies)
+    uint64_t cur_len;
+    Tree other;
   };
 
   static void update(Node* n);
@@ -54,12 +56,15 @@ class PieceTree final : public TextBuffer {
   uint64_t count_newlines(const Piece& p, uint64_t from, uint64_t to) const;
   bool is_boundary(uint64_t pos) const;
   void reset();
+  UndoRecord swap(UndoRecord r);  // applies r, returns the record that reverses it
+  void drop_redo();
 
   uint64_t block_size_;
   std::shared_ptr<const ByteSource> src_;
   std::string add_;
   Tree root_;
   std::vector<UndoRecord> undo_;
+  std::vector<UndoRecord> redo_;
   uint64_t nodes_ = 0;
   uint64_t prio_state_ = 0x2545F4914F6CDD1Dull;
   mutable uint64_t cache_block_ = UINT64_MAX;

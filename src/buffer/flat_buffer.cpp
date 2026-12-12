@@ -10,6 +10,7 @@ namespace markdow {
 // The reference reads everything up front; it does not keep the source.
 bool FlatBuffer::load(std::shared_ptr<const ByteSource> src) {
   undo_.clear();
+  redo_.clear();
   lines_dirty_ = true;
   data_.assign(src->size(), '\0');
   if (src->read_at(0, std::span<char>(data_.data(), data_.size()))) return true;
@@ -19,7 +20,8 @@ bool FlatBuffer::load(std::shared_ptr<const ByteSource> src) {
 
 uint64_t FlatBuffer::resident_bytes() const {
   uint64_t n = data_.capacity() + line_starts_.capacity() * sizeof(uint64_t);
-  for (const UndoRecord& r : undo_) n += sizeof r + r.removed.capacity();
+  for (const auto* stack : {&undo_, &redo_})
+    for (const UndoRecord& r : *stack) n += sizeof r + r.other.capacity();
   return n;
 }
 
@@ -28,22 +30,33 @@ EditStatus FlatBuffer::replace(uint64_t start, uint64_t end, std::string_view by
   if (!is_char_boundary(data_, start) || !is_char_boundary(data_, end)) return EditStatus::NotCharBoundary;
   if (!is_valid_utf8(bytes)) return EditStatus::InvalidUtf8;
   if (start == end && bytes.empty()) return EditStatus::Ok;  // no-op: not recorded
-  undo_.push_back({start, data_.substr(start, end - start), bytes.size()});
-  data_.replace(start, end - start, bytes);
-  lines_dirty_ = true;
+  undo_.push_back(swap({start, std::string(bytes), end - start}));
+  redo_.clear();
   return EditStatus::Ok;
+}
+
+FlatBuffer::UndoRecord FlatBuffer::swap(UndoRecord r) {
+  UndoRecord back{r.start, data_.substr(r.start, r.cur_len), r.other.size()};
+  data_.replace(r.start, r.cur_len, r.other);
+  lines_dirty_ = true;
+  return back;
 }
 
 EditStatus FlatBuffer::undo() {
   if (undo_.empty()) return EditStatus::NothingToUndo;
-  const UndoRecord r = std::move(undo_.back());
+  UndoRecord r = std::move(undo_.back());
   undo_.pop_back();
-  data_.replace(r.start, r.inserted_len, r.removed);
-  lines_dirty_ = true;
+  redo_.push_back(swap(std::move(r)));
   return EditStatus::Ok;
 }
 
-EditStatus FlatBuffer::redo() { return EditStatus::NothingToRedo; }
+EditStatus FlatBuffer::redo() {
+  if (redo_.empty()) return EditStatus::NothingToRedo;
+  UndoRecord r = std::move(redo_.back());
+  redo_.pop_back();
+  undo_.push_back(swap(std::move(r)));
+  return EditStatus::Ok;
+}
 
 uint64_t FlatBuffer::size() const { return data_.size(); }
 
