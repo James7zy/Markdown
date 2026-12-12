@@ -74,4 +74,30 @@ type more
 expect-save-fails @DIR@/missing/dir/x.md
 expect-dirty 1
 expect-message 保存失败
+# Logoff / restart with unsaved changes asks first; Cancel blocks the session end (gate-2 M1)
+answer cancel
+expect-endsession 0
+expect-message 是否保存
+answer no
+expect-endsession 1
+# Lines over 64 KiB (more than 65535 UTF-16 units with the ellipsis) show truncated, never crash (gate-2 B1)
+open @DIR@/long.md
+pause 300
+key ctrl+end
+type !
+pause 300
+key ctrl+a
+cmd copy
+cmd new
+cmd paste
+pause 300
+expect-dirty 1
+key ctrl+home
+key end
+type ?
+pause 300
+shot long
+# The "new" step goes through the menu command, so the title follows (gate-2 minor)
+new
+expect-title 未命名 - markdow
 quit

@@ -43,6 +43,7 @@ mkdir -p "$work/out"
 printf 'a\r\nb\r\n' > "$work/crlf.md"
 printf '\xff\xfeh\x00i\x00' > "$work/utf16.md"
 printf 'text\x00more' > "$work/binary.bin"
+python3 -c "import sys; sys.stdout.write('a' * 70000 + '\\n' + '中' * 30000 + '\\nend\\n')" > "$work/long.md"
 build/markdow-bench gen --out "$work/gen" --size 100m --seed 5 >/dev/null
 mv "$work/gen/doc-100m-s5.md" "$work/big.md"
 # Forward slashes: the script language uses backslash escapes, and Windows APIs accept "/".
@@ -57,7 +58,12 @@ log="$work/log.txt"
   "$("$WINE" winepath -w "$log" | tr -d '\r')" >/dev/null 2>&1 &
 APP=$!
 taken=""
+deadline=$((SECONDS + ${GUI_TIMEOUT:-300}))
 while kill -0 $APP 2>/dev/null; do  # take a screenshot whenever the script announces one
+  if ((SECONDS > deadline)); then  # a crash shows Wine's error dialog and never exits
+    kill $APP 2>/dev/null || true
+    fail "self-test timed out (crashed?) after: $(tr -d '\r' < "$log" | tail -n1)"
+  fi
   while read -r name; do
     [[ " $taken " == *" $name "* ]] && continue
     xwd -root -silent -display ":$DISPLAY_NUM" > "$shots/$name.xwd" && taken+=" $name"
