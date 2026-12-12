@@ -44,3 +44,7 @@ SmartScreen 与下载标记（安装程序未签名）；“设置 > 应用”�
 ## 不在范围
 
 代码签名、自动更新、文件图标关联、MSIX、ARM64 包。
+
+## 合入后修复
+
+- 在 `develop` 上重打包时冒烟偶发失败：“uninstall left uninstall.exe”。静默卸载程序把自己复制到 `%TEMP%` 运行，原 `uninstall.exe` 可能还被启动它的进程占用片刻，删除静默失败、安装目录留下。卸载段改为最多重试 10 秒（每 250 ms 一次）再删目录；修复后连续 3 次 `package-windows.sh` PASS。真实 Windows 上慢机器同样可能遇到这个竞态。

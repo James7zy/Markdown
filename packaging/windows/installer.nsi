@@ -111,7 +111,17 @@ Section "Uninstall"
   SetShellVarContext current
   Delete "$INSTDIR\markdow.exe"
   Delete "$INSTDIR\内测说明.txt"
+  ; The silent uninstaller runs from a copy in %TEMP%; the original uninstall.exe may still be held by its
+  ; launcher for a moment, so retry before giving up on the folder.
+  StrCpy $1 0
+  retry_delete:
   Delete "$INSTDIR\uninstall.exe"
+  ${If} ${FileExists} "$INSTDIR\uninstall.exe"
+  ${AndIf} $1 < 40
+    IntOp $1 $1 + 1
+    Sleep 250
+    Goto retry_delete
+  ${EndIf}
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\markdow.lnk"
   DeleteRegKey HKCU "Software\Classes\Applications\markdow.exe"
