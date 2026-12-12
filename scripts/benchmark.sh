@@ -7,16 +7,26 @@
 #   scripts/benchmark.sh           quick set + 1 MiB cold + 100 MiB typing/seek warm + seek cold;
 #                                  candidates other than flat also run doc-1g typing/seek and must pass
 #                                  the 64 MiB peak-RSS gate (ADR-0003 §2, scripts/check-memory-gate.sh)
+#   scripts/benchmark.sh --holdout held-out seed 9001 only (MKD-58): 1 MiB typing/random/seek/mixed,
+#                                  100 MiB typing/seek/mixed, candidates also doc-1g typing/seek/mixed
+#                                  plus the memory gate; experiment exp001-holdout. Run it only after
+#                                  the decision rules are frozen (docs/specs/mkd-58-selection.md).
 # Env: IMPLS (default "flat"), REPS (default 5), EXP (default exp001).
-# The "mixed" trace is reserved for the held-out seed 9001 (MD-007 / MKD-58) and is not run here.
+# The "mixed" trace is reserved for the held-out seed 9001 and runs only with --holdout.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-QUICK=0
-[[ "${1:-}" == "--quick" ]] && QUICK=1
+QUICK=0 HOLDOUT=0
+case "${1:-}" in
+  --quick) QUICK=1 ;;
+  --holdout) HOLDOUT=1 ;;
+  "") ;;
+  *) echo "usage: $0 [--quick|--holdout]" >&2; exit 2 ;;
+esac
 IMPLS=${IMPLS:-flat}
 REPS=${REPS:-5}
 EXP=${EXP:-exp001}
+((HOLDOUT)) && EXP=${EXP}-holdout
 DS=benchmarks/datasets
 BIN=build/markdow-bench
 OUT=research/results.tsv
@@ -44,6 +54,23 @@ bench() {  # size seed kind cache [impls]
   done
 }
 
+CANDIDATES=$(tr ' ' '\n' <<<"$IMPLS" | grep -vx flat | tr '\n' ' ' || true)
+
+if ((HOLDOUT)); then
+  S=9001
+  ensure_dataset 1m $S
+  for kind in typing random seek mixed; do bench 1m $S "$kind" warm; done
+  ensure_dataset 100m $S
+  for kind in typing seek mixed; do bench 100m $S "$kind" warm; done
+  if [[ -n "${CANDIDATES// }" ]]; then
+    ensure_dataset 1g $S
+    for kind in typing seek mixed; do bench 1g $S "$kind" warm "$CANDIDATES"; done
+    scripts/check-memory-gate.sh "$OUT" "$COMMIT"
+  fi
+  echo "rows appended to $OUT"
+  exit 0
+fi
+
 ensure_dataset 1m 1
 for kind in typing random seek; do bench 1m 1 "$kind" warm; done
 if ((QUICK == 0)); then
@@ -51,7 +78,6 @@ if ((QUICK == 0)); then
   ensure_dataset 100m 1
   for kind in typing seek; do bench 100m 1 "$kind" warm; done
   bench 100m 1 seek cold
-  CANDIDATES=$(tr ' ' '\n' <<<"$IMPLS" | grep -vx flat | tr '\n' ' ' || true)
   if [[ -n "${CANDIDATES// }" ]]; then  # flat is the reference and exempt from the gate
     ensure_dataset 1g 1
     for kind in typing seek; do bench 1g 1 "$kind" warm "$CANDIDATES"; done
