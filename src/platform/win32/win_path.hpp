@@ -9,5 +9,8 @@ namespace markdow::platform::win32 {
 // so they work without the LongPathsEnabled policy; CreateDirectoryW's own limit is 248 (MAX_PATH - 12).
 inline constexpr size_t kLongPathFrom = 248;
 std::wstring to_win_path(const std::string& utf8);
+// The path of `name` in the same directory as `target` (a to_win_path result), with the long-path prefix
+// when the sibling reaches kLongPathFrom even though the target did not (spec MKD-44 S6).
+std::wstring sibling_path(const std::wstring& target, const std::wstring& name);
 
 }  // namespace markdow::platform::win32

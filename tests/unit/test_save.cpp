@@ -4,6 +4,11 @@
 #include <sstream>
 
 #include "platform/platform.hpp"
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
 #include "test.hpp"
 
 using namespace markdow;
@@ -138,5 +143,72 @@ TEST(save_keeps_posix_permission_bits) {  // S5
   const auto p = fs::status(d / "a.sh").permissions();
   CHECK((p & fs::perms::all) ==
         (fs::perms::owner_read | fs::perms::owner_write | fs::perms::owner_exec | fs::perms::group_read));
+}
+#endif
+
+// Gate-2 findings (MKD-44 part 1).
+TEST(save_to_a_directory_fails_and_keeps_it) {  // B1
+  const fs::path d = fresh_dir("isdir");
+  fs::create_directories(d / "a.md");
+  put(d / "a.md" / "child", "c");
+  const std::string text = "x";
+  const auto r = platform::save_file(utf8(d / "a.md"), 1, from(text));
+  CHECK(r.error != platform::SaveError::None);
+  CHECK(fs::is_directory(d / "a.md"));
+  CHECK(slurp(d / "a.md" / "child") == "c");
+  CHECK_EQ(entries(d), 1u);
+}
+
+TEST(save_ignores_a_stale_temp_file) {  // m1: a crashed run may leave one behind under a reused pid
+  const fs::path d = fresh_dir("stale");
+  put(d / "a.md", "old");
+#ifdef _WIN32
+  const unsigned long pid = ::GetCurrentProcessId();
+#else
+  const unsigned long pid = static_cast<unsigned long>(::getpid());
+#endif
+  put(d / (".a.md." + std::to_string(pid) + ".markdow-tmp"), "stale");
+  const std::string text = "new";
+  CHECK(platform::save_file(utf8(d / "a.md"), text.size(), from(text)).error == platform::SaveError::None);
+  CHECK(slurp(d / "a.md") == "new");
+}
+
+TEST(save_again_while_two_sources_hold_old_versions) {  // M2
+  const fs::path d = fresh_dir("twosrc");
+  put(d / "a.md", "v1");
+  auto s1 = platform::open_file_source(utf8(d / "a.md"));
+  const std::string v2 = "v2", v3 = "v3";
+  CHECK(platform::save_file(utf8(d / "a.md"), v2.size(), from(v2)).error == platform::SaveError::None);
+  auto s2 = platform::open_file_source(utf8(d / "a.md"));
+  CHECK(platform::save_file(utf8(d / "a.md"), v3.size(), from(v3)).error == platform::SaveError::None);
+  CHECK(slurp(d / "a.md") == "v3");
+  s1.reset();
+  s2.reset();
+  CHECK_EQ(entries(d), 1u);
+}
+
+#ifdef _WIN32
+TEST(save_over_a_read_only_file_fails_cleanly) {  // M1: Windows refuses to replace read-only files
+  const fs::path d = fresh_dir("readonly");
+  put(d / "a.md", "old");
+  fs::permissions(d / "a.md", fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write,
+                  fs::perm_options::remove);
+  const std::string text = "new";
+  const auto r = platform::save_file(utf8(d / "a.md"), text.size(), from(text));
+  CHECK(r.error == platform::SaveError::Replace);
+  CHECK(slurp(d / "a.md") == "old");
+  CHECK_EQ(entries(d), 1u);
+  fs::permissions(d / "a.md", fs::perms::owner_write, fs::perm_options::add);
+}
+#else
+TEST(save_through_a_symlink_keeps_the_link) {  // S7 (gate-2 m4)
+  const fs::path d = fresh_dir("symlink");
+  put(d / "real.md", "old");
+  fs::create_symlink("real.md", d / "link.md");
+  const std::string text = "new";
+  CHECK(platform::save_file(utf8(d / "link.md"), text.size(), from(text)).error == platform::SaveError::None);
+  CHECK(fs::is_symlink(d / "link.md"));
+  CHECK(slurp(d / "real.md") == "new");
+  CHECK_EQ(entries(d), 2u);
 }
 #endif

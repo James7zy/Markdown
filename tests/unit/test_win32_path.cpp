@@ -33,3 +33,19 @@ TEST(win_path_normalises_slashes_and_dots) {
 }
 
 TEST(win_path_rejects_invalid_utf8) { CHECK(to_win_path("C:\\\xff").empty()); }
+
+// Spec MKD-44 S6 (gate-2 m2): temp and set-aside names next to the target are long-path safe too.
+using markdow::platform::win32::sibling_path;
+
+TEST(win_sibling_path_gets_prefix_when_it_grows_past_the_limit) {
+  const std::wstring target = to_win_path(path_of_length(240));  // short enough to stay plain
+  CHECK(target.rfind(L"\\\\?\\", 0) != 0);
+  const std::wstring s = sibling_path(target, L".aaaa.1.markdow-tmp");
+  CHECK(s.rfind(L"\\\\?\\C:\\", 0) == 0);
+  CHECK(s.ends_with(L"\\.aaaa.1.markdow-tmp"));
+  CHECK(sibling_path(L"C:\\d\\a.md", L"b") == L"C:\\d\\b");
+  const std::wstring longer = to_win_path(path_of_length(300));
+  CHECK(sibling_path(longer, L"b").rfind(L"\\\\?\\C:\\", 0) == 0);
+  const std::wstring unc = L"\\\\server\\share\\" + std::wstring(225, L'x') + L"\\a.md";  // 245 characters
+  CHECK(sibling_path(unc, L".a.md.1.markdow-tmp").rfind(L"\\\\?\\UNC\\server\\share\\", 0) == 0);
+}

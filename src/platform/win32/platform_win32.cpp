@@ -87,6 +87,8 @@ std::wstring to_win_path(const std::string& utf8) {
   return L"\\\\?\\" + full;
 }
 
+std::wstring sibling_path(const std::wstring&, const std::wstring&) { return {}; }  // RED stub
+
 }  // namespace win32
 
 std::shared_ptr<const ByteSource> open_file_source(const std::string& path) {
