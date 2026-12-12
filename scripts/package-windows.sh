@@ -114,7 +114,8 @@ wait $APP || true
 # Uninstall exactly as Settings > Apps does it: QuietUninstallString (copies itself to %TEMP% and returns).
 quiet=$("$WINE" reg query "$UNINST" /v QuietUninstallString 2>/dev/null | tr -d '\r' | sed -n 's/.*REG_SZ[[:space:]]*//p')
 [[ "$quiet" == '"'*'uninstall.exe" /S' ]] || fail "unexpected QuietUninstallString: $quiet"
-"$WINE" cmd /c "$quiet" >/dev/null 2>&1 || fail "silent uninstall failed"
+quiet_exe=${quiet%\" /S}
+"$WINE" "${quiet_exe#\"}" /S >/dev/null 2>&1 || fail "silent uninstall failed"
 for _ in $(seq 100); do [[ -e "$inst" ]] || break; sleep 0.3; done
 [[ ! -e "$inst" ]] || fail "uninstall left $(ls "$inst" | tr '\n' ' ')"
 [[ -z "$(find "${user_dir}" -path '*Start Menu/Programs/markdow.lnk' -print -quit)" ]] || fail "uninstall left the shortcut"

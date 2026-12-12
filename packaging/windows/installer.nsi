@@ -15,6 +15,7 @@ Target amd64-unicode  ; markdow is x86-64 only; a 64-bit installer also runs in 
 
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
+!include "LogicLib.nsh"
 
 Name "markdow ${VERSION}"
 OutFile "${OUTFILE}"
@@ -24,6 +25,12 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 ManifestDPIAware true
 BrandingText "markdow ${VERSION}"
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey /LANG=0 "ProductName" "markdow"
+VIAddVersionKey /LANG=0 "ProductVersion" "${VERSION}"
+VIAddVersionKey /LANG=0 "FileVersion" "${VERSION}"
+VIAddVersionKey /LANG=0 "FileDescription" "markdow ${VERSION} 安装程序"
+VIAddVersionKey /LANG=0 "LegalCopyright" "markdow"
 
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\markdow"
 !define MUI_ICON "${SRCDIR}\markdow.ico"
@@ -38,6 +45,34 @@ BrandingText "markdow ${VERSION}"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "SimpChinese"
+
+; markdow.exe holds this mutex while it runs (spec MKD-46 P9). Replacing or deleting a running program would
+; leave the old binary behind; refuse instead. Silent runs exit with code 3 and change nothing.
+!macro REFUSE_WHILE_RUNNING UN
+Function ${UN}RefuseWhileRunning
+  retry:
+  System::Call 'kernel32::OpenMutexW(i 0x00100000, i 0, w "markdow.app.running") p .r0'
+  ${If} $0 != 0
+    System::Call 'kernel32::CloseHandle(p r0)'
+    ${If} ${Silent}
+      SetErrorLevel 3
+      Quit
+    ${EndIf}
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "markdow 正在运行。请先保存并关闭所有 markdow 窗口，然后点“重试”。" IDRETRY retry
+    Quit
+  ${EndIf}
+FunctionEnd
+!macroend
+!insertmacro REFUSE_WHILE_RUNNING ""
+!insertmacro REFUSE_WHILE_RUNNING "un."
+
+Function .onInit
+  Call RefuseWhileRunning
+FunctionEnd
+
+Function un.onInit
+  Call un.RefuseWhileRunning
+FunctionEnd
 
 Section "markdow" SecMain
   SetShellVarContext current

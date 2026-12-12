@@ -34,3 +34,9 @@
 ## 验收
 
 `scripts/test.sh`、`scripts/test-windows.sh`、`scripts/test-gui.sh`、`scripts/package-windows.sh` 全部 PASS；关卡② 独立测试 PASS。
+
+## 关卡② 补充
+
+- P9 `markdow.exe` 运行期间持有命名互斥体 `markdow.app.running`。安装程序与卸载程序启动时检查它：交互模式提示“请先关闭 markdow”（重试 / 取消）；静默模式以退出码 3 结束，不改动任何文件与注册表。
+- P10 冒烟测试按“设置 > 应用”的方式卸载（执行 `QuietUninstallString`），并在安装前预置另一程序的 `.md` 默认值与 `OpenWithProgids` 项，安装与卸载后都保持不变；Wine 的菜单生成器被禁用，不在 Linux 主机留下菜单项。
+- P11 安装程序带版本资源（ProductVersion = 项目版本）。

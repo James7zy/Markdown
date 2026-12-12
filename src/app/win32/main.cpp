@@ -10,6 +10,8 @@
 #include <vector>
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
+  // Held until the process exits: the installer and uninstaller refuse to run while it exists (spec MKD-46 P9).
+  ::CreateMutexW(nullptr, FALSE, L"markdow.app.running");
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   int argc = 0;
   wchar_t** argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
