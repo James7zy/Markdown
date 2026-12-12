@@ -217,3 +217,31 @@ TEST(editor_word_moves_stop_at_word_starts) {
   e.move_word_left(false);
   CHECK_EQ(e.caret(), 0u);
 }
+
+// Gate-2 findings (MKD-50 part 1).
+TEST(editor_find_never_splits_crlf) {  // Major: a match may not start or end inside "\r\n"
+  Editor e = open_text("ab\r\ncd\r\nx\n");
+  CHECK(e.find("\n", true, true));  // only the bare "\n" at the end qualifies
+  CHECK_EQ(e.sel_start(), 9u);
+  Editor f = open_text("ab\r\ncd");
+  CHECK(!f.find("b\r", true, true));
+  CHECK(!f.find("\ncd", true, false));
+  CHECK(f.find("b\r\nc", true, true));  // whole pairs are fine
+  CHECK_EQ(f.sel_start(), 1u);
+}
+
+TEST(editor_find_rejects_invalid_utf8_needle) {  // Minor
+  Editor e = open_text("中x");
+  CHECK(!e.find("\xb8\xad", true, true));
+  CHECK_EQ(e.caret(), 0u);
+}
+
+TEST(editor_edit_joining_cr_and_lf_keeps_caret_off_the_pair) {  // Minor: mixed line endings
+  Editor e = open_text("a\rX\nb");
+  e.set_caret(3, false);
+  CHECK(e.backspace() == EditResult::Ok);
+  CHECK(all(e) == "a\r\nb");
+  CHECK(e.caret() != 2u);
+  CHECK(e.undo());
+  CHECK(e.caret() <= 5u);
+}
