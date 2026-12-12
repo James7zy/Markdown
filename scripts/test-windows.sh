@@ -23,6 +23,7 @@ echo "imports: system DLLs only"
 
 # W3: unit tests, judged by exit code and the summary line.
 out=$(wine_run "$W/markdow-unit.exe" 2>&1); rc=$?
+out=$(tr -d '\r' <<<"$out")
 summary=$(grep -E '^[0-9]+ tests, [0-9]+ failed' <<<"$out" | tail -n1)
 grep '^\[FAIL\]' <<<"$out"
 [[ $rc == 0 && "$summary" =~ ^[1-9][0-9]*\ tests,\ 0\ failed$ ]] || fail "markdow-unit.exe rc=$rc summary='$summary'"

@@ -25,7 +25,7 @@ GitHub Actions 等远端 CI（需推送权限与 Windows runner，记为验证�
 | # | 条件 | 证据 |
 |---|---|---|
 | W1 | 在干净的 `$MARKDOW_TOOLCHAIN` 上，`bootstrap-toolchain.sh` 无需 sudo 完成，再次运行不重复下载 | 运行日志 |
-| W2 | `build-windows.sh` 产出 PE32+ x86-64 的 `markdow-bench.exe`、`markdow-unit.exe`；`objdump -p` 显示只导入系统 DLL（无 `libstdc++-6.dll`、`libgcc_s_seh-1.dll`、`libwinpthread-1.dll`） | ctest `windows_imports_system_only`（存在 `build-win/` 时运行） |
+| W2 | `build-windows.sh` 产出 PE32+ x86-64 的 `markdow-bench.exe`、`markdow-unit.exe`；`objdump -p` 显示只导入系统 DLL（无 `libstdc++-6.dll`、`libgcc_s_seh-1.dll`、`libwinpthread-1.dll`） | `test-windows.sh` 的 imports 步骤（`objdump -p` 的 DLL Name 与系统 DLL 白名单比对） |
 | W3 | Wine 下 `markdow-unit.exe` 全部通过，包括 win32 字节源测试（与 posix 相同的 `test_file_source` 用例）与 `memory_stats_win32` | `test-windows.sh` 输出 |
 | W4 | Wine 下 `markdow-bench.exe fingerprint` 与 host 相同（生成器跨平台确定）；`check --impl flat` 四类轨迹 PASS；`--fault drop-edit:10` 退出码 1 且首行 `FAIL flat` | `test-windows.sh` 输出 |
 | W5 | Wine 下 `run` 产出的行 27 列，`peak_rss_kib=na`，两 Windows 内存列为正整数 | `test-windows.sh` 输出 |

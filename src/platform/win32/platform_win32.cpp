@@ -1,14 +1,171 @@
-// L1 Windows backend (ADR-0002). Stub until the MKD-47 GREEN commit.
+// L1 Windows backend (ADR-0002, spec MKD-47). Paths cross this interface as UTF-8 and become UTF-16 here.
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <psapi.h>
+
+#include <cstdio>
+#include <string>
+
 #include "platform/platform.hpp"
 
 namespace markdow::platform {
 
-std::shared_ptr<const ByteSource> open_file_source(const std::string&) { return nullptr; }
-bool write_file(const std::string&, const std::string&) { return false; }
-bool make_dirs(const std::string&) { return false; }
+namespace {
+
+std::wstring widen(const std::string& s) {
+  if (s.empty()) return {};
+  const int n = ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), static_cast<int>(s.size()), nullptr, 0);
+  if (n <= 0) return {};
+  std::wstring w(static_cast<size_t>(n), L'\0');
+  ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), static_cast<int>(s.size()), w.data(), n);
+  return w;
+}
+
+std::string narrow(const std::wstring& w) {
+  if (w.empty()) return {};
+  const int n = ::WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+  if (n <= 0) return {};
+  std::string s(static_cast<size_t>(n), '\0');
+  ::WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
+  return s;
+}
+
+// Absolute path with forward slashes normalised; paths past MAX_PATH get the \\?\ prefix
+// so they work without the LongPathsEnabled policy (ADR-0004 §6, MD-021).
+std::wstring win_path(const std::string& utf8) {
+  std::wstring w = widen(utf8);
+  if (w.empty()) return w;
+  for (wchar_t& c : w)
+    if (c == L'/') c = L'\\';
+  if (w.rfind(L"\\\\?\\", 0) == 0) return w;
+  const DWORD n = ::GetFullPathNameW(w.c_str(), 0, nullptr, nullptr);
+  if (n == 0) return w;
+  std::wstring full(n, L'\0');
+  const DWORD got = ::GetFullPathNameW(w.c_str(), n, full.data(), nullptr);
+  full.resize(got);
+  if (full.size() < MAX_PATH) return full;
+  if (full.rfind(L"\\\\", 0) == 0) return L"\\\\?\\UNC\\" + full.substr(2);
+  return L"\\\\?\\" + full;
+}
+
+// Holds the handle for the session (ADR-0003 §1). Sharing READ|WRITE|DELETE lets other programs and our
+// own save path (MD-021) open or replace the file while we read it.
+class Win32FileSource final : public ByteSource {
+ public:
+  Win32FileSource(HANDLE h, uint64_t size) : h_(h), size_(size) {}
+  ~Win32FileSource() override { ::CloseHandle(h_); }
+  Win32FileSource(const Win32FileSource&) = delete;
+  Win32FileSource& operator=(const Win32FileSource&) = delete;
+
+  uint64_t size() const override { return size_; }
+  bool read_at(uint64_t offset, std::span<char> out) const override {
+    if (offset > size_ || out.size() > size_ - offset) return false;
+    size_t done = 0;
+    while (done < out.size()) {  // positional reads; ReadFile may return short counts
+      const uint64_t at = offset + done;
+      OVERLAPPED ov{};
+      ov.Offset = static_cast<DWORD>(at);
+      ov.OffsetHigh = static_cast<DWORD>(at >> 32);
+      const size_t want = out.size() - done;
+      const DWORD chunk = want > (1u << 30) ? (1u << 30) : static_cast<DWORD>(want);
+      DWORD got = 0;
+      if (!::ReadFile(h_, out.data() + done, chunk, &got, &ov) || got == 0) return false;
+      done += got;
+    }
+    return true;
+  }
+
+ private:
+  HANDLE h_;
+  uint64_t size_;
+};
+
+}  // namespace
+
+std::shared_ptr<const ByteSource> open_file_source(const std::string& path) {
+  const std::wstring w = win_path(path);
+  if (w.empty()) return nullptr;
+  HANDLE h = ::CreateFileW(w.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return nullptr;
+  LARGE_INTEGER size{};
+  if (::GetFileType(h) != FILE_TYPE_DISK || !::GetFileSizeEx(h, &size)) {
+    ::CloseHandle(h);
+    return nullptr;
+  }
+  return std::make_shared<Win32FileSource>(h, static_cast<uint64_t>(size.QuadPart));
+}
+
+bool write_file(const std::string& path, const std::string& bytes) {
+  HANDLE h = ::CreateFileW(win_path(path).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return false;
+  size_t done = 0;
+  bool ok = true;
+  while (ok && done < bytes.size()) {
+    const size_t want = bytes.size() - done;
+    DWORD put = 0;
+    ok = ::WriteFile(h, bytes.data() + done, want > (1u << 30) ? (1u << 30) : static_cast<DWORD>(want), &put, nullptr) &&
+         put > 0;
+    done += put;
+  }
+  return ::CloseHandle(h) && ok;
+}
+
+bool make_dirs(const std::string& path) {
+  const std::wstring w = win_path(path);
+  if (w.empty()) return false;
+  // Create each missing ancestor; skip the \\?\ or drive prefix.
+  size_t pos = w.rfind(L"\\\\?\\", 0) == 0 ? 4 : 0;
+  while ((pos = w.find(L'\\', pos + 1)) != std::wstring::npos) {
+    const std::wstring part = w.substr(0, pos);
+    if (part.size() > 2 && part.back() != L':') ::CreateDirectoryW(part.c_str(), nullptr);
+  }
+  ::CreateDirectoryW(w.c_str(), nullptr);
+  const DWORD a = ::GetFileAttributesW(w.c_str());
+  return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+// Windows has no per-file cache eviction for unprivileged processes; MD-054 defines the cold-cache method.
 bool drop_file_cache(const std::string&) { return false; }
-MemoryStats memory_stats() { return {}; }
-std::string os_name() { return {}; }
-std::string cpu_name() { return {}; }
+
+MemoryStats memory_stats() {
+  MemoryStats m;
+  PROCESS_MEMORY_COUNTERS_EX pmc{};
+  pmc.cb = sizeof pmc;
+  if (::GetProcessMemoryInfo(::GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc)) {
+    if (pmc.PeakWorkingSetSize >= 1024) m.peak_working_set_kib = pmc.PeakWorkingSetSize / 1024;
+    // Both fields are the commit charge on Windows 8+; Wine leaves PrivateUsage at 0, so fall back.
+    const SIZE_T commit = pmc.PrivateUsage ? pmc.PrivateUsage : pmc.PagefileUsage;
+    if (commit >= 1024) m.private_usage_kib = commit / 1024;
+  }
+  return m;
+}
+
+std::string os_name() {
+  // RtlGetVersion reports the real version regardless of the manifest (GetVersionEx is shimmed).
+  using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOW*);
+  OSVERSIONINFOW v{};
+  v.dwOSVersionInfoSize = sizeof v;
+  const HMODULE ntdll = ::GetModuleHandleW(L"ntdll.dll");
+  const auto fn = ntdll ? reinterpret_cast<RtlGetVersionFn>(reinterpret_cast<void*>(::GetProcAddress(ntdll, "RtlGetVersion")))
+                        : nullptr;
+  if (!fn || fn(&v) != 0) return "Windows";
+  char buf[64];
+  std::snprintf(buf, sizeof buf, "Windows %lu.%lu.%lu", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber);
+  return buf;
+}
+
+std::string cpu_name() {
+  wchar_t name[256];
+  DWORD bytes = sizeof name;
+  if (::RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString",
+                     RRF_RT_REG_SZ, nullptr, name, &bytes) != ERROR_SUCCESS)
+    return "unknown";
+  std::string s = narrow(name);
+  const auto b = s.find_first_not_of(' ');
+  return b == std::string::npos ? "unknown" : s.substr(b);
+}
 
 }  // namespace markdow::platform

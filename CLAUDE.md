@@ -38,12 +38,12 @@ Git 与 Jira 是长期状态；对话只是临时运行状态。
 |---|---|
 | `scripts/build.sh` | Release 构建到 `build/` |
 | `scripts/test.sh` | host 构建 + 全部单元测试与门禁自检（`ctest`） |
-| `scripts/test-windows.sh` | MinGW-w64 交叉构建 Windows x86-64 + Wine 下运行单元测试（功能冒烟，不计性能） |
+| `scripts/bootstrap-toolchain.sh` | 无需 sudo，把 MinGW-w64 GCC 13、Wine 9、NSIS 解包到 `~/.local/opt/markdow-toolchain`（`MARKDOW_TOOLCHAIN` 可覆盖） |
+| `scripts/build-windows.sh` | MinGW-w64 交叉构建 Windows x86-64 到 `build-win/`（静态链接） |
+| `scripts/test-windows.sh` | 交叉构建 + Wine 下运行单元测试与门禁冒烟（功能冒烟，不计性能） |
 | `scripts/benchmark.sh [--quick]` | 确保数据集最新并运行基准，结果追加到 `research/results.tsv`（`IMPLS`、`REPS` 可覆盖） |
 | `scripts/check-neutrality.sh PATH...` | ADR-0002 核心中立检查（`test.sh` 已包含） |
 | `build/markdow-bench gen/check/run/fingerprint` | 数据集生成、轨迹校验（含 `--fault`）、单次测量、生成器指纹 |
-
-`scripts/test-windows.sh` 随 MKD-47（MD-018）落地。
 
 ## 目录
 

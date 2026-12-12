@@ -19,6 +19,7 @@ target_include_directories(markdow_core PUBLIC src)
 # L1: platform backend selected by target OS, never by #ifdef in core code
 if(WIN32)
   add_library(markdow_platform STATIC src/platform/win32/platform_win32.cpp)
+  target_link_libraries(markdow_platform PUBLIC psapi advapi32)
 else()
   add_library(markdow_platform STATIC src/platform/posix/platform_posix.cpp)
 endif()
