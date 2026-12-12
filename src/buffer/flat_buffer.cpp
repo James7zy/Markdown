@@ -7,9 +7,21 @@
 
 namespace markdow {
 
-bool FlatBuffer::load(std::shared_ptr<const ByteSource>) { return false; }  // RED stub
+// The reference reads everything up front; it does not keep the source.
+bool FlatBuffer::load(std::shared_ptr<const ByteSource> src) {
+  undo_.clear();
+  lines_dirty_ = true;
+  data_.assign(src->size(), '\0');
+  if (src->read_at(0, std::span<char>(data_.data(), data_.size()))) return true;
+  data_.clear();
+  return false;
+}
 
-uint64_t FlatBuffer::resident_bytes() const { return 0; }  // RED stub
+uint64_t FlatBuffer::resident_bytes() const {
+  uint64_t n = data_.capacity() + line_starts_.capacity() * sizeof(uint64_t);
+  for (const UndoRecord& r : undo_) n += sizeof r + r.removed.capacity();
+  return n;
+}
 
 EditStatus FlatBuffer::replace(uint64_t start, uint64_t end, std::string_view bytes) {
   if (start > end || end > data_.size()) return EditStatus::OutOfRange;
