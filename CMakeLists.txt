@@ -90,6 +90,12 @@ add_test(NAME memory_gate_pass COMMAND ${_mg} ${CMAKE_SOURCE_DIR}/tests/scripts/
 set_tests_properties(memory_gate_pass PROPERTIES PASS_REGULAR_EXPRESSION "^PASS")
 add_test(NAME memory_gate_fail COMMAND ${_mg} ${CMAKE_SOURCE_DIR}/tests/scripts/fixtures/memory-gate-fail.tsv)
 set_tests_properties(memory_gate_fail PROPERTIES PASS_REGULAR_EXPRESSION "^FAIL: ")
+# Review (gate 2): no candidate rows, or a missing/zero peak, must not pass; old commits are ignored.
+add_test(NAME memory_gate_no_rows COMMAND ${_mg} ${CMAKE_SOURCE_DIR}/tests/scripts/fixtures/memory-gate-header-only.tsv)
+add_test(NAME memory_gate_zero_rss COMMAND ${_mg} ${CMAKE_SOURCE_DIR}/tests/scripts/fixtures/memory-gate-zero-rss.tsv)
+set_tests_properties(memory_gate_no_rows memory_gate_zero_rss PROPERTIES PASS_REGULAR_EXPRESSION "^FAIL: ")
+add_test(NAME memory_gate_this_commit_only COMMAND ${_mg} ${CMAKE_SOURCE_DIR}/tests/scripts/fixtures/memory-gate-history.tsv bbbbbbb)
+set_tests_properties(memory_gate_this_commit_only PROPERTIES PASS_REGULAR_EXPRESSION "^PASS")
 
 # ADR-0002 neutrality gate (spec A7, review F2): the real core must pass, every forbidden form must be caught.
 set(_nc ${CMAKE_SOURCE_DIR}/scripts/check-neutrality.sh)
