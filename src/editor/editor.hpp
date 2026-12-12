@@ -72,6 +72,7 @@ class Editor {
   };
 
   EditResult replace(uint64_t start, uint64_t end, std::string_view text);
+  bool inside_crlf(uint64_t pos) const;  // strictly between the "\r" and "\n" of a pair
   uint64_t prev_char(uint64_t pos) const;
   uint64_t next_char(uint64_t pos) const;
   uint64_t line_content_end(uint64_t line) const;  // before "\n" or "\r\n"

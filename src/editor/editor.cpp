@@ -122,6 +122,10 @@ uint64_t Editor::offset_at_column(uint64_t line, uint64_t column) const {
   return end;
 }
 
+bool Editor::inside_crlf(uint64_t pos) const {
+  return pos > 0 && pos < buf_->size() && buf_->read(pos - 1, pos + 1) == "\r\n";
+}
+
 uint64_t Editor::caret_line() const { return *buf_->line_of(caret_); }
 uint64_t Editor::caret_column() const { return column_of(caret_); }
 
@@ -135,7 +139,7 @@ void Editor::set_caret(uint64_t offset, bool select) {
   offset = std::min(offset, buf_->size());
   // Snap back to a character boundary, and off the middle of "\r\n".
   while (offset > 0 && offset < buf_->size() && is_continuation(buf_->read(offset, offset + 1)[0])) --offset;
-  if (offset > 0 && offset < buf_->size() && buf_->read(offset - 1, offset + 1) == "\r\n") --offset;
+  if (inside_crlf(offset)) --offset;
   place(offset, select);
 }
 
@@ -206,7 +210,8 @@ EditResult Editor::replace(uint64_t start, uint64_t end, std::string_view text) 
   undo_.push_back({start, end - start, text.size(), version_});
   redo_.clear();
   version_ = next_version_++;
-  place(start + text.size(), false);
+  const uint64_t at = start + text.size();
+  place(inside_crlf(at) ? at - 1 : at, false);
   return EditResult::Ok;
 }
 
@@ -245,7 +250,8 @@ bool Editor::undo() {
   undo_.pop_back();
   redo_.push_back({c.start, c.removed_len, c.inserted_len, version_});
   version_ = c.version_before;
-  place(c.start + c.removed_len, false);
+  const uint64_t at = c.start + c.removed_len;
+  place(inside_crlf(at) ? at - 1 : at, false);
   return true;
 }
 
@@ -255,7 +261,8 @@ bool Editor::redo() {
   redo_.pop_back();
   undo_.push_back({c.start, c.removed_len, c.inserted_len, version_});
   version_ = c.version_before;
-  place(c.start + c.inserted_len, false);
+  const uint64_t at = c.start + c.inserted_len;
+  place(inside_crlf(at) ? at - 1 : at, false);
   return true;
 }
 
@@ -264,24 +271,34 @@ bool Editor::redo() {
 bool Editor::find(std::string_view needle, bool match_case, bool forward) {
   const uint64_t size = buf_->size();
   const uint64_t n = needle.size();
-  if (n == 0 || n > size) return false;
+  if (n == 0 || n > size || !is_valid_utf8(needle)) return false;
   const uint64_t last = size - n;  // last possible match start
   const auto eq = [match_case](char a, char b) { return match_case ? a == b : ascii_lower(a) == ascii_lower(b); };
+  // "\r\n" is one character: a match may not start or end between its two bytes.
+  const auto whole = [&](uint64_t at) { return !inside_crlf(at) && !inside_crlf(at + n); };
   // First / last match starting in [from, to]: chunks of kScanChunk starts, each read with n - 1 bytes of tail.
   const auto scan = [&](uint64_t from, uint64_t to) -> std::optional<uint64_t> {
     if (forward) {
       for (uint64_t at = from; at <= to; at += kScanChunk) {
         const uint64_t hi = std::min(to, at + kScanChunk - 1);  // last start in this chunk
         const std::string s = buf_->read(at, hi + n);
-        const auto it = std::search(s.begin(), s.end(), needle.begin(), needle.end(), eq);
-        if (it != s.end()) return at + static_cast<uint64_t>(it - s.begin());
+        for (auto it = s.begin();; ++it) {
+          it = std::search(it, s.end(), needle.begin(), needle.end(), eq);
+          if (it == s.end()) break;
+          if (whole(at + static_cast<uint64_t>(it - s.begin()))) return at + static_cast<uint64_t>(it - s.begin());
+        }
       }
     } else {
       for (uint64_t end = to + 1; end > from;) {  // starts in [lo, end)
         const uint64_t lo = end - from > kScanChunk ? end - kScanChunk : from;
-        const std::string s = buf_->read(lo, end - 1 + n);
-        const auto it = std::find_end(s.begin(), s.end(), needle.begin(), needle.end(), eq);
-        if (it != s.end()) return lo + static_cast<uint64_t>(it - s.begin());
+        std::string s = buf_->read(lo, end - 1 + n);
+        while (s.size() >= n) {
+          const auto it = std::find_end(s.begin(), s.end(), needle.begin(), needle.end(), eq);
+          if (it == s.end()) break;
+          const uint64_t hit = lo + static_cast<uint64_t>(it - s.begin());
+          if (whole(hit)) return hit;
+          s.resize(static_cast<size_t>(hit - lo) + n - 1);  // look only at earlier starts
+        }
         end = lo;
       }
     }
