@@ -60,12 +60,15 @@ std::string_view PieceTree::piece_bytes(const Piece& p, uint64_t offset, uint64_
     const uint64_t start = block * block_size_;
     const uint64_t n = std::min(block_size_, src_->size() - start);
     cache_.resize(n);
-    if (!src_->read_at(start, std::span<char>(cache_.data(), n))) {
-      // The source changed or failed under us (ADR-0003 §5 assumes it does not). Serve zero bytes
-      // rather than stale data; MD-021 adds change detection.
+    if (src_->read_at(start, std::span<char>(cache_.data(), n))) {
+      cache_block_ = block;
+    } else {
+      // The source failed or changed under us (ADR-0003 §5 assumes it does not). Serve zero bytes for this
+      // call only and keep the block uncached, so the next access reads the source again; MD-021 adds
+      // change detection and error reporting.
       std::fill(cache_.begin(), cache_.end(), '\0');
+      cache_block_ = UINT64_MAX;
     }
-    cache_block_ = block;
   }
   return std::string_view(cache_).substr(at - block * block_size_, len);
 }
