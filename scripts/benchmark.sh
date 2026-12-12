@@ -4,9 +4,11 @@
 # and appends one row per rep to research/results.tsv.
 #
 #   scripts/benchmark.sh --quick   1 MiB, tuning seed 1, typing/random/seek, warm cache
-#   scripts/benchmark.sh           quick set + 1 MiB cold + 100 MiB typing/seek warm + seek cold
+#   scripts/benchmark.sh           quick set + 1 MiB cold + 100 MiB typing/seek warm + seek cold;
+#                                  candidates other than flat also run doc-1g typing/seek and must pass
+#                                  the 64 MiB peak-RSS gate (ADR-0003 §2, scripts/check-memory-gate.sh)
 # Env: IMPLS (default "flat"), REPS (default 5), EXP (default exp001).
-# The "mixed" trace is reserved for the held-out seed 9001 (S-005) and is not run here.
+# The "mixed" trace is reserved for the held-out seed 9001 (MD-007 / MKD-58) and is not run here.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -29,10 +31,10 @@ ensure_dataset() {  # size seed — regenerates when the generator fingerprint c
   scripts/ensure-dataset.sh "$BIN" "$DS" "$1" "$2"
 }
 
-bench() {  # size seed kind cache
-  local size=$1 seed=$2 kind=$3 cache=$4 extra=()
+bench() {  # size seed kind cache [impls]
+  local size=$1 seed=$2 kind=$3 cache=$4 impls=${5:-$IMPLS} extra=()
   [[ $cache == cold ]] && extra=(--cold)
-  for impl in $IMPLS; do
+  for impl in $impls; do
     for ((rep = 1; rep <= REPS; rep++)); do
       "$BIN" run --impl "$impl" --doc "$DS/doc-$size-s$seed.md" --trace "$DS/$size-s$seed-$kind.trace" \
         --rep "$rep" --experiment "$EXP" --commit "$COMMIT" "${extra[@]}" >> "$OUT"
@@ -48,5 +50,11 @@ if ((QUICK == 0)); then
   ensure_dataset 100m 1
   for kind in typing seek; do bench 100m 1 "$kind" warm; done
   bench 100m 1 seek cold
+  CANDIDATES=$(tr ' ' '\n' <<<"$IMPLS" | grep -vx flat | tr '\n' ' ' || true)
+  if [[ -n "${CANDIDATES// }" ]]; then  # flat is the reference and exempt from the gate
+    ensure_dataset 1g 1
+    for kind in typing seek; do bench 1g 1 "$kind" warm "$CANDIDATES"; done
+    scripts/check-memory-gate.sh "$OUT"
+  fi
 fi
 echo "rows appended to $OUT"
