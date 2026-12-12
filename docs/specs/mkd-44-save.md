@@ -21,7 +21,7 @@ SaveResult save_file(const std::string& path, uint64_t size,
 - S1 在目标同目录建临时文件（名字以 `.` 开头、含进程号与 `.markdow-tmp`），按 1 MiB 分块调用 `read` 写入，刷到磁盘（`fsync` / `FlushFileBuffers`）后替换目标。
 - S2 任一步失败：目标文件内容不变，临时文件删除，返回对应 `SaveError` 与系统错误文本。`read` 返回 false 记为 `Read`。
 - S3 目标已存在时替换它；不存在时新建。目标目录不存在返回 `CreateTemp`。
-- S4 替换时目标正被 `open_file_source` 打开：替换成功，旧 `ByteSource` 继续读出旧内容（POSIX：`rename`；Windows：`FileRenameInfoEx` + `FILE_RENAME_FLAG_POSIX_SEMANTICS | FILE_RENAME_FLAG_REPLACE_IF_EXISTS`，不支持时退回 `MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`）。
+- S4 替换时目标正被 `open_file_source` 打开：替换成功，旧 `ByteSource` 继续读出旧内容（POSIX：`rename`；Windows：`FileRenameInfoEx` + `FILE_RENAME_FLAG_POSIX_SEMANTICS | FILE_RENAME_FLAG_REPLACE_IF_EXISTS`，不支持时退回 `MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`；经典语义（FAT/exFAT、网络共享、Wine）拒绝替换仍被打开的文件时，先把原文件改名到同目录隐藏名 `.<名>.<pid>.markdow-old`（所有句柄共享 DELETE 时允许），再移入新文件并删除旧文件（旧源关闭后消失）；第二步失败则把原文件改回原名）。旧源关闭后目录里不残留临时或旧文件。
 - S5 POSIX 上替换已有文件时保留原文件权限位。
 - S6 路径为 UTF-8；Windows 走 `to_win_path`（长路径、UNC）。
 

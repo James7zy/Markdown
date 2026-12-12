@@ -6,7 +6,9 @@
 #include <psapi.h>
 
 #include <cstdio>
+#include <cstring>
 #include <string>
+#include <vector>
 
 #include "platform/platform.hpp"
 #include "platform/win32/win_path.hpp"
@@ -116,8 +118,94 @@ bool write_file(const std::string& path, const std::string& bytes) {
   return ::CloseHandle(h) && ok;
 }
 
-SaveResult save_file(const std::string&, uint64_t, const std::function<bool(uint64_t, std::span<char>)>&) {
-  return {SaveError::Write, "not implemented"};  // RED stub (MKD-44 part 1)
+namespace {
+
+std::string last_error_text(DWORD e) {
+  wchar_t* buf = nullptr;
+  const DWORD n = ::FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
+                                       FORMAT_MESSAGE_IGNORE_INSERTS,
+                                   nullptr, e, 0, reinterpret_cast<wchar_t*>(&buf), 0, nullptr);
+  std::wstring w = n && buf ? std::wstring(buf, n) : L"";
+  if (buf) ::LocalFree(buf);
+  while (!w.empty() && (w.back() == L'\n' || w.back() == L'\r' || w.back() == L' ')) w.pop_back();
+  std::string s = narrow(w);
+  return s.empty() ? "error " + std::to_string(e) : s;
+}
+
+// Renames tmp over target. POSIX semantics (Windows 10 1709+, NTFS) let the replace succeed while our
+// own Win32FileSource still holds the old file open with FILE_SHARE_DELETE; the old handle keeps reading
+// the old bytes. Falls back to MoveFileExW where the information class is not supported.
+bool replace_file(HANDLE tmp, const std::wstring& target, DWORD* err) {
+  constexpr DWORD kReplaceIfExists = 0x1, kPosixSemantics = 0x2;  // FILE_RENAME_FLAG_*
+  constexpr int kFileRenameInfoEx = 22;                           // FILE_INFO_BY_HANDLE_CLASS
+  const size_t bytes = sizeof(FILE_RENAME_INFO) + target.size() * sizeof(wchar_t);
+  std::vector<unsigned char> buf(bytes, 0);
+  auto* info = reinterpret_cast<FILE_RENAME_INFO*>(buf.data());
+  const DWORD flags = kReplaceIfExists | kPosixSemantics;  // FILE_RENAME_INFO_EX: a DWORD Flags at offset 0
+  std::memcpy(buf.data(), &flags, sizeof flags);         // (older headers only name the BOOLEAN member)
+  info->RootDirectory = nullptr;
+  info->FileNameLength = static_cast<DWORD>(target.size() * sizeof(wchar_t));
+  std::copy(target.begin(), target.end(), info->FileName);
+  if (::SetFileInformationByHandle(tmp, static_cast<FILE_INFO_BY_HANDLE_CLASS>(kFileRenameInfoEx), info,
+                                   static_cast<DWORD>(bytes)))
+    return true;
+  *err = ::GetLastError();
+  return false;
+}
+
+}  // namespace
+
+SaveResult save_file(const std::string& path, uint64_t size,
+                     const std::function<bool(uint64_t, std::span<char>)>& read) {
+  const std::wstring target = win32::to_win_path(path);
+  if (target.empty()) return {SaveError::CreateTemp, "invalid path"};
+  const size_t slash = target.find_last_of(L'\\');
+  const std::wstring dir = slash == std::wstring::npos ? L"" : target.substr(0, slash + 1);
+  const std::wstring name = slash == std::wstring::npos ? target : target.substr(slash + 1);
+  const std::wstring tmp_path = dir + L"." + name + L"." + std::to_wstring(::GetCurrentProcessId()) + L".markdow-tmp";
+  // DELETE access is needed to rename the handle; FILE_SHARE_DELETE is not, since no one else should open it.
+  HANDLE h = ::CreateFileW(tmp_path.c_str(), GENERIC_WRITE | DELETE, 0, nullptr, CREATE_NEW,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return {SaveError::CreateTemp, last_error_text(::GetLastError())};
+  const auto fail = [&](SaveError e, DWORD err) {
+    ::CloseHandle(h);
+    ::DeleteFileW(tmp_path.c_str());
+    return SaveResult{e, last_error_text(err)};
+  };
+  std::vector<char> chunk(1u << 20);
+  for (uint64_t off = 0; off < size;) {
+    const DWORD n = static_cast<DWORD>(std::min<uint64_t>(chunk.size(), size - off));
+    if (!read(off, std::span<char>(chunk.data(), n))) return fail(SaveError::Read, ERROR_READ_FAULT);
+    DWORD put = 0;
+    if (!::WriteFile(h, chunk.data(), n, &put, nullptr) || put != n) return fail(SaveError::Write, ::GetLastError());
+    off += n;
+  }
+  if (!::FlushFileBuffers(h)) return fail(SaveError::Write, ::GetLastError());
+  DWORD err = 0;
+  if (replace_file(h, target, &err)) {
+    ::CloseHandle(h);
+    return {};
+  }
+  ::CloseHandle(h);
+  if (::MoveFileExW(tmp_path.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return {};
+  err = ::GetLastError();
+  // Classic rename semantics (FAT/exFAT, network shares, Wine) refuse to replace a file that is still open,
+  // and our own Win32FileSource holds the original. Renaming an open file is allowed when every handle shares
+  // DELETE, so move the original aside, move the new file in, and delete the old one (it disappears when the
+  // source closes it). If the second move fails, the original gets its name back.
+  if (::GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES) {
+    const std::wstring old_path = dir + L"." + name + L"." + std::to_wstring(::GetCurrentProcessId()) + L".markdow-old";
+    if (::MoveFileExW(target.c_str(), old_path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+      if (::MoveFileExW(tmp_path.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH)) {
+        ::DeleteFileW(old_path.c_str());
+        return {};
+      }
+      err = ::GetLastError();
+      ::MoveFileExW(old_path.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH);
+    }
+  }
+  ::DeleteFileW(tmp_path.c_str());
+  return {SaveError::Replace, last_error_text(err)};
 }
 
 bool make_dirs(const std::string& path) {

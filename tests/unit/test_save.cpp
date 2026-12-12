@@ -102,7 +102,7 @@ TEST(save_over_a_file_we_are_reading) {  // S4: the Piece Tree keeps reading the
   const fs::path d = fresh_dir("open");
   const std::string old_text = "old contents\n";
   put(d / "a.md", old_text);
-  const auto src = platform::open_file_source(utf8(d / "a.md"));
+  auto src = platform::open_file_source(utf8(d / "a.md"));
   CHECK(src != nullptr);
   if (!src) return;
   const std::string text = "new contents, longer than before\n";
@@ -115,6 +115,8 @@ TEST(save_over_a_file_we_are_reading) {  // S4: the Piece Tree keeps reading the
   // Saving again while the old source is still alive also works.
   CHECK(platform::save_file(utf8(d / "a.md"), old_text.size(), from(old_text)).error == platform::SaveError::None);
   CHECK(slurp(d / "a.md") == old_text);
+  src.reset();  // once the old source closes, no temp or set-aside file is left behind
+  CHECK_EQ(entries(d), 1u);
 }
 
 TEST(save_cjk_path) {  // S6

@@ -6,8 +6,10 @@
 
 #include <cerrno>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <vector>
 
 #include "platform/platform.hpp"
 
@@ -61,8 +63,48 @@ bool write_file(const std::string& path, const std::string& bytes) {
   return std::fclose(f) == 0 && ok;
 }
 
-SaveResult save_file(const std::string&, uint64_t, const std::function<bool(uint64_t, std::span<char>)>&) {
-  return {SaveError::Write, "not implemented"};  // RED stub (MKD-44 part 1)
+namespace {
+std::string errno_text(int e) { return std::strerror(e); }
+}  // namespace
+
+SaveResult save_file(const std::string& path, uint64_t size,
+                     const std::function<bool(uint64_t, std::span<char>)>& read) {
+  const std::filesystem::path target(path);
+  const std::filesystem::path tmp =
+      target.parent_path() / ("." + target.filename().string() + "." + std::to_string(::getpid()) + ".markdow-tmp");
+  const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+  if (fd < 0) return {SaveError::CreateTemp, errno_text(errno)};
+  const auto fail = [&](SaveError e, int err) {
+    ::close(fd);
+    ::unlink(tmp.c_str());
+    return SaveResult{e, errno_text(err)};
+  };
+  struct stat st{};
+  if (::stat(path.c_str(), &st) == 0) ::fchmod(fd, st.st_mode & 07777);  // S5: keep the permission bits
+  std::vector<char> chunk(1u << 20);
+  for (uint64_t off = 0; off < size;) {
+    const size_t n = static_cast<size_t>(std::min<uint64_t>(chunk.size(), size - off));
+    if (!read(off, std::span<char>(chunk.data(), n))) return fail(SaveError::Read, EIO);
+    for (size_t done = 0; done < n;) {
+      const ssize_t w = ::write(fd, chunk.data() + done, n - done);
+      if (w < 0 && errno == EINTR) continue;
+      if (w <= 0) return fail(SaveError::Write, w < 0 ? errno : ENOSPC);
+      done += static_cast<size_t>(w);
+    }
+    off += n;
+  }
+  if (::fsync(fd) != 0) return fail(SaveError::Write, errno);
+  if (::close(fd) != 0) {
+    const int e = errno;
+    ::unlink(tmp.c_str());
+    return {SaveError::Write, errno_text(e)};
+  }
+  if (::rename(tmp.c_str(), path.c_str()) != 0) {  // atomic; open descriptors keep the old inode
+    const int e = errno;
+    ::unlink(tmp.c_str());
+    return {SaveError::Replace, errno_text(e)};
+  }
+  return {};
 }
 
 bool make_dirs(const std::string& path) {
