@@ -28,7 +28,7 @@
 | 2b | Windows 工具链：MinGW-w64 交叉构建、Wine 冒烟、win32 字节源、PeakWorkingSetSize / PrivateUsage 采集 | MKD-47 MD-018；MKD-69 MD-057 | 已合入 `develop`，报告 [docs/reports/mkd-47-windows-toolchain.md](docs/reports/mkd-47-windows-toolchain.md)；MKD-47 剩远端 CI |
 | 3 | Piece Tree 候选 | MKD-59 MD-006 | 已合入 `develop`，报告 [docs/reports/mkd-59-piece-tree.md](docs/reports/mkd-59-piece-tree.md)；doc-1g 峰值约 6.3 MiB；读失败上报归 MD-021 |
 | 4 | 选型裁定：Piece Tree 对 FlatBuffer、留出复核、`doc-1g` 内存门禁 | MKD-58 MD-007 | 已合入 `develop`，[ADR-0006](docs/adr/0006-first-release-buffer-piece-tree.md) 采纳 Piece Tree，报告 [docs/reports/mkd-58-selection.md](docs/reports/mkd-58-selection.md) |
-| 5 | 首版 GUI 路径：5a redo（MKD-56）→ 5b 中立编辑器核心（MKD-50 第 1 部分）→ 5c Win32 外壳与保存（MKD-52、MKD-27、MKD-50、MKD-44 部分）→ 打包（MKD-46） | MD-009、MD-013、MD-015、MD-021、MD-039、MD-019 | 5a 已合入 `develop`（报告 [docs/reports/mkd-56-redo.md](docs/reports/mkd-56-redo.md)）；**5b 下一切片** |
+| 5 | 首版 GUI 路径：5a redo（MKD-56）→ 5b 中立编辑器核心（MKD-50 第 1 部分）→ 5c Win32 外壳与保存（MKD-52、MKD-27、MKD-50、MKD-44 部分）→ 打包（MKD-46） | MD-009、MD-013、MD-015、MD-021、MD-039、MD-019 | 5a 已合入 `develop`（报告 [docs/reports/mkd-56-redo.md](docs/reports/mkd-56-redo.md)）；5b 已合入（报告 [docs/reports/mkd-50-editor-core.md](docs/reports/mkd-50-editor-core.md)）；**5c 下一切片**（保存 MKD-44 第 1 部分已在关卡②） |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 待开始 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
@@ -36,7 +36,7 @@
 
 ## 当前切片
 
-MKD-50 第 1 部分：中立编辑器核心 `src/editor/`。必需门禁：`scripts/test.sh` 与 `scripts/test-windows.sh`（ADR-0002 §3）。环境：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
+MKD-44 第 1 部分原子保存 → MKD-52 Win32 外壳。必需门禁：`scripts/test.sh` 与 `scripts/test-windows.sh`（ADR-0002 §3）。环境：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
 
 ## 关键决策
 
