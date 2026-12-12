@@ -1,7 +1,7 @@
 # MKD-56 切片报告：MD-009 TextBuffer 重做
 
 - Jira：MKD-56（MD-009 redo 部分）· 规格 [docs/specs/mkd-56-redo.md](../specs/mkd-56-redo.md) · devlog [docs/devlog/mkd-56-redo.md](../devlog/mkd-56-redo.md)
-- 提交：RED `0dcee7d` → GREEN `72e0d0d` → 基准 `bench(mkd-56)` → 文档（本提交）
+- 提交：RED `10a2750` → GREEN `72e0d0d` → 基准 `bench(mkd-56)` → 文档（本提交）
 
 ## 结果
 
