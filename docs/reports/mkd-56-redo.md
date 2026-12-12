@@ -1,7 +1,8 @@
 # MKD-56 切片报告：MD-009 TextBuffer 重做
 
 - Jira：MKD-56（MD-009 redo 部分）· 规格 [docs/specs/mkd-56-redo.md](../specs/mkd-56-redo.md) · devlog [docs/devlog/mkd-56-redo.md](../devlog/mkd-56-redo.md)
-- 提交：RED `10a2750` → GREEN `72e0d0d` → 基准 `bench(mkd-56)` → 文档（本提交）
+- 提交：RED `b817706` → GREEN `c33f6f0` → 基准 `54054fc` → 文档
+- 说明：合入前为跟上 `develop`（ADR-0005 文档提交）做了 rebase。基准行与测试专家复核引用的是 rebase 前的哈希：GREEN `72e0d0d`、RED `10a2750`；`git diff 72e0d0d c33f6f0 -- src tests benchmarks` 为空，代码完全相同。
 
 ## 结果
 
