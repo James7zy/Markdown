@@ -18,7 +18,7 @@ target_include_directories(markdow_core PUBLIC src)
 
 # L1: platform backend selected by target OS, never by #ifdef in core code
 if(WIN32)
-  message(FATAL_ERROR "platform/win32 backend arrives in S-002")
+  add_library(markdow_platform STATIC src/platform/win32/platform_win32.cpp)
 else()
   add_library(markdow_platform STATIC src/platform/posix/platform_posix.cpp)
 endif()

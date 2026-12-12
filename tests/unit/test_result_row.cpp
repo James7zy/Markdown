@@ -96,9 +96,24 @@ TEST(result_row_needs_one_memory_measurement) {
   CHECK(!r.has_value());
 }
 
+#ifdef _WIN32
+// Spec MKD-47 / MKD-69: Windows fills PeakWorkingSetSize and PrivateUsage, never peak RSS.
+TEST(memory_stats_win32) {
+  const platform::MemoryStats m = platform::memory_stats();
+  CHECK(!m.peak_rss_kib.has_value());
+  CHECK(m.peak_working_set_kib.has_value() && *m.peak_working_set_kib > 0);
+  CHECK(m.private_usage_kib.has_value() && *m.private_usage_kib > 0);
+}
+#else
 TEST(memory_stats_posix) {
   const platform::MemoryStats m = platform::memory_stats();
   CHECK(m.peak_rss_kib.has_value() && *m.peak_rss_kib > 0);
   CHECK(!m.peak_working_set_kib.has_value());
   CHECK(!m.private_usage_kib.has_value());
+}
+#endif
+
+TEST(platform_reports_os_and_cpu) {
+  CHECK(!platform::os_name().empty());
+  CHECK(!platform::cpu_name().empty());
 }
