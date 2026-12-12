@@ -44,4 +44,5 @@ MKD-56 MD-009 `TextBuffer::redo`。必需门禁：`scripts/test.sh` 与 `scripts
 - [ADR-0002](docs/adr/0002-platform-arch-layering.md)：L2/L3 OS 与 ISA 中立；平台与架构差异只进后端目录。
 - [ADR-0003](docs/adr/0003-byte-source-and-absolute-memory-budget.md)：`ByteSource` 按需读取；与文件大小无关的 64 MiB 内存上限；只做 Piece Tree，Rope 作为备选；选型只在 Linux host 上测。
 - [ADR-0004](docs/adr/0004-first-release-requirements-and-acceptance.md)：首版需求补全与验收口径；北极星进 GUI 验收（Job Object 512 MiB 打开 2 GiB）；首版性能目标值（未实测，基线后冻结）；结单与拆单；切片改用 Jira 单号。
+- [ADR-0005](docs/adr/0005-gui-win32-direct2d.md)：首版 GUI 用 Win32 + Direct2D/DirectWrite、IMM32 输入法；编辑逻辑在中立的 `src/editor/`，Win32 外壳在 `src/app/win32/`；Wine + Xvfb `--self-test` 冒烟；NSIS 按用户安装。
 - [ADR-0006](docs/adr/0006-first-release-buffer-piece-tree.md)：首版 Buffer 用 Piece Tree（留出种子 9001 复核 R1–R5 全过）；FlatBuffer 只作差分参考；Rope 不启动。
