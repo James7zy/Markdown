@@ -42,6 +42,8 @@ if(WIN32)
   endif()
   add_executable(markdow WIN32
     src/app/win32/main.cpp
+    src/app/win32/main_window.cpp
+    src/app/win32/text_view.cpp
     src/app/win32/markdow.rc)
   target_link_libraries(markdow PRIVATE markdow_editor markdow_platform
     d2d1 dwrite imm32 comdlg32 ole32 shell32 user32 gdi32)

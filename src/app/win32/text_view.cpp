@@ -1,0 +1,411 @@
+#include "app/win32/text_view.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace markdow::app {
+
+namespace {
+
+const wchar_t* const kFontCandidates[] = {L"Consolas", L"Cascadia Mono", L"Noto Sans Mono CJK SC", L"DejaVu Sans Mono",
+                                          L"Courier New"};
+
+const wchar_t* as_w(const std::u16string& s) { return reinterpret_cast<const wchar_t*>(s.c_str()); }
+
+}  // namespace
+
+bool TextView::init(HWND hwnd) {
+  hwnd_ = hwnd;
+  if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d_.put()))) return false;
+  if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                                 reinterpret_cast<IUnknown**>(dw_.put()))))
+    return false;
+  // First installed candidate; DirectWrite's system fallback supplies CJK glyphs (Microsoft YaHei on Windows).
+  Com<IDWriteFontCollection> fonts;
+  dw_->GetSystemFontCollection(fonts.put(), FALSE);
+  font_family_ = kFontCandidates[0];
+  for (const wchar_t* name : kFontCandidates) {
+    UINT32 index = 0;
+    BOOL exists = FALSE;
+    if (fonts && SUCCEEDED(fonts->FindFamilyName(name, &index, &exists)) && exists) {
+      font_family_ = name;
+      break;
+    }
+  }
+  dpi_ = ::GetDpiForWindow(hwnd);
+  zoom(0);
+  return true;
+}
+
+void TextView::zoom(int steps) {
+  font_size_ = steps == 0 ? default_font_size_ : std::clamp(font_size_ + static_cast<float>(steps), 6.0f, 72.0f);
+  dw_->CreateTextFormat(font_family_.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+                        DWRITE_FONT_STRETCH_NORMAL, font_size_, L"zh-cn", format_.put());
+  dw_->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+                        DWRITE_FONT_STRETCH_NORMAL, 12.0f, L"zh-cn", status_format_.put());
+  status_format_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+  // Measure one row and one character of the chosen font.
+  Com<IDWriteTextLayout> probe;
+  dw_->CreateTextLayout(L"M", 1, format_.p, 1000.0f, 1000.0f, probe.put());
+  DWRITE_TEXT_METRICS m{};
+  probe->GetMetrics(&m);
+  line_height_ = m.height > 0 ? m.height : font_size_ * 1.3f;
+  {
+    float px = 0, py = 0;
+    DWRITE_HIT_TEST_METRICS hm{};
+    hit_ok_ = SUCCEEDED(probe->HitTestTextPosition(0, FALSE, &px, &py, &hm));
+  }
+  char_width_ = m.widthIncludingTrailingWhitespace > 0 ? m.widthIncludingTrailingWhitespace : font_size_ * 0.6f;
+  format_->SetIncrementalTabStop(char_width_ * 4);
+  visible_.clear();
+}
+
+bool TextView::create_device() {
+  if (rt_) return true;
+  RECT rc;
+  ::GetClientRect(hwnd_, &rc);
+  const auto props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(),
+                                                  static_cast<float>(dpi_), static_cast<float>(dpi_));
+  if (FAILED(d2d_->CreateHwndRenderTarget(
+          props, D2D1::HwndRenderTargetProperties(hwnd_, D2D1::SizeU(rc.right - rc.left, rc.bottom - rc.top)),
+          rt_.put())))
+    return false;
+  rt_->CreateSolidColorBrush(D2D1::ColorF(0.13f, 0.13f, 0.13f), text_brush_.put());
+  rt_->CreateSolidColorBrush(D2D1::ColorF(0.68f, 0.82f, 1.0f), sel_brush_.put());
+  rt_->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f), caret_brush_.put());
+  rt_->CreateSolidColorBrush(D2D1::ColorF(0.94f, 0.94f, 0.94f), status_brush_.put());
+  rt_->CreateSolidColorBrush(D2D1::ColorF(0.3f, 0.3f, 0.3f), status_text_brush_.put());
+  return true;
+}
+
+void TextView::discard_device() {
+  text_brush_.reset();
+  sel_brush_.reset();
+  caret_brush_.reset();
+  status_brush_.reset();
+  status_text_brush_.reset();
+  rt_.reset();
+}
+
+void TextView::resize(UINT w, UINT h) {
+  width_px_ = w;
+  height_px_ = h;
+  if (rt_) rt_->Resize(D2D1::SizeU(w, h));
+  visible_.clear();
+}
+
+void TextView::set_dpi(UINT dpi) {
+  dpi_ = dpi;
+  if (rt_) rt_->SetDpi(static_cast<float>(dpi), static_cast<float>(dpi));
+  visible_.clear();
+}
+
+void TextView::set_wrap(bool on) {
+  wrap_ = on;
+  top_row_ = 0;
+  visible_.clear();
+}
+
+float TextView::layout_width() const {
+  const float w = static_cast<float>(width_px_) * 96.0f / static_cast<float>(dpi_) - 2 * kMargin;
+  return std::max(w, char_width_ * 4);
+}
+
+int TextView::page_rows() const {
+  const float h = static_cast<float>(height_px_) * 96.0f / static_cast<float>(dpi_) - kStatusHeight;
+  return std::max(1, static_cast<int>(h / line_height_));
+}
+
+bool TextView::make_layout(uint64_t line, Layout* out) {
+  const TextBuffer& b = ed_->buffer();
+  const auto start = b.line_start(line);
+  if (!start) return false;
+  uint64_t end = b.size();
+  if (const auto next = b.line_start(line + 1)) {
+    end = *next - 1;
+    if (end > *start && b.read(end - 1, end) == "\r") --end;
+  }
+  out->line = line;
+  out->start = *start;
+  out->truncated = end - *start > kMaxRenderedLineBytes;
+  out->shown_end = out->truncated ? *start + kMaxRenderedLineBytes : end;
+  std::string bytes = b.read(*start, out->shown_end);
+  if (out->truncated) {  // cut on a character boundary
+    while (!bytes.empty() && (static_cast<unsigned char>(bytes.back()) & 0xC0) == 0x80) bytes.pop_back();
+    if (!bytes.empty() && static_cast<unsigned char>(bytes.back()) >= 0xC0) bytes.pop_back();
+    out->shown_end = *start + bytes.size();
+  }
+  out->text = decode_line(bytes);
+  std::u16string shown = out->text.text;
+  if (out->truncated) shown += u"  …";
+  const bool wrap = wrap_ && hit_ok_ && !out->truncated;
+  if (FAILED(dw_->CreateTextLayout(as_w(shown), static_cast<UINT32>(shown.size()), format_.p,
+                                   wrap ? layout_width() : 1.0e7f, 1.0e7f, out->layout.put())))
+    return false;
+  out->layout->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
+  DWRITE_TEXT_METRICS m{};
+  out->layout->GetMetrics(&m);
+  out->height = std::max(m.height, line_height_);
+  return true;
+}
+
+std::vector<float> TextView::row_tops(Layout& l) {
+  UINT32 count = 0;
+  l.layout->GetLineMetrics(nullptr, 0, &count);
+  std::vector<DWRITE_LINE_METRICS> lm(std::max<UINT32>(count, 1));
+  l.layout->GetLineMetrics(lm.data(), static_cast<UINT32>(lm.size()), &count);
+  std::vector<float> tops;
+  float y = 0;
+  for (UINT32 i = 0; i < count; ++i) {
+    tops.push_back(y);
+    y += lm[i].height;
+  }
+  if (tops.empty()) tops.push_back(0);
+  return tops;
+}
+
+uint32_t TextView::unit_at(const Layout& l, uint64_t offset) const {
+  if (offset <= l.start) return 0;
+  if (offset >= l.shown_end) return static_cast<uint32_t>(l.text.text.size());
+  return l.text.unit_of(offset - l.start);
+}
+
+uint64_t TextView::offset_at(const Layout& l, uint32_t unit) const {
+  const uint32_t u = std::min<uint32_t>(unit, static_cast<uint32_t>(l.text.text.size()));
+  return l.start + l.text.byte_at[u];
+}
+
+float TextView::cells_x(const Layout& l, uint32_t unit) const {
+  float cells = 0;
+  for (uint32_t i = 0; i < unit && i < l.text.text.size(); ++i) {
+    const char16_t c = l.text.text[i];
+    if (c >= 0xDC00 && c <= 0xDFFF) continue;  // low surrogate: counted with its pair
+    cells += c == u'\t' ? 4.0f : (c >= 0x1100 && (c < 0xA4D0 || (c >= 0xAC00 && c < 0xD7A4) || c >= 0xF900)) || (c >= 0xD800 && c <= 0xDBFF) ? 2.0f : 1.0f;
+  }
+  return cells * char_width_;
+}
+
+void TextView::pos_of(const Layout& l, uint32_t unit, float* x, float* y, float* h) const {
+  DWRITE_HIT_TEST_METRICS m{};
+  if (hit_ok_ && SUCCEEDED(l.layout->HitTestTextPosition(unit, FALSE, x, y, &m))) {
+    *h = m.height > 0 ? m.height : line_height_;
+    return;
+  }
+  *x = cells_x(l, unit);
+  *y = 0;
+  *h = line_height_;
+}
+
+uint32_t TextView::unit_at_xy(const Layout& l, float x, float y) const {
+  if (hit_ok_) {
+    BOOL trailing = FALSE, inside = FALSE;
+    DWRITE_HIT_TEST_METRICS m{};
+    if (SUCCEEDED(l.layout->HitTestPoint(x, y, &trailing, &inside, &m))) return m.textPosition + (trailing ? m.length : 0);
+  }
+  const auto n = static_cast<uint32_t>(l.text.text.size());
+  uint32_t best = 0;
+  for (uint32_t u = 0; u <= n; ++u) {  // nearest unit boundary on the grid, not inside a surrogate pair
+    if (u < n && l.text.text[u] >= 0xDC00 && l.text.text[u] <= 0xDFFF) continue;
+    if (std::abs(cells_x(l, u) - x) < std::abs(cells_x(l, best) - x)) best = u;
+    if (cells_x(l, u) > x + char_width_ * 2) break;
+  }
+  return best;
+}
+
+void TextView::paint() {
+  if (!ed_ || !create_device()) return;
+  const TextBuffer& b = ed_->buffer();
+  const float area_h = static_cast<float>(height_px_) * 96.0f / static_cast<float>(dpi_) - kStatusHeight;
+  rt_->BeginDraw();
+  rt_->Clear(D2D1::ColorF(1.0f, 1.0f, 1.0f));
+  visible_.clear();
+  visible_y_.clear();
+  const uint64_t sel_s = ed_->sel_start(), sel_e = ed_->sel_end(), caret = ed_->caret();
+  const uint64_t lines = b.line_count();
+  if (top_line_ >= lines) top_line_ = lines - 1, top_row_ = 0;
+  float y = 0;
+  for (uint64_t line = top_line_; line < lines && y < area_h; ++line) {
+    Layout l;
+    if (!make_layout(line, &l)) break;
+    float ly = y;
+    if (line == top_line_) {
+      const auto tops = row_tops(l);
+      if (top_row_ >= tops.size()) top_row_ = static_cast<uint32_t>(tops.size() - 1);
+      ly -= tops[top_row_];
+    }
+    // Selection inside this line (and a marker for a selected line break).
+    if (sel_s < sel_e && sel_s <= l.shown_end && sel_e > l.start) {
+      const uint32_t us = unit_at(l, std::max(sel_s, l.start));
+      const uint32_t ue = unit_at(l, std::min(sel_e, l.shown_end));
+      if (ue > us) {
+        UINT32 n = 0;
+        if (hit_ok_) l.layout->HitTestTextRange(us, ue - us, kMargin, ly, nullptr, 0, &n);
+        std::vector<DWRITE_HIT_TEST_METRICS> hm(n);
+        if (n && SUCCEEDED(l.layout->HitTestTextRange(us, ue - us, kMargin, ly, hm.data(), n, &n))) {
+          for (const auto& r : hm)
+            rt_->FillRectangle(D2D1::RectF(r.left, r.top, r.left + r.width, r.top + r.height), sel_brush_.p);
+        } else {
+          rt_->FillRectangle(D2D1::RectF(kMargin + cells_x(l, us), ly, kMargin + cells_x(l, ue), ly + line_height_),
+                             sel_brush_.p);
+        }
+      }
+      if (sel_e > l.shown_end && !l.truncated) {  // the line break is selected
+        float x = 0, cy = 0, hh = 0;
+        pos_of(l, static_cast<uint32_t>(l.text.text.size()), &x, &cy, &hh);
+        rt_->FillRectangle(D2D1::RectF(kMargin + x, ly + cy, kMargin + x + char_width_ / 2, ly + cy + hh), sel_brush_.p);
+      }
+    }
+    rt_->DrawTextLayout(D2D1::Point2F(kMargin, ly), l.layout.p, text_brush_.p);
+    if (caret >= l.start && caret <= l.shown_end && ed_->caret_line() == line) {
+      float x = 0, cy = 0, h = 0;
+      pos_of(l, unit_at(l, caret), &x, &cy, &h);
+      rt_->FillRectangle(D2D1::RectF(kMargin + x, ly + cy, kMargin + x + 1.5f, ly + cy + h), caret_brush_.p);
+    }
+    y = ly + l.height;
+    visible_y_.push_back(ly);
+    visible_.push_back(std::move(l));
+  }
+  draw_status();
+  if (rt_->EndDraw() == static_cast<HRESULT>(D2DERR_RECREATE_TARGET)) discard_device();
+}
+
+void TextView::draw_status() {
+  const float w = static_cast<float>(width_px_) * 96.0f / static_cast<float>(dpi_);
+  const float h = static_cast<float>(height_px_) * 96.0f / static_cast<float>(dpi_);
+  rt_->FillRectangle(D2D1::RectF(0, h - kStatusHeight, w, h), status_brush_.p);
+  const TextBuffer& b = ed_->buffer();
+  const uint64_t line = ed_->caret_line();
+  wchar_t col[32] = L"—";
+  // Column counting scans the line; skip it on huge lines.
+  const auto ls = b.line_start(line);
+  if (ls && ed_->caret() - *ls <= (1u << 20)) std::swprintf(col, 32, L"%llu", static_cast<unsigned long long>(ed_->caret_column() + 1));
+  wchar_t text[256];
+  std::swprintf(text, 256, L"  行 %llu，列 %ls    |    UTF-8    |    %ls    |    %llu 字节    |    %ls%ls",
+                static_cast<unsigned long long>(line + 1), col,
+                ed_->line_ending() == LineEnding::CrLf ? L"CRLF" : L"LF", static_cast<unsigned long long>(b.size()),
+                wrap_ ? L"自动换行" : L"不换行", ed_->dirty() ? L"    |    已修改" : L"");
+  rt_->DrawText(text, static_cast<UINT32>(wcslen(text)), status_format_.p, D2D1::RectF(0, h - kStatusHeight, w, h),
+                status_text_brush_.p);
+}
+
+void TextView::scroll_rows(int64_t rows) {
+  const uint64_t lines = ed_->buffer().line_count();
+  while (rows > 0) {
+    Layout l;
+    if (!make_layout(top_line_, &l)) break;
+    if (top_row_ + 1 < row_tops(l).size()) ++top_row_;
+    else if (top_line_ + 1 < lines) ++top_line_, top_row_ = 0;
+    else break;
+    --rows;
+  }
+  while (rows < 0) {
+    if (top_row_ > 0) {
+      --top_row_;
+    } else if (top_line_ > 0) {
+      --top_line_;
+      Layout l;
+      top_row_ = make_layout(top_line_, &l) ? static_cast<uint32_t>(row_tops(l).size() - 1) : 0;
+    } else {
+      break;
+    }
+    ++rows;
+  }
+  visible_.clear();
+}
+
+void TextView::scroll_to_line(uint64_t line) {
+  top_line_ = std::min(line, ed_->buffer().line_count() - 1);
+  top_row_ = 0;
+  visible_.clear();
+}
+
+void TextView::ensure_caret_visible() {
+  const uint64_t cl = ed_->caret_line();
+  Layout l;
+  if (!make_layout(cl, &l)) return;
+  float x = 0, cy = 0, hh = 0;
+  pos_of(l, unit_at(l, ed_->caret()), &x, &cy, &hh);
+  const auto tops = row_tops(l);
+  uint32_t row = 0;
+  while (row + 1 < tops.size() && tops[row + 1] <= cy + 0.5f) ++row;
+  if (cl < top_line_ || (cl == top_line_ && row < top_row_)) {
+    top_line_ = cl;
+    top_row_ = row;
+    visible_.clear();
+    return;
+  }
+  // Is the caret row above the bottom edge? Count rows from the top of the view.
+  const int page = page_rows();
+  int64_t seen = 0;
+  for (uint64_t line = top_line_; line <= cl && seen <= page; ++line) {
+    if (line == cl) {
+      seen += row - (line == top_line_ ? top_row_ : 0);
+      break;
+    }
+    Layout t;
+    if (!make_layout(line, &t)) break;
+    seen += static_cast<int64_t>(row_tops(t).size()) - (line == top_line_ ? top_row_ : 0);
+  }
+  if (seen < page) return;
+  top_line_ = cl;
+  top_row_ = row;
+  scroll_rows(-(page - 1));
+}
+
+uint64_t TextView::offset_at_point(int x_px, int y_px) {
+  if (visible_.empty()) paint();
+  if (visible_.empty()) return 0;
+  const float x = static_cast<float>(x_px) * 96.0f / static_cast<float>(dpi_);
+  const float y = static_cast<float>(y_px) * 96.0f / static_cast<float>(dpi_);
+  size_t i = 0;
+  while (i + 1 < visible_.size() && y >= visible_y_[i] + visible_[i].height) ++i;
+  Layout& l = visible_[i];
+  return offset_at(l, unit_at_xy(l, x - kMargin, std::max(0.0f, y - visible_y_[i])));
+}
+
+POINT TextView::caret_point_px() {
+  for (size_t i = 0; i < visible_.size(); ++i) {
+    Layout& l = visible_[i];
+    if (ed_->caret() < l.start || ed_->caret() > l.shown_end || ed_->caret_line() != l.line) continue;
+    float x = 0, cy = 0, hh = 0;
+    pos_of(l, unit_at(l, ed_->caret()), &x, &cy, &hh);
+    const float k = static_cast<float>(dpi_) / 96.0f;
+    return POINT{static_cast<LONG>((kMargin + x) * k), static_cast<LONG>((visible_y_[i] + cy) * k)};
+  }
+  return POINT{0, 0};
+}
+
+uint64_t TextView::offset_rows_away(uint64_t offset, int rows) {
+  const TextBuffer& b = ed_->buffer();
+  uint64_t line = *b.line_of(offset);
+  Layout l;
+  if (!make_layout(line, &l)) return offset;
+  float x = 0, cy = 0, hh = 0;
+  pos_of(l, unit_at(l, offset), &x, &cy, &hh);
+  if (!preferred_x_valid_) {
+    preferred_x_ = x;
+    preferred_x_valid_ = true;
+  }
+  auto tops = row_tops(l);
+  int64_t row = 0;
+  while (row + 1 < static_cast<int64_t>(tops.size()) && tops[row + 1] <= cy + 0.5f) ++row;
+  row += rows;
+  while (row < 0) {
+    if (line == 0) return 0;
+    --line;
+    if (!make_layout(line, &l)) return offset;
+    tops = row_tops(l);
+    row += static_cast<int64_t>(tops.size());
+  }
+  while (row >= static_cast<int64_t>(tops.size())) {
+    if (line + 1 >= b.line_count()) return b.size();
+    row -= static_cast<int64_t>(tops.size());
+    ++line;
+    if (!make_layout(line, &l)) return offset;
+    tops = row_tops(l);
+  }
+  return offset_at(l, unit_at_xy(l, preferred_x_, tops[row] + 1.0f));
+}
+
+}  // namespace markdow::app

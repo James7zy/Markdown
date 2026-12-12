@@ -1,0 +1,129 @@
+// Source view (ADR-0005 §2): draws only the visible lines of an Editor with Direct2D/DirectWrite,
+// soft-wraps them, and maps between pixels and byte offsets. Windows-only (L4).
+#pragma once
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <d2d1.h>
+#include <dwrite.h>
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "editor/editor.hpp"
+#include "editor/line_text.hpp"
+
+namespace markdow::app {
+
+template <typename T>
+struct Com {  // minimal owning COM pointer
+  T* p = nullptr;
+  Com() = default;
+  Com(const Com&) = delete;
+  Com& operator=(const Com&) = delete;
+  Com(Com&& o) noexcept : p(o.p) { o.p = nullptr; }
+  Com& operator=(Com&& o) noexcept {
+    if (this != &o) {
+      reset();
+      p = o.p;
+      o.p = nullptr;
+    }
+    return *this;
+  }
+  ~Com() { reset(); }
+  void reset() {
+    if (p) p->Release();
+    p = nullptr;
+  }
+  T** put() {
+    reset();
+    return &p;
+  }
+  T* operator->() const { return p; }
+  explicit operator bool() const { return p != nullptr; }
+};
+
+// Lines longer than this are shown truncated and never wrapped (ADR-0004 §4: > 1 MiB lines only render
+// a window; the first release shows the first 64 KiB of such a line).
+inline constexpr uint64_t kMaxRenderedLineBytes = 64u << 10;
+
+class TextView {
+ public:
+  bool init(HWND hwnd);
+  void set_editor(Editor* e) { ed_ = e; }
+  void resize(UINT width_px, UINT height_px);
+  void set_dpi(UINT dpi);
+  void paint();
+  void discard_device();
+
+  // Scrolling (in visual rows) and viewport.
+  void scroll_rows(int64_t rows);
+  void scroll_to_line(uint64_t line);
+  void ensure_caret_visible();
+  uint64_t top_line() const { return top_line_; }
+  int page_rows() const;
+
+  // Pointer mapping. x, y are client pixels.
+  uint64_t offset_at_point(int x, int y);
+  POINT caret_point_px();  // top-left of the caret, client pixels (for the IME window)
+  float line_height_px() const { return line_height_ * dpi_ / 96.0f; }
+
+  // Visual-row caret movement (soft wrap aware); keeps the preferred x across calls.
+  uint64_t offset_rows_away(uint64_t offset, int rows);
+  void reset_preferred_x() { preferred_x_valid_ = false; }
+
+  void set_wrap(bool on);
+  bool wrap() const { return wrap_; }
+  void zoom(int steps);  // steps of 1 DIP font size; 0 resets
+  float font_size() const { return font_size_; }
+  // False where DirectWrite hit testing is unavailable (Wine 9 stubs it): positions are then estimated on a
+  // monospace grid, soft wrap is off and vertical moves go by logical line.
+  bool precise() const { return hit_ok_; }
+
+ private:
+  struct Layout {
+    uint64_t line = 0;
+    uint64_t start = 0;       // byte offset of the line start
+    uint64_t shown_end = 0;   // byte offset where the shown text ends
+    bool truncated = false;
+    LineText text;
+    Com<IDWriteTextLayout> layout;
+    float height = 0;  // DIPs
+  };
+  bool create_device();
+  bool make_layout(uint64_t line, Layout* out);
+  float layout_width() const;
+  std::vector<float> row_tops(Layout& l);  // y of each visual row inside the layout
+  uint32_t unit_at(const Layout& l, uint64_t offset) const;
+  // Hit testing with the monospace fallback (see precise()). x, y are inside the layout, in DIPs.
+  void pos_of(const Layout& l, uint32_t unit, float* x, float* y, float* h) const;
+  uint32_t unit_at_xy(const Layout& l, float x, float y) const;
+  float cells_x(const Layout& l, uint32_t unit) const;
+  uint64_t offset_at(const Layout& l, uint32_t unit) const;
+  void draw_status();
+
+  HWND hwnd_ = nullptr;
+  Editor* ed_ = nullptr;
+  Com<ID2D1Factory> d2d_;
+  Com<IDWriteFactory> dw_;
+  Com<ID2D1HwndRenderTarget> rt_;
+  Com<ID2D1SolidColorBrush> text_brush_, sel_brush_, caret_brush_, status_brush_, status_text_brush_;
+  Com<IDWriteTextFormat> format_, status_format_;
+  std::wstring font_family_;
+  UINT width_px_ = 0, height_px_ = 0, dpi_ = 96;
+  float font_size_ = 15.0f, default_font_size_ = 15.0f, line_height_ = 20.0f, char_width_ = 8.0f;
+  bool wrap_ = true;
+  bool hit_ok_ = true;
+  uint64_t top_line_ = 0;
+  uint32_t top_row_ = 0;  // visual row inside top_line_
+  std::vector<Layout> visible_;  // from the last paint
+  std::vector<float> visible_y_;
+  float preferred_x_ = 0;
+  bool preferred_x_valid_ = false;
+  static constexpr float kMargin = 6.0f;
+  static constexpr float kStatusHeight = 22.0f;
+};
+
+}  // namespace markdow::app

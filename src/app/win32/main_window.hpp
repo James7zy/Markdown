@@ -1,0 +1,70 @@
+// Main window (ADR-0005 §1, §5): translates Win32 messages into Editor commands and owns the document state.
+#pragma once
+#include "app/win32/text_view.hpp"
+
+#include <commdlg.h>
+
+#include <memory>
+#include <string>
+
+#include "editor/editor.hpp"
+
+namespace markdow::app {
+
+class MainWindow {
+ public:
+  bool create(HINSTANCE inst, int show);
+  HWND hwnd() const { return hwnd_; }
+  HACCEL accelerators() const { return accel_; }
+  HWND find_dialog() const { return find_dlg_; }
+  bool open_path(const std::wstring& path);     // asks to save unsaved changes first
+  void run_self_test(const std::wstring& script, const std::wstring& log);  // ADR-0005 §7
+  int exit_code() const { return exit_code_; }
+
+ private:
+  static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l);
+  LRESULT handle(UINT m, WPARAM w, LPARAM l);
+  void on_command(int id);
+  void on_key(WPARAM vk);
+  void on_char(wchar_t ch);
+  void after_edit(bool scroll = true);
+  void update_title();
+  void update_scrollbar();
+  void update_ime();
+
+  bool confirm_discard();  // true when it is fine to drop the current document
+  bool save();
+  bool save_as();
+  bool save_to(const std::wstring& path);
+  bool load(const std::wstring& path);
+  void cmd_new();
+  void cmd_open();
+  void cmd_copy(bool cut);
+  void cmd_paste();
+  void cmd_find_dialog();
+  void cmd_find_next(bool forward);
+  void cmd_goto_line();
+  int message(const std::wstring& text, UINT flags = MB_ICONWARNING);  // MessageBoxW result
+  bool key_down(int vk) const;  // modifier state (faked in self-test)
+  int test_mods_ = 0;           // 1 = ctrl, 2 = shift
+
+  HWND hwnd_ = nullptr;
+  HACCEL accel_ = nullptr;
+  std::unique_ptr<Editor> editor_;
+  TextView view_;
+  std::wstring path_;  // empty: untitled
+  bool dragging_ = false;
+  wchar_t high_surrogate_ = 0;
+  // Find (ADR-0004 §5: byte-exact, optional ASCII case-insensitive).
+  UINT find_msg_ = 0;
+  HWND find_dlg_ = nullptr;
+  FINDREPLACEW fr_{};
+  wchar_t find_buf_[512] = {};
+  std::string find_utf8_;
+  bool find_match_case_ = false;
+  int exit_code_ = 0;
+  bool quiet_ = false;  // self-test: message boxes are logged instead of shown
+  std::wstring last_message_;
+};
+
+}  // namespace markdow::app

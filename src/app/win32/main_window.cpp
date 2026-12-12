@@ -1,0 +1,900 @@
+#include "app/win32/main_window.hpp"
+
+#include <imm.h>
+#include <shellapi.h>
+#include <windowsx.h>
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <vector>
+
+#include "app/win32/resource.h"
+#include "app/win32/version.h"
+#include "buffer/piece_tree.hpp"
+#include "editor/line_text.hpp"
+#include "platform/platform.hpp"
+
+namespace markdow::app {
+
+namespace {
+
+constexpr wchar_t kClass[] = L"markdow.main";
+constexpr wchar_t kAppName[] = L"markdow";
+
+std::string to_utf8(const std::wstring& w) {
+  return encode_utf8(std::u16string_view(reinterpret_cast<const char16_t*>(w.data()), w.size()));
+}
+std::wstring to_wide(std::string_view s) {
+  const LineText t = decode_line(s);
+  return std::wstring(reinterpret_cast<const wchar_t*>(t.text.data()), t.text.size());
+}
+std::wstring file_name(const std::wstring& path) {
+  const auto slash = path.find_last_of(L"\\/");
+  return slash == std::wstring::npos ? path : path.substr(slash + 1);
+}
+
+HMENU build_menu() {
+  HMENU bar = ::CreateMenu();
+  HMENU file = ::CreatePopupMenu();
+  ::AppendMenuW(file, MF_STRING, ID_FILE_NEW, L"新建(&N)\tCtrl+N");
+  ::AppendMenuW(file, MF_STRING, ID_FILE_OPEN, L"打开(&O)…\tCtrl+O");
+  ::AppendMenuW(file, MF_STRING, ID_FILE_SAVE, L"保存(&S)\tCtrl+S");
+  ::AppendMenuW(file, MF_STRING, ID_FILE_SAVE_AS, L"另存为(&A)…\tCtrl+Shift+S");
+  ::AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
+  ::AppendMenuW(file, MF_STRING, ID_FILE_EXIT, L"退出(&X)\tAlt+F4");
+  HMENU edit = ::CreatePopupMenu();
+  ::AppendMenuW(edit, MF_STRING, ID_EDIT_UNDO, L"撤销(&U)\tCtrl+Z");
+  ::AppendMenuW(edit, MF_STRING, ID_EDIT_REDO, L"重做(&R)\tCtrl+Y");
+  ::AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
+  ::AppendMenuW(edit, MF_STRING, ID_EDIT_CUT, L"剪切(&T)\tCtrl+X");
+  ::AppendMenuW(edit, MF_STRING, ID_EDIT_COPY, L"复制(&C)\tCtrl+C");
+  ::AppendMenuW(edit, MF_STRING, ID_EDIT_PASTE, L"粘贴(&P)\tCtrl+V");
+  ::AppendMenuW(edit, MF_STRING, ID_EDIT_SELECT_ALL, L"全选(&A)\tCtrl+A");
+  ::AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
+  ::AppendMenuW(edit, MF_STRING, ID_EDIT_FIND, L"查找(&F)…\tCtrl+F");
+  ::AppendMenuW(edit, MF_STRING, ID_EDIT_FIND_NEXT, L"查找下一个(&N)\tF3");
+  ::AppendMenuW(edit, MF_STRING, ID_EDIT_FIND_PREV, L"查找上一个(&V)\tShift+F3");
+  ::AppendMenuW(edit, MF_STRING, ID_EDIT_GOTO, L"转到行(&G)…\tCtrl+G");
+  HMENU view = ::CreatePopupMenu();
+  ::AppendMenuW(view, MF_STRING | MF_CHECKED, ID_VIEW_WRAP, L"自动换行(&W)");
+  ::AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
+  ::AppendMenuW(view, MF_STRING, ID_VIEW_ZOOM_IN, L"放大(&I)\tCtrl+滚轮");
+  ::AppendMenuW(view, MF_STRING, ID_VIEW_ZOOM_OUT, L"缩小(&O)\tCtrl+滚轮");
+  ::AppendMenuW(view, MF_STRING, ID_VIEW_ZOOM_RESET, L"默认大小(&R)\tCtrl+0");
+  HMENU help = ::CreatePopupMenu();
+  ::AppendMenuW(help, MF_STRING, ID_HELP_ABOUT, L"关于 markdow(&A)");
+  ::AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(file), L"文件(&F)");
+  ::AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(edit), L"编辑(&E)");
+  ::AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(view), L"视图(&V)");
+  ::AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(help), L"帮助(&H)");
+  return bar;
+}
+
+HACCEL build_accelerators() {
+  // ADR-0004 §5 shortcut list (Windows standard keys only).
+  ACCEL a[] = {
+      {FVIRTKEY | FCONTROL, 'N', ID_FILE_NEW},
+      {FVIRTKEY | FCONTROL, 'O', ID_FILE_OPEN},
+      {FVIRTKEY | FCONTROL, 'S', ID_FILE_SAVE},
+      {FVIRTKEY | FCONTROL | FSHIFT, 'S', ID_FILE_SAVE_AS},
+      {FVIRTKEY | FCONTROL, 'Z', ID_EDIT_UNDO},
+      {FVIRTKEY | FCONTROL, 'Y', ID_EDIT_REDO},
+      {FVIRTKEY | FCONTROL | FSHIFT, 'Z', ID_EDIT_REDO},
+      {FVIRTKEY | FCONTROL, 'X', ID_EDIT_CUT},
+      {FVIRTKEY | FCONTROL, 'C', ID_EDIT_COPY},
+      {FVIRTKEY | FCONTROL, 'V', ID_EDIT_PASTE},
+      {FVIRTKEY | FCONTROL, 'A', ID_EDIT_SELECT_ALL},
+      {FVIRTKEY | FCONTROL, 'F', ID_EDIT_FIND},
+      {FVIRTKEY, VK_F3, ID_EDIT_FIND_NEXT},
+      {FVIRTKEY | FSHIFT, VK_F3, ID_EDIT_FIND_PREV},
+      {FVIRTKEY | FCONTROL, 'G', ID_EDIT_GOTO},
+      {FVIRTKEY | FCONTROL, '0', ID_VIEW_ZOOM_RESET},
+      {FVIRTKEY | FCONTROL, VK_NUMPAD0, ID_VIEW_ZOOM_RESET},
+  };
+  return ::CreateAcceleratorTableW(a, static_cast<int>(std::size(a)));
+}
+
+// ---- "Go to line" dialog from an in-memory template (no .rc dialog resources needed) ----------
+
+struct GotoState {
+  uint64_t current;
+  uint64_t max;
+  uint64_t result = 0;
+};
+
+INT_PTR CALLBACK goto_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+  auto* st = reinterpret_cast<GotoState*>(::GetWindowLongPtrW(h, DWLP_USER));
+  switch (m) {
+    case WM_INITDIALOG: {
+      ::SetWindowLongPtrW(h, DWLP_USER, l);
+      st = reinterpret_cast<GotoState*>(l);
+      wchar_t buf[64];
+      std::swprintf(buf, 64, L"行号（1 - %llu）：", static_cast<unsigned long long>(st->max));
+      ::SetDlgItemTextW(h, 100, buf);
+      std::swprintf(buf, 64, L"%llu", static_cast<unsigned long long>(st->current));
+      ::SetDlgItemTextW(h, 101, buf);
+      ::SendDlgItemMessageW(h, 101, EM_SETSEL, 0, -1);
+      return TRUE;
+    }
+    case WM_COMMAND:
+      if (LOWORD(w) == IDOK) {
+        wchar_t buf[64] = {};
+        ::GetDlgItemTextW(h, 101, buf, 64);
+        st->result = std::wcstoull(buf, nullptr, 10);
+        ::EndDialog(h, IDOK);
+        return TRUE;
+      }
+      if (LOWORD(w) == IDCANCEL) {
+        ::EndDialog(h, IDCANCEL);
+        return TRUE;
+      }
+      break;
+  }
+  return FALSE;
+}
+
+struct DlgBuilder {
+  std::vector<WORD> v;
+  void align() {
+    if (v.size() % 2) v.push_back(0);
+  }
+  void dword(DWORD d) {
+    v.push_back(LOWORD(d));
+    v.push_back(HIWORD(d));
+  }
+  void str(const wchar_t* s) {
+    while (*s) v.push_back(static_cast<WORD>(*s++));
+    v.push_back(0);
+  }
+  void item(DWORD style, short x, short y, short cx, short cy, WORD id, WORD cls, const wchar_t* text) {
+    align();
+    dword(style | WS_CHILD | WS_VISIBLE);
+    dword(0);
+    v.insert(v.end(), {static_cast<WORD>(x), static_cast<WORD>(y), static_cast<WORD>(cx), static_cast<WORD>(cy), id});
+    v.push_back(0xFFFF);
+    v.push_back(cls);
+    str(text);
+    v.push_back(0);
+  }
+};
+
+}  // namespace
+
+bool MainWindow::create(HINSTANCE inst, int show) {
+  WNDCLASSEXW wc{};
+  wc.cbSize = sizeof wc;
+  wc.style = CS_DBLCLKS;
+  wc.lpfnWndProc = proc;
+  wc.hInstance = inst;
+  wc.hCursor = ::LoadCursorW(nullptr, IDC_IBEAM);
+  wc.hIcon = ::LoadIconW(inst, MAKEINTRESOURCEW(IDI_APP));
+  wc.lpszClassName = kClass;
+  ::RegisterClassExW(&wc);
+  editor_ = std::make_unique<Editor>(std::make_unique<PieceTree>());
+  find_msg_ = ::RegisterWindowMessageW(FINDMSGSTRINGW);
+  accel_ = build_accelerators();
+  hwnd_ = ::CreateWindowExW(WS_EX_ACCEPTFILES, kClass, kAppName, WS_OVERLAPPEDWINDOW | WS_VSCROLL, CW_USEDEFAULT,
+                            CW_USEDEFAULT, 1000, 720, nullptr, build_menu(), inst, this);
+  if (!hwnd_) return false;
+  ::ShowWindow(hwnd_, show);
+  ::UpdateWindow(hwnd_);
+  return true;
+}
+
+LRESULT CALLBACK MainWindow::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+  MainWindow* self = nullptr;
+  if (m == WM_NCCREATE) {
+    self = static_cast<MainWindow*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);
+    self->hwnd_ = h;
+    ::SetWindowLongPtrW(h, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+  } else {
+    self = reinterpret_cast<MainWindow*>(::GetWindowLongPtrW(h, GWLP_USERDATA));
+  }
+  return self ? self->handle(m, w, l) : ::DefWindowProcW(h, m, w, l);
+}
+
+bool MainWindow::key_down(int vk) const {
+  if (quiet_) return (vk == VK_CONTROL && (test_mods_ & 1)) || (vk == VK_SHIFT && (test_mods_ & 2));
+  return ::GetKeyState(vk) < 0;
+}
+
+int MainWindow::message(const std::wstring& text, UINT flags) {
+  last_message_ = text;
+  if (quiet_) return (flags & MB_YESNOCANCEL) == MB_YESNOCANCEL ? IDNO : IDOK;  // self-test: discard, never block
+  return ::MessageBoxW(hwnd_, text.c_str(), kAppName, flags);
+}
+
+LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
+  if (m == find_msg_ && find_msg_ != 0) {
+    const auto* fr = reinterpret_cast<FINDREPLACEW*>(l);
+    if (fr->Flags & FR_DIALOGTERM) {
+      find_dlg_ = nullptr;
+    } else if (fr->Flags & FR_FINDNEXT) {
+      find_utf8_ = to_utf8(find_buf_);
+      find_match_case_ = (fr->Flags & FR_MATCHCASE) != 0;
+      cmd_find_next((fr->Flags & FR_DOWN) != 0);
+    }
+    return 0;
+  }
+  switch (m) {
+    case WM_CREATE:
+      if (!view_.init(hwnd_)) return -1;
+      view_.set_editor(editor_.get());
+      update_title();
+      return 0;
+    case WM_SIZE:
+      view_.resize(LOWORD(l), HIWORD(l));
+      update_scrollbar();
+      return 0;
+    case WM_DPICHANGED: {
+      view_.set_dpi(HIWORD(w));
+      const RECT* r = reinterpret_cast<RECT*>(l);
+      ::SetWindowPos(hwnd_, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+      return 0;
+    }
+    case WM_PAINT: {
+      PAINTSTRUCT ps;
+      ::BeginPaint(hwnd_, &ps);
+      view_.paint();
+      ::EndPaint(hwnd_, &ps);
+      update_ime();
+      return 0;
+    }
+    case WM_DISPLAYCHANGE:
+      ::InvalidateRect(hwnd_, nullptr, FALSE);
+      return 0;
+    case WM_ERASEBKGND:
+      return 1;
+    case WM_SETFOCUS:
+      ::CreateCaret(hwnd_, nullptr, 2, static_cast<int>(view_.line_height_px()));  // system caret for IME/a11y
+      update_ime();
+      return 0;
+    case WM_KILLFOCUS:
+      ::DestroyCaret();
+      return 0;
+    case WM_KEYDOWN:
+      on_key(w);
+      return 0;
+    case WM_CHAR:
+      on_char(static_cast<wchar_t>(w));
+      return 0;
+    case WM_IME_STARTCOMPOSITION:
+      update_ime();
+      break;  // default composition window, positioned at the caret
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDBLCLK: {
+      ::SetFocus(hwnd_);
+      ::SetCapture(hwnd_);
+      dragging_ = true;
+      const uint64_t off = view_.offset_at_point(GET_X_LPARAM(l), GET_Y_LPARAM(l));
+      editor_->set_caret(off, m == WM_LBUTTONDOWN && (w & MK_SHIFT));
+      if (m == WM_LBUTTONDBLCLK) {  // select the word under the pointer
+        editor_->move_word_right(false);
+        editor_->move_word_left(false);
+        const uint64_t s = editor_->caret();
+        editor_->set_caret(off, false);
+        if (s <= off) {
+          editor_->set_caret(s, false);
+          editor_->move_word_right(true);
+        }
+      }
+      view_.reset_preferred_x();
+      after_edit(false);
+      return 0;
+    }
+    case WM_MOUSEMOVE:
+      if (dragging_ && (w & MK_LBUTTON)) {
+        int y = GET_Y_LPARAM(l);
+        RECT rc;
+        ::GetClientRect(hwnd_, &rc);
+        if (y < 0) view_.scroll_rows(-1);
+        if (y > rc.bottom - static_cast<int>(view_.line_height_px() * 2)) view_.scroll_rows(1);
+        editor_->set_caret(view_.offset_at_point(GET_X_LPARAM(l), y), true);
+        after_edit(false);
+      }
+      return 0;
+    case WM_LBUTTONUP:
+      dragging_ = false;
+      ::ReleaseCapture();
+      return 0;
+    case WM_MOUSEWHEEL: {
+      const int delta = GET_WHEEL_DELTA_WPARAM(w);
+      if (GET_KEYSTATE_WPARAM(w) & MK_CONTROL) {
+        view_.zoom(delta > 0 ? 1 : -1);
+      } else {
+        view_.scroll_rows(-delta * 3 / WHEEL_DELTA);
+      }
+      update_scrollbar();
+      ::InvalidateRect(hwnd_, nullptr, FALSE);
+      return 0;
+    }
+    case WM_VSCROLL: {
+      SCROLLINFO si{};
+      si.cbSize = sizeof si;
+      si.fMask = SIF_ALL;
+      ::GetScrollInfo(hwnd_, SB_VERT, &si);
+      switch (LOWORD(w)) {
+        case SB_LINEUP: view_.scroll_rows(-1); break;
+        case SB_LINEDOWN: view_.scroll_rows(1); break;
+        case SB_PAGEUP: view_.scroll_rows(-view_.page_rows()); break;
+        case SB_PAGEDOWN: view_.scroll_rows(view_.page_rows()); break;
+        case SB_TOP: view_.scroll_to_line(0); break;
+        case SB_BOTTOM: view_.scroll_to_line(editor_->buffer().line_count() - 1); break;
+        case SB_THUMBTRACK:
+        case SB_THUMBPOSITION: {
+          // Positions are scaled to 0..kScrollRange so files with more lines than an int still scroll.
+          const uint64_t lines = editor_->buffer().line_count();
+          view_.scroll_to_line(static_cast<uint64_t>(static_cast<double>(si.nTrackPos) / 1000000.0 *
+                                                     static_cast<double>(lines > 1 ? lines - 1 : 0)));
+          break;
+        }
+      }
+      update_scrollbar();
+      ::InvalidateRect(hwnd_, nullptr, FALSE);
+      return 0;
+    }
+    case WM_DROPFILES: {
+      wchar_t path[32768];
+      if (::DragQueryFileW(reinterpret_cast<HDROP>(w), 0, path, 32768)) open_path(path);
+      ::DragFinish(reinterpret_cast<HDROP>(w));
+      return 0;
+    }
+    case WM_COMMAND:
+      on_command(LOWORD(w));
+      return 0;
+    case WM_CLOSE:
+      if (confirm_discard()) ::DestroyWindow(hwnd_);
+      return 0;
+    case WM_DESTROY:
+      ::PostQuitMessage(exit_code_);
+      return 0;
+  }
+  return ::DefWindowProcW(hwnd_, m, w, l);
+}
+
+void MainWindow::after_edit(bool scroll) {
+  if (scroll) view_.ensure_caret_visible();
+  update_title();
+  update_scrollbar();
+  ::InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void MainWindow::update_title() {
+  std::wstring t = (editor_->dirty() ? L"*" : L"") + (path_.empty() ? std::wstring(L"未命名") : file_name(path_)) +
+                   L" - " + kAppName;
+  ::SetWindowTextW(hwnd_, t.c_str());
+}
+
+void MainWindow::update_scrollbar() {
+  const uint64_t lines = editor_->buffer().line_count();
+  SCROLLINFO si{};
+  si.cbSize = sizeof si;
+  si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL;
+  si.nMin = 0;
+  si.nMax = 1000000;
+  const double frac = lines > 1 ? static_cast<double>(view_.top_line()) / static_cast<double>(lines - 1) : 0.0;
+  const double page = std::min(1.0, static_cast<double>(view_.page_rows()) / static_cast<double>(lines));
+  si.nPage = static_cast<UINT>(page * 1000000.0);
+  si.nPos = static_cast<int>(frac * (1000000.0 - si.nPage));
+  ::SetScrollInfo(hwnd_, SB_VERT, &si, TRUE);
+}
+
+void MainWindow::update_ime() {
+  if (::GetFocus() != hwnd_) return;
+  const POINT p = view_.caret_point_px();
+  ::SetCaretPos(p.x, p.y);
+  HIMC imc = ::ImmGetContext(hwnd_);
+  if (!imc) return;
+  COMPOSITIONFORM cf{};
+  cf.dwStyle = CFS_POINT;
+  cf.ptCurrentPos = p;
+  ::ImmSetCompositionWindow(imc, &cf);
+  CANDIDATEFORM cand{};
+  cand.dwStyle = CFS_CANDIDATEPOS;
+  cand.ptCurrentPos = {p.x, p.y + static_cast<LONG>(view_.line_height_px())};
+  ::ImmSetCandidateWindow(imc, &cand);
+  LOGFONTW lf{};
+  lf.lfHeight = -static_cast<LONG>(view_.font_size() * static_cast<float>(::GetDpiForWindow(hwnd_)) / 96.0f);
+  lf.lfCharSet = DEFAULT_CHARSET;
+  wcscpy(lf.lfFaceName, L"Microsoft YaHei");
+  ::ImmSetCompositionFontW(imc, &lf);
+  ::ImmReleaseContext(hwnd_, imc);
+}
+
+void MainWindow::on_key(WPARAM vk) {
+  const bool ctrl = key_down(VK_CONTROL), shift = key_down(VK_SHIFT);
+  Editor& e = *editor_;
+  bool vertical = false;
+  switch (vk) {
+    case VK_LEFT: ctrl ? e.move_word_left(shift) : e.move_left(shift); break;
+    case VK_RIGHT: ctrl ? e.move_word_right(shift) : e.move_right(shift); break;
+    case VK_UP:
+    case VK_DOWN:
+      if (ctrl) {
+        view_.scroll_rows(vk == VK_UP ? -1 : 1);
+        update_scrollbar();
+        ::InvalidateRect(hwnd_, nullptr, FALSE);
+        return;
+      }
+      e.set_caret(view_.offset_rows_away(e.caret(), vk == VK_UP ? -1 : 1), shift);
+      vertical = true;
+      break;
+    case VK_PRIOR:
+    case VK_NEXT: {
+      const int rows = view_.page_rows() - 1;
+      e.set_caret(view_.offset_rows_away(e.caret(), vk == VK_PRIOR ? -rows : rows), shift);
+      view_.scroll_rows(vk == VK_PRIOR ? -rows : rows);
+      vertical = true;
+      break;
+    }
+    case VK_HOME: ctrl ? e.move_doc_start(shift) : e.move_line_start(shift); break;
+    case VK_END: ctrl ? e.move_doc_end(shift) : e.move_line_end(shift); break;
+    case VK_DELETE: e.delete_forward(); break;
+    case VK_BACK:
+      if (e.backspace() == EditResult::NoChange) ::MessageBeep(MB_OK);
+      break;
+    default:
+      return;
+  }
+  if (!vertical) view_.reset_preferred_x();
+  after_edit();
+}
+
+void MainWindow::on_char(wchar_t ch) {
+  if (ch >= 0xD800 && ch <= 0xDBFF) {  // high surrogate: wait for its pair
+    high_surrogate_ = ch;
+    return;
+  }
+  std::u16string units;
+  if (ch >= 0xDC00 && ch <= 0xDFFF) {
+    if (!high_surrogate_) return;
+    units = {static_cast<char16_t>(high_surrogate_), static_cast<char16_t>(ch)};
+  } else if (ch == L'\r') {
+    high_surrogate_ = 0;
+    editor_->newline();
+    view_.reset_preferred_x();
+    after_edit();
+    return;
+  } else if (ch == L'\t' || ch >= 0x20) {
+    if (ch == 0x7F) return;
+    units = {static_cast<char16_t>(ch)};
+  } else {
+    return;  // control characters (backspace is handled on WM_KEYDOWN; Ctrl shortcuts by accelerators)
+  }
+  high_surrogate_ = 0;
+  if (editor_->insert(encode_utf8(units)) == EditResult::Rejected) ::MessageBeep(MB_ICONWARNING);
+  view_.reset_preferred_x();
+  after_edit();
+}
+
+void MainWindow::on_command(int id) {
+  Editor& e = *editor_;
+  switch (id) {
+    case ID_FILE_NEW: cmd_new(); break;
+    case ID_FILE_OPEN: cmd_open(); break;
+    case ID_FILE_SAVE: save(); break;
+    case ID_FILE_SAVE_AS: save_as(); break;
+    case ID_FILE_EXIT: ::SendMessageW(hwnd_, WM_CLOSE, 0, 0); return;
+    case ID_EDIT_UNDO: if (!e.undo()) ::MessageBeep(MB_OK); break;
+    case ID_EDIT_REDO: if (!e.redo()) ::MessageBeep(MB_OK); break;
+    case ID_EDIT_CUT: cmd_copy(true); break;
+    case ID_EDIT_COPY: cmd_copy(false); return;
+    case ID_EDIT_PASTE: cmd_paste(); break;
+    case ID_EDIT_SELECT_ALL: e.select_all(); after_edit(false); return;
+    case ID_EDIT_FIND: cmd_find_dialog(); return;
+    case ID_EDIT_FIND_NEXT: cmd_find_next(true); return;
+    case ID_EDIT_FIND_PREV: cmd_find_next(false); return;
+    case ID_EDIT_GOTO: cmd_goto_line(); return;
+    case ID_VIEW_WRAP: {
+      view_.set_wrap(!view_.wrap());
+      ::CheckMenuItem(::GetMenu(hwnd_), ID_VIEW_WRAP, view_.wrap() ? MF_CHECKED : MF_UNCHECKED);
+      break;
+    }
+    case ID_VIEW_ZOOM_IN: view_.zoom(1); break;
+    case ID_VIEW_ZOOM_OUT: view_.zoom(-1); break;
+    case ID_VIEW_ZOOM_RESET: view_.zoom(0); break;
+    case ID_HELP_ABOUT: {
+      message(L"markdow " MARKDOW_VERSION_W L"（" MARKDOW_COMMIT_W L"）\n\n面向超大文档的原生 Markdown 编辑器。\n首版内测：源码编辑。",
+              MB_ICONINFORMATION);
+      return;
+    }
+    default: return;
+  }
+  view_.reset_preferred_x();
+  after_edit();
+}
+
+// ---- files -------------------------------------------------------------------------------------
+
+bool MainWindow::confirm_discard() {
+  if (!editor_->dirty()) return true;
+  const std::wstring q = L"是否保存对“" + (path_.empty() ? std::wstring(L"未命名") : file_name(path_)) + L"”的更改？";
+  switch (message(q, MB_YESNOCANCEL | MB_ICONQUESTION)) {
+    case IDYES: return save();
+    case IDNO: return true;
+    default: return false;
+  }
+}
+
+void MainWindow::cmd_new() {
+  if (!confirm_discard()) return;
+  editor_->new_document();
+  path_.clear();
+  view_.scroll_to_line(0);
+}
+
+void MainWindow::cmd_open() {
+  if (!confirm_discard()) return;
+  std::vector<wchar_t> buf(32768, L'\0');
+  OPENFILENAMEW ofn{};
+  ofn.lStructSize = sizeof ofn;
+  ofn.hwndOwner = hwnd_;
+  ofn.lpstrFilter = L"Markdown (*.md;*.markdown;*.txt)\0*.md;*.markdown;*.txt\0所有文件 (*.*)\0*.*\0";
+  ofn.lpstrFile = buf.data();
+  ofn.nMaxFile = static_cast<DWORD>(buf.size());
+  ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER | OFN_NOCHANGEDIR;
+  if (::GetOpenFileNameW(&ofn)) load(buf.data());
+}
+
+bool MainWindow::open_path(const std::wstring& path) {
+  if (!confirm_discard()) return false;
+  const bool ok = load(path);
+  after_edit();
+  return ok;
+}
+
+bool MainWindow::load(const std::wstring& path) {
+  const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
+  auto src = platform::open_file_source(to_utf8(path));
+  if (!src) {
+    ::SetCursor(old);
+    message(L"无法打开文件：\n" + path);
+    return false;
+  }
+  // First release reads UTF-8 text only (MD-051): refuse UTF-16 and files that look binary.
+  std::string head(static_cast<size_t>(std::min<uint64_t>(src->size(), 64u << 10)), '\0');
+  if (!src->read_at(0, std::span<char>(head.data(), head.size()))) head.clear();
+  if (head.size() >= 2 && ((head[0] == '\xFF' && head[1] == '\xFE') || (head[0] == '\xFE' && head[1] == '\xFF'))) {
+    ::SetCursor(old);
+    message(L"这是 UTF-16 编码的文件，首版只支持 UTF-8：\n" + path);
+    return false;
+  }
+  if (head.find('\0') != std::string::npos) {
+    ::SetCursor(old);
+    message(L"文件包含 NUL 字节，看起来不是文本文件，未打开：\n" + path);
+    return false;
+  }
+  const bool ok = editor_->open(std::move(src));
+  ::SetCursor(old);
+  if (!ok) {
+    message(L"读取文件失败：\n" + path);
+    path_.clear();
+    return false;
+  }
+  path_ = path;
+  view_.scroll_to_line(0);
+  view_.reset_preferred_x();
+  after_edit();
+  return true;
+}
+
+bool MainWindow::save() { return path_.empty() ? save_as() : save_to(path_); }
+
+bool MainWindow::save_as() {
+  if (quiet_) {  // self-test: a modal dialog would block the run
+    message(L"另存为需要对话框，自测中跳过。");
+    return false;
+  }
+  std::vector<wchar_t> buf(32768, L'\0');
+  const std::wstring name = path_.empty() ? L"未命名.md" : file_name(path_);
+  wcsncpy(buf.data(), name.c_str(), buf.size() - 1);
+  OPENFILENAMEW ofn{};
+  ofn.lStructSize = sizeof ofn;
+  ofn.hwndOwner = hwnd_;
+  ofn.lpstrFilter = L"Markdown (*.md)\0*.md\0所有文件 (*.*)\0*.*\0";
+  ofn.lpstrFile = buf.data();
+  ofn.nMaxFile = static_cast<DWORD>(buf.size());
+  ofn.lpstrDefExt = L"md";
+  ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_EXPLORER | OFN_NOCHANGEDIR;  // confirm overwrite
+  if (!::GetSaveFileNameW(&ofn)) return false;
+  return save_to(buf.data());
+}
+
+bool MainWindow::save_to(const std::wstring& path) {
+  const TextBuffer& b = editor_->buffer();
+  const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
+  const platform::SaveResult r = platform::save_file(to_utf8(path), b.size(), [&](uint64_t off, std::span<char> out) {
+    const std::string s = b.read(off, off + out.size());
+    if (s.size() != out.size()) return false;
+    std::copy(s.begin(), s.end(), out.begin());
+    return true;
+  });
+  ::SetCursor(old);
+  if (r.error != platform::SaveError::None) {
+    // ADR-0004 §5: the original stays unchanged and the document stays unsaved; offer Save As.
+    const std::wstring why = to_wide(r.detail);
+    if (message(L"保存失败，原文件未改动：\n" + path + L"\n\n" + why + L"\n\n要另存为其他位置吗？",
+                MB_YESNO | MB_ICONERROR) == IDYES && !quiet_)
+      return save_as();
+    return false;
+  }
+  path_ = path;
+  editor_->mark_saved();
+  update_title();
+  ::InvalidateRect(hwnd_, nullptr, FALSE);
+  return true;
+}
+
+// ---- clipboard ---------------------------------------------------------------------------------
+
+void MainWindow::cmd_copy(bool cut) {
+  if (!editor_->has_selection()) return;
+  if (editor_->sel_end() - editor_->sel_start() > kMaxPasteBytes) {
+    message(L"选区超过 64 MiB，无法放入剪贴板。");
+    return;
+  }
+  const std::wstring w = to_wide(editor_->selected_text());
+  if (!::OpenClipboard(hwnd_)) return;
+  ::EmptyClipboard();
+  HGLOBAL g = ::GlobalAlloc(GMEM_MOVEABLE, (w.size() + 1) * sizeof(wchar_t));
+  if (g) {
+    auto* p = static_cast<wchar_t*>(::GlobalLock(g));
+    std::copy(w.begin(), w.end(), p);
+    p[w.size()] = 0;
+    ::GlobalUnlock(g);
+    if (!::SetClipboardData(CF_UNICODETEXT, g)) ::GlobalFree(g);
+  }
+  ::CloseClipboard();
+  if (cut) {
+    std::string ignored;
+    editor_->cut(&ignored);
+  }
+}
+
+void MainWindow::cmd_paste() {
+  if (!::OpenClipboard(hwnd_)) return;
+  std::string text;
+  if (HANDLE h = ::GetClipboardData(CF_UNICODETEXT)) {
+    if (const auto* p = static_cast<const char16_t*>(::GlobalLock(h))) {
+      text = encode_utf8(p);
+      ::GlobalUnlock(h);
+    }
+  }
+  ::CloseClipboard();
+  if (text.empty()) return;
+  if (editor_->insert(text) == EditResult::Rejected) message(L"粘贴内容超过 64 MiB，已拒绝。");
+}
+
+// ---- find / go to ------------------------------------------------------------------------------
+
+void MainWindow::cmd_find_dialog() {
+  if (find_dlg_) {
+    ::SetFocus(find_dlg_);
+    return;
+  }
+  if (editor_->has_selection() && editor_->sel_end() - editor_->sel_start() < 200) {
+    const std::wstring sel = to_wide(editor_->selected_text());
+    if (sel.find(L'\n') == std::wstring::npos) wcsncpy(find_buf_, sel.c_str(), std::size(find_buf_) - 1);
+  }
+  fr_ = FINDREPLACEW{};
+  fr_.lStructSize = sizeof fr_;
+  fr_.hwndOwner = hwnd_;
+  fr_.lpstrFindWhat = find_buf_;
+  fr_.wFindWhatLen = static_cast<WORD>(std::size(find_buf_));
+  fr_.Flags = FR_DOWN | FR_HIDEWHOLEWORD | (find_match_case_ ? FR_MATCHCASE : 0);
+  find_dlg_ = ::FindTextW(&fr_);
+}
+
+void MainWindow::cmd_find_next(bool forward) {
+  if (find_utf8_.empty()) {
+    cmd_find_dialog();
+    return;
+  }
+  if (!editor_->find(find_utf8_, find_match_case_, forward)) {
+    message(L"找不到“" + to_wide(find_utf8_) + L"”。", MB_ICONINFORMATION);
+    return;
+  }
+  view_.reset_preferred_x();
+  after_edit();
+}
+
+void MainWindow::cmd_goto_line() {
+  GotoState st{editor_->caret_line() + 1, editor_->buffer().line_count()};
+  DlgBuilder d;
+  d.dword(DS_MODALFRAME | DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU);
+  d.dword(0);
+  d.v.push_back(4);  // items
+  d.v.insert(d.v.end(), {0, 0, 180, 62});
+  d.v.push_back(0);  // menu
+  d.v.push_back(0);  // class
+  d.str(L"转到行");
+  d.v.push_back(9);
+  d.str(L"Microsoft YaHei UI");
+  d.item(SS_LEFT, 7, 7, 166, 10, 100, 0x0082, L"");
+  d.item(ES_AUTOHSCROLL | ES_NUMBER | WS_BORDER | WS_TABSTOP, 7, 19, 166, 13, 101, 0x0081, L"");
+  d.item(BS_DEFPUSHBUTTON | WS_TABSTOP, 69, 40, 50, 15, IDOK, 0x0080, L"转到");
+  d.item(BS_PUSHBUTTON | WS_TABSTOP, 123, 40, 50, 15, IDCANCEL, 0x0080, L"取消");
+  if (::DialogBoxIndirectParamW(reinterpret_cast<HINSTANCE>(::GetWindowLongPtrW(hwnd_, GWLP_HINSTANCE)),
+                                reinterpret_cast<LPCDLGTEMPLATEW>(d.v.data()), hwnd_, goto_proc,
+                                reinterpret_cast<LPARAM>(&st)) != IDOK)
+    return;
+  if (!editor_->goto_line(st.result)) {
+    message(L"行号超出范围。", MB_ICONINFORMATION);
+    return;
+  }
+  view_.reset_preferred_x();
+  after_edit();
+}
+
+// ---- self-test (ADR-0005 §7) ---------------------------------------------------------------------
+
+namespace {
+
+std::string unescape(std::string_view s) {
+  std::string out;
+  for (size_t i = 0; i < s.size(); ++i) {
+    if (s[i] == '\\' && i + 1 < s.size()) {
+      const char c = s[++i];
+      out += c == 'n' ? '\n' : c == 'r' ? '\r' : c == 't' ? '\t' : c;
+    } else {
+      out += s[i];
+    }
+  }
+  return out;
+}
+
+void pump(DWORD ms) {
+  const DWORD end = ::GetTickCount() + ms;
+  do {
+    MSG msg;
+    while (::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+      ::TranslateMessage(&msg);
+      ::DispatchMessageW(&msg);
+    }
+    ::Sleep(10);
+  } while (static_cast<LONG>(end - ::GetTickCount()) > 0);
+}
+
+}  // namespace
+
+void MainWindow::run_self_test(const std::wstring& script, const std::wstring& log_path) {
+  quiet_ = true;
+  std::ifstream in(std::filesystem::path(script), std::ios::binary);
+  std::ofstream log(std::filesystem::path(log_path), std::ios::binary);
+  int failures = 0, steps = 0;
+  std::string line;
+  const auto fail = [&](const std::string& what) {
+    ++failures;
+    log << "FAIL " << line << " :: " << what << "\n";
+  };
+  pump(300);
+  while (std::getline(in, line)) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (line.empty() || line[0] == '#') continue;
+    const auto sp = line.find(' ');
+    const std::string cmd = line.substr(0, sp);
+    const std::string arg = sp == std::string::npos ? "" : unescape(line.substr(sp + 1));
+    ++steps;
+    const size_t failures_before = static_cast<size_t>(failures);
+    if (cmd == "open") {
+      if (!open_path(to_wide(arg))) fail("open failed: " + to_utf8(last_message_));
+    } else if (cmd == "expect-open-fails") {  // refused files keep the current document
+      if (open_path(to_wide(arg))) fail("open unexpectedly succeeded");
+    } else if (cmd == "new") {
+      cmd_new();
+    } else if (cmd == "type") {
+      const std::wstring w = to_wide(arg);
+      for (wchar_t c : w) ::SendMessageW(hwnd_, WM_CHAR, c == L'\n' ? L'\r' : c, 0);
+    } else if (cmd == "key") {  // e.g. "key ctrl+shift+end"
+      test_mods_ = 0;
+      std::string k = arg;
+      for (;;) {
+        if (k.rfind("ctrl+", 0) == 0) test_mods_ |= 1, k = k.substr(5);
+        else if (k.rfind("shift+", 0) == 0) test_mods_ |= 2, k = k.substr(6);
+        else break;
+      }
+      static const std::pair<const char*, WPARAM> keys[] = {
+          {"left", VK_LEFT}, {"right", VK_RIGHT}, {"up", VK_UP},     {"down", VK_DOWN},     {"home", VK_HOME},
+          {"end", VK_END},   {"pgup", VK_PRIOR},  {"pgdn", VK_NEXT}, {"back", VK_BACK},     {"delete", VK_DELETE}};
+      bool found = false;
+      for (const auto& [name, vk] : keys)
+        if (k == name) ::SendMessageW(hwnd_, WM_KEYDOWN, vk, 0), found = true;
+      test_mods_ = 0;
+      if (!found) fail("unknown key");
+    } else if (cmd == "cmd") {
+      static const std::pair<const char*, int> cmds[] = {
+          {"undo", ID_EDIT_UNDO},       {"redo", ID_EDIT_REDO},         {"cut", ID_EDIT_CUT},
+          {"copy", ID_EDIT_COPY},       {"paste", ID_EDIT_PASTE},       {"selectall", ID_EDIT_SELECT_ALL},
+          {"save", ID_FILE_SAVE},       {"findnext", ID_EDIT_FIND_NEXT}, {"findprev", ID_EDIT_FIND_PREV},
+          {"wrap", ID_VIEW_WRAP},       {"zoomin", ID_VIEW_ZOOM_IN},    {"zoomreset", ID_VIEW_ZOOM_RESET},
+          {"new", ID_FILE_NEW}};
+      bool found = false;
+      for (const auto& [name, id] : cmds)
+        if (arg == name) ::SendMessageW(hwnd_, WM_COMMAND, id, 0), found = true;
+      if (!found) fail("unknown command");
+    } else if (cmd == "clip") {
+      const std::wstring w = to_wide(arg);
+      if (::OpenClipboard(hwnd_)) {
+        ::EmptyClipboard();
+        HGLOBAL g = ::GlobalAlloc(GMEM_MOVEABLE, (w.size() + 1) * sizeof(wchar_t));
+        auto* p = static_cast<wchar_t*>(::GlobalLock(g));
+        std::copy(w.begin(), w.end(), p);
+        p[w.size()] = 0;
+        ::GlobalUnlock(g);
+        ::SetClipboardData(CF_UNICODETEXT, g);
+        ::CloseClipboard();
+      } else {
+        fail("cannot open clipboard");
+      }
+    } else if (cmd == "expect-clip") {
+      std::string got;
+      if (::OpenClipboard(hwnd_)) {
+        if (HANDLE h = ::GetClipboardData(CF_UNICODETEXT)) {
+          got = encode_utf8(static_cast<const char16_t*>(::GlobalLock(h)));
+          ::GlobalUnlock(h);
+        }
+        ::CloseClipboard();
+      }
+      if (got != arg) fail("clipboard is '" + got + "'");
+    } else if (cmd == "find") {
+      find_utf8_ = arg;
+      find_match_case_ = false;
+      cmd_find_next(true);
+    } else if (cmd == "goto") {
+      if (!editor_->goto_line(std::stoull(arg))) fail("goto failed");
+      after_edit();
+    } else if (cmd == "saveas") {
+      if (!save_to(to_wide(arg))) fail("save failed: " + to_utf8(last_message_));
+    } else if (cmd == "expect-save-fails") {
+      if (save_to(to_wide(arg))) fail("save unexpectedly succeeded");
+    } else if (cmd == "expect-text") {
+      const std::string got = editor_->buffer().read(0, editor_->buffer().size());
+      if (got != arg) fail("text is '" + got + "'");
+    } else if (cmd == "expect-file") {  // "expect-file <path>|<content>"
+      const auto bar = arg.find('|');
+      std::ifstream f(std::filesystem::path(to_wide(arg.substr(0, bar))), std::ios::binary);
+      std::stringstream ss;
+      ss << f.rdbuf();
+      if (!f || ss.str() != arg.substr(bar + 1)) fail("file holds '" + ss.str() + "'");
+    } else if (cmd == "expect-dirty") {
+      if (editor_->dirty() != (arg == "1")) fail("dirty is " + std::to_string(editor_->dirty()));
+    } else if (cmd == "expect-caret") {
+      if (editor_->caret() != std::stoull(arg)) fail("caret is " + std::to_string(editor_->caret()));
+    } else if (cmd == "expect-selection") {
+      const std::string got = editor_->selected_text();
+      if (got != arg) fail("selection is '" + got + "'");
+    } else if (cmd == "expect-message") {
+      if (to_utf8(last_message_).find(arg) == std::string::npos) fail("last message is '" + to_utf8(last_message_) + "'");
+    } else if (cmd == "expect-title") {
+      wchar_t t[512];
+      ::GetWindowTextW(hwnd_, t, 512);
+      if (to_utf8(t) != arg) fail("title is '" + to_utf8(t) + "'");
+    } else if (cmd == "shot") {  // test-gui.sh grabs the screen while we keep the window painted
+      ::InvalidateRect(hwnd_, nullptr, FALSE);
+      pump(200);
+      log << "shot " << arg << "\n";
+      log.flush();
+      pump(2000);
+    } else if (cmd == "pause") {
+      ::InvalidateRect(hwnd_, nullptr, FALSE);
+      pump(static_cast<DWORD>(std::stoul(arg)));
+    } else if (cmd == "quit") {
+      break;
+    } else {
+      fail("unknown step");
+    }
+    if (static_cast<size_t>(failures) == failures_before) log << "ok   " << line << "\n";
+    log.flush();
+    pump(20);
+  }
+  log << (failures ? "FAIL" : "PASS") << ": " << steps << " steps, " << failures << " failed\n";
+  log.close();
+  exit_code_ = failures ? 1 : 0;
+  editor_->mark_saved();  // never prompt at the end of a test
+  ::DestroyWindow(hwnd_);
+}
+
+}  // namespace markdow::app

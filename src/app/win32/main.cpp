@@ -1,4 +1,39 @@
-// RED stub (spec MKD-52): the window shell is not there yet.
-#include <windows.h>
+// markdow Win32 entry point (ADR-0005). Usage:
+//   markdow.exe [file]                     open file (if given)
+//   markdow.exe --self-test SCRIPT LOG     run a scripted GUI smoke test and exit (0 = pass)
+#include "app/win32/main_window.hpp"
 
-int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) { return 1; }
+#include <objbase.h>
+#include <shellapi.h>
+
+#include <string>
+#include <vector>
+
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
+  ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  int argc = 0;
+  wchar_t** argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
+  std::vector<std::wstring> args(argv + 1, argv + argc);
+  ::LocalFree(argv);
+
+  markdow::app::MainWindow win;
+  const bool self_test = args.size() >= 3 && args[0] == L"--self-test";
+  if (!win.create(inst, self_test ? SW_SHOWNOACTIVATE : show)) {
+    ::MessageBoxW(nullptr, L"无法创建窗口（Direct2D 初始化失败）。", L"markdow", MB_ICONERROR);
+    return 1;
+  }
+  if (self_test) {
+    win.run_self_test(args[1], args[2]);
+  } else if (!args.empty()) {
+    win.open_path(args[0]);
+  }
+  MSG msg;
+  while (::GetMessageW(&msg, nullptr, 0, 0) > 0) {
+    if (win.find_dialog() && ::IsDialogMessageW(win.find_dialog(), &msg)) continue;
+    if (::TranslateAcceleratorW(win.hwnd(), win.accelerators(), &msg)) continue;
+    ::TranslateMessage(&msg);
+    ::DispatchMessageW(&msg);
+  }
+  ::CoUninitialize();
+  return self_test ? win.exit_code() : static_cast<int>(msg.wParam);
+}
