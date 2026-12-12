@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <psapi.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -176,7 +177,7 @@ SaveResult save_file(const std::string& path, uint64_t size,
   }
   // Unique sibling names: stale temp files from a crashed run, or set-aside files still pending deletion,
   // never block a save.
-  static unsigned counter = 0;
+  static std::atomic<unsigned> counter{0};
   const auto sibling = [&](const wchar_t* kind) {
     return win32::sibling_path(target, L"." + name + L"." + std::to_wstring(::GetCurrentProcessId()) + L"-" +
                                            std::to_wstring(counter++) + kind);

@@ -4,6 +4,7 @@
 #include <sys/utsname.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -82,7 +83,7 @@ SaveResult save_file(const std::string& requested, uint64_t size,
   if (::stat(path.c_str(), &cur) == 0 && !S_ISREG(cur.st_mode)) return {SaveError::Replace, errno_text(EISDIR)};
   const std::filesystem::path target(path);
   // Unique temp name: a stale one from a crashed run (possibly with our pid) never blocks a save.
-  static unsigned counter = 0;
+  static std::atomic<unsigned> counter{0};
   std::filesystem::path tmp;
   int fd = -1;
   for (int attempt = 0; attempt < 100 && fd < 0; ++attempt) {
