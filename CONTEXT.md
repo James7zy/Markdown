@@ -1,6 +1,6 @@
 # CONTEXT — 当前状态
 
-更新：2026-12-12
+更新：2026-12-14
 
 ## 定位
 
@@ -11,6 +11,9 @@
 - 站点 `hackers7corsair.atlassian.net`，项目 **`MKD`（Markdown）**。Jira 是 backlog 与进度的唯一来源；2026-12-09 起不再使用 Linear。
 - 里程碑 M0–M7 对应 Epic MKD-1 至 MKD-8；需求 MD-001 至 MD-053 对应 Task MKD-12 至 MKD-64，标题以 `MD-xxx` 开头，标签 `Linear-H-xxx` 保留迁移前的编号。
 - 当前执行计划（平台顺序、首版范围、53 项需求映射）：仓库快照 [docs/plans/execution-plan-windows-first.md](docs/plans/execution-plan-windows-first.md)，Jira 中为 MKD-10。
+- 2026-12-13 已按 `develop@519e222` 核对并同步 23 项，回读验证通过，详见 [Jira 同步报告](docs/reports/2026-12-13-jira-sync.md)。MKD-37/41/61/62/63 与三份文档入口已按 ADR-0004 关闭；5 个已开始的 Epic 改为进行中。
+- **实现切片合入不等于能力关闭**：MKD-50、MKD-52、MKD-56 恢复进行中，分别保留完整源码编辑验收、Windows GUI 实机证据、可读快照与底层文件视图版本的关闭条件。下表“已合入”仅描述切片交付。
+- MKD-23（MD-044）明确为**源码模式与阅读模式切换**：源码可编辑、阅读展示排版且正文只读，共用未保存文档与撤销历史；验收见 [模式规格](docs/specs/mkd-23-source-reading-modes.md)。阅读模式尚未实现。
 
 ## 北极星
 
