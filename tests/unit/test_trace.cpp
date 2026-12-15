@@ -1,4 +1,3 @@
-#include <cstdio>
 #include <fstream>
 
 #include "buffer/docgen.hpp"
@@ -6,6 +5,7 @@
 #include "buffer/text_buffer.hpp"
 #include "buffer/trace.hpp"
 #include "test.hpp"
+#include "test_temp.hpp"
 
 using namespace markdow;
 using namespace markdow::bench;
@@ -31,14 +31,14 @@ TEST(trace_plan_values) {
 }
 
 TEST(trace_deterministic) {
+  const auto second = (mt::fixtures.root() / "trace_det_b.trace").string();
+  const auto first = (mt::fixtures.root() / "trace_det_a.trace").string();
   const auto a = generate_trace(TraceKind::Random, 3, doc64k(), trace_plan(65536));
   const auto b = generate_trace(TraceKind::Random, 3, doc64k(), trace_plan(65536));
-  CHECK(write_trace("trace_det_a.trace", a));
-  CHECK(write_trace("trace_det_b.trace", b));
-  CHECK(!slurp("trace_det_a.trace").empty());
-  CHECK(slurp("trace_det_a.trace") == slurp("trace_det_b.trace"));
-  std::remove("trace_det_a.trace");
-  std::remove("trace_det_b.trace");
+  CHECK(write_trace(first, a));
+  CHECK(write_trace(second, b));
+  CHECK(!slurp(first).empty());
+  CHECK(slurp(first) == slurp(second));
 }
 
 TEST(trace_random_has_rejections) {
@@ -65,9 +65,10 @@ TEST(trace_ends_with_checkpoint_and_undo_all) {
 }
 
 TEST(trace_roundtrip) {
+  const auto path = (mt::fixtures.root() / "trace_rt.trace").string();
   const auto t = generate_trace(TraceKind::Mixed, 2, doc64k(), trace_plan(65536));
-  CHECK(write_trace("trace_rt.trace", t));
-  const auto r = read_trace("trace_rt.trace");
+  CHECK(write_trace(path, t));
+  const auto r = read_trace(path);
   CHECK(r.has_value());
   if (r) {
     CHECK(r->kind == t.kind);
@@ -83,26 +84,26 @@ TEST(trace_roundtrip) {
     }
     CHECK(same);
   }
-  std::remove("trace_rt.trace");
 }
 
 TEST(trace_rejects_truncated_file) {
+  const auto path = (mt::fixtures.root() / "trace_trunc.trace").string();
   const auto t = generate_trace(TraceKind::Seek, 1, doc64k(), trace_plan(65536));
-  CHECK(write_trace("trace_trunc.trace", t));
-  const auto full = slurp("trace_trunc.trace");
-  std::ofstream("trace_trunc.trace", std::ios::binary | std::ios::trunc)
+  CHECK(write_trace(path, t));
+  const auto full = slurp(path);
+  std::ofstream(path, std::ios::binary | std::ios::trunc)
       .write(full.data(), static_cast<std::streamsize>(full.size() / 2));
-  CHECK(!read_trace("trace_trunc.trace").has_value());
-  std::ofstream("trace_trunc.trace", std::ios::binary | std::ios::trunc) << "NOPE";
-  CHECK(!read_trace("trace_trunc.trace").has_value());
-  CHECK(!read_trace("does-not-exist.trace").has_value());
-  std::remove("trace_trunc.trace");
+  CHECK(!read_trace(path).has_value());
+  std::ofstream(path, std::ios::binary | std::ios::trunc) << "NOPE";
+  CHECK(!read_trace(path).has_value());
+  CHECK(!read_trace((mt::fixtures.root() / "does-not-exist.trace").string()).has_value());
 }
 
 // Review F3: datasets must be byte-identical on every compiler and platform (ADR-0002 rule 2).
 // Golden FNV-1a 64 hashes of the serialized 64k seed-1 fixture. If the generator changes on
 // purpose, update these values in the same commit and say why.
 TEST(trace_golden_hashes_64k_seed1) {
+  const auto path = (mt::fixtures.root() / "trace_golden.trace").string();
   CHECK_EQ(fnv1a64(doc64k()), 0x46fbbed57a934ca3ull);
   const struct { TraceKind kind; uint64_t hash; } golden[] = {
       {TraceKind::Typing, 0x209062401e9b5024ull},
@@ -111,12 +112,11 @@ TEST(trace_golden_hashes_64k_seed1) {
       {TraceKind::Mixed, 0xe58dd73e58c79c16ull},
   };
   for (const auto& g : golden) {
-    CHECK(write_trace("trace_golden.trace", generate_trace(g.kind, 1, doc64k(), trace_plan(65536))));
-    const uint64_t h = fnv1a64(slurp("trace_golden.trace"));
+    CHECK(write_trace(path, generate_trace(g.kind, 1, doc64k(), trace_plan(65536))));
+    const uint64_t h = fnv1a64(slurp(path));
     if (h != g.hash) std::fprintf(stderr, "  %s: 0x%016llx\n", kind_name(g.kind), static_cast<unsigned long long>(h));
     CHECK_EQ(h, g.hash);
   }
-  std::remove("trace_golden.trace");
 }
 
 // ---- Spec F7 (MKD-67): semantic validation without document content.
