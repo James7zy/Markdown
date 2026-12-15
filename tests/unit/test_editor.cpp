@@ -8,7 +8,7 @@ using namespace markdow;
 
 namespace {
 Editor open_text(std::string_view text) {
-  Editor e(std::make_unique<PieceTree>(8));
+  Editor e([] { return std::make_unique<PieceTree>(8); });
   CHECK(e.open(memory_source(std::string(text))));
   return e;
 }
@@ -16,7 +16,7 @@ std::string all(const Editor& e) { return e.buffer().read(0, e.buffer().size());
 }  // namespace
 
 TEST(editor_new_document_is_empty_lf_clean) {
-  Editor e(std::make_unique<PieceTree>());
+  Editor e([] { return std::make_unique<PieceTree>(); });
   e.new_document();
   CHECK_EQ(e.buffer().size(), 0u);
   CHECK(e.line_ending() == LineEnding::Lf);
@@ -192,7 +192,7 @@ TEST(editor_find_across_scan_chunks_both_directions) {
   std::string doc(65534, 'x');
   doc += "needle";
   doc += std::string(100, 'x');
-  Editor e(std::make_unique<PieceTree>());
+  Editor e([] { return std::make_unique<PieceTree>(); });
   CHECK(e.open(memory_source(doc)));
   CHECK(e.find("NEEDLE", false, true));
   CHECK_EQ(e.sel_start(), 65534u);

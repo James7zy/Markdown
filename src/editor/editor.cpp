@@ -36,11 +36,18 @@ constexpr uint64_t kScanChunk = 64u << 10;
 
 }  // namespace
 
-Editor::Editor(std::unique_ptr<TextBuffer> buffer) : buf_(std::move(buffer)) { new_document(); }
+Editor::Editor(BufferFactory make_buffer) : make_buffer_(std::move(make_buffer)), buf_(make_buffer_()) {
+  new_document();
+}
 
 void Editor::new_document() {
   buf_->load(memory_source(""));
-  eol_ = LineEnding::Lf;
+  last_open_ = {};
+  reset_state(LineEnding::Lf);
+}
+
+void Editor::reset_state(LineEnding eol) {
+  eol_ = eol;
   caret_ = anchor_ = preferred_column_ = 0;
   column_valid_ = false;
   undo_.clear();
@@ -49,18 +56,15 @@ void Editor::new_document() {
 }
 
 bool Editor::open(std::shared_ptr<const ByteSource> src) {
-  if (!buf_->load(std::move(src))) {
-    new_document();
+  last_open_ = src ? inspect_text(*src) : TextInputResult{TextInputError::ReadFailed};
+  if (last_open_.error != TextInputError::None) return false;
+  auto candidate = make_buffer_();
+  if (!candidate->load(std::move(src))) {
+    last_open_.error = TextInputError::ReadFailed;
     return false;
   }
-  caret_ = anchor_ = preferred_column_ = 0;
-  column_valid_ = false;
-  undo_.clear();
-  redo_.clear();
-  version_ = saved_version_ = 0;
-  // The first line break decides the document's style; files without one get LF.
-  eol_ = LineEnding::Lf;
-  if (const auto l1 = buf_->line_start(1); l1 && *l1 >= 2 && buf_->read(*l1 - 2, *l1 - 1) == "\r") eol_ = LineEnding::CrLf;
+  buf_ = std::move(candidate);
+  reset_state(last_open_.first_break_crlf ? LineEnding::CrLf : LineEnding::Lf);
   return true;
 }
 

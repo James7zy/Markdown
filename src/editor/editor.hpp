@@ -2,6 +2,7 @@
 // L3, OS-neutral. All offsets are bytes and always sit on UTF-8 character boundaries; "\r\n" is one step.
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -20,10 +21,12 @@ inline constexpr uint64_t kMaxPasteBytes = 64ull << 20;
 
 class Editor {
  public:
-  explicit Editor(std::unique_ptr<TextBuffer> buffer);
+  // A fresh buffer lets open() commit only after every source read succeeds.
+  using BufferFactory = std::function<std::unique_ptr<TextBuffer>()>;
+  explicit Editor(BufferFactory make_buffer);
 
   bool open(std::shared_ptr<const ByteSource> src);
-  TextInputResult last_open_result() const { return {}; }
+  TextInputResult last_open_result() const { return last_open_; }
   void new_document();
   const TextBuffer& buffer() const { return *buf_; }
 
@@ -82,7 +85,10 @@ class Editor {
   uint64_t column_of(uint64_t offset) const;
   void place(uint64_t offset, bool select, bool keep_column = false);
 
+  void reset_state(LineEnding eol);
+  BufferFactory make_buffer_;
   std::unique_ptr<TextBuffer> buf_;
+  TextInputResult last_open_;
   uint64_t caret_ = 0;
   uint64_t anchor_ = 0;
   uint64_t preferred_column_ = 0;  // characters; computed lazily on the first vertical move

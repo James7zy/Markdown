@@ -172,7 +172,7 @@ bool MainWindow::create(HINSTANCE inst, int show) {
   wc.hIcon = ::LoadIconW(inst, MAKEINTRESOURCEW(IDI_APP));
   wc.lpszClassName = kClass;
   ::RegisterClassExW(&wc);
-  editor_ = std::make_unique<Editor>(std::make_unique<PieceTree>());
+  editor_ = std::make_unique<Editor>([] { return std::make_unique<PieceTree>(); });
   find_msg_ = ::RegisterWindowMessageW(FINDMSGSTRINGW);
   accel_ = build_accelerators();
   hwnd_ = ::CreateWindowExW(WS_EX_ACCEPTFILES, kClass, kAppName, WS_OVERLAPPEDWINDOW | WS_VSCROLL, CW_USEDEFAULT,
@@ -561,24 +561,25 @@ bool MainWindow::load(const std::wstring& path) {
     message(L"无法打开文件：\n" + path);
     return false;
   }
-  // First release reads UTF-8 text only (MD-051): refuse UTF-16 and files that look binary.
-  std::string head(static_cast<size_t>(std::min<uint64_t>(src->size(), 64u << 10)), '\0');
-  if (!src->read_at(0, std::span<char>(head.data(), head.size()))) head.clear();
-  if (head.size() >= 2 && ((head[0] == '\xFF' && head[1] == '\xFE') || (head[0] == '\xFE' && head[1] == '\xFF'))) {
-    ::SetCursor(old);
-    message(L"这是 UTF-16 编码的文件，首版只支持 UTF-8：\n" + path);
-    return false;
-  }
-  if (head.find('\0') != std::string::npos) {
-    ::SetCursor(old);
-    message(L"文件包含 NUL 字节，看起来不是文本文件，未打开：\n" + path);
-    return false;
-  }
   const bool ok = editor_->open(std::move(src));
   ::SetCursor(old);
   if (!ok) {
-    message(L"读取文件失败：\n" + path);
-    path_.clear();
+    const auto result = editor_->last_open_result();
+    const auto offset = std::to_wstring(result.offset);
+    switch (result.error) {
+      case TextInputError::UnsupportedEncoding:
+        message(L"文件使用 UTF-16 或 UTF-32 编码，仅支持 UTF-8。\n" + path);
+        break;
+      case TextInputError::Binary:
+        message(L"文件在字节偏移 " + offset + L" 处包含 NUL，未打开。\n" + path);
+        break;
+      case TextInputError::InvalidUtf8:
+        message(L"文件在字节偏移 " + offset + L" 处包含无效 UTF-8，未打开。\n" + path);
+        break;
+      default:
+        message(L"读取文件失败。\n" + path);
+        break;
+    }
     return false;
   }
   path_ = path;
