@@ -1,7 +1,11 @@
 // L1 platform interface (ADR-0002). Backends: posix (now), win32 (MKD-47 MD-018).
 #pragma once
 #include <cstdint>
+#include <expected>
 #include <functional>
+#include <memory>
+#include <string_view>
+#include <vector>
 #include <optional>
 #include <span>
 #include <string>
@@ -31,6 +35,30 @@ struct FileVersion {
 };
 
 FileVersion file_version(const std::string& path);
+
+// Local draft storage for the Windows shell. Pass local_data_directory() in production.
+// Only claim after enumeration succeeds. A candidate can still be live or disappear.
+std::string local_data_directory();
+enum class DraftAccess { Busy, Missing, Unavailable };
+class DraftFile {
+ public:
+  using Emit = std::function<bool(const std::function<bool(std::string_view)>&)>;
+  using Handle = std::unique_ptr<DraftFile>;
+  static Handle create(const std::string& local);
+  static std::optional<std::vector<std::string>> list(const std::string& local);
+  static std::expected<Handle, DraftAccess> claim(const std::string& local, const std::string& id);
+  ~DraftFile();  // Release the lock without discarding recovery data.
+  const std::string& id() const;
+  const std::string& path() const;
+  // Synchronous. Only a newly created session can write. Claimed sessions are read-only.
+  bool commit(bool checkpoint, const Emit& emit);
+  bool discard();
+
+ private:
+  struct State;
+  explicit DraftFile(std::unique_ptr<State> state);
+  std::unique_ptr<State> state_;
+};
 
 // Atomic save (spec MKD-44 part 1): writes size bytes, produced chunk by chunk by read(offset, out), to a
 // temp file next to path, flushes it to disk and replaces path. On any failure path is left untouched and

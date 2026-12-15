@@ -28,8 +28,8 @@ target_link_libraries(markdow_editor PUBLIC markdow_core)
 
 # L1: platform backend selected by target OS, never by #ifdef in core code
 if(WIN32)
-  add_library(markdow_platform STATIC src/platform/win32/platform_win32.cpp)
-  target_link_libraries(markdow_platform PUBLIC psapi advapi32)
+  add_library(markdow_platform STATIC src/platform/win32/platform_win32.cpp src/platform/win32/recovery_store.cpp)
+  target_link_libraries(markdow_platform PUBLIC psapi advapi32 shell32 ole32 uuid)
 else()
   add_library(markdow_platform STATIC src/platform/posix/platform_posix.cpp)
 endif()
@@ -99,7 +99,7 @@ add_executable(markdow-unit
   tests/unit/test_line_text.cpp
   tests/unit/test_save.cpp)
 if(WIN32)
-  target_sources(markdow-unit PRIVATE tests/unit/test_win32_path.cpp)
+  target_sources(markdow-unit PRIVATE tests/unit/test_win32_path.cpp tests/unit/test_recovery_store.cpp)
 endif()
 target_include_directories(markdow-unit PRIVATE tests/unit)
 target_link_libraries(markdow-unit PRIVATE markdow_harness markdow_editor markdow_platform)
