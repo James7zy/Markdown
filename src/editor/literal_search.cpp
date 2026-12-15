@@ -33,6 +33,7 @@ FindResult find_literal(const ByteSource& source, FindOrigin origin, std::string
   for (size_t i = 1; i < n; ++i) prefix[i] = advance(prefix[i - 1], pattern[i]);
 
   // Candidate starts in [lo, hi) need bytes [lo, hi + n - 1). Keep KMP state across reads.
+  const bool skip = forward && (match_case || pattern.front() < 'a' || pattern.front() > 'z');
   char block[65536];
   const auto scan = [&](uint64_t lo, uint64_t hi) -> FindResult {
     if (lo == hi) return {FindState::NotFound};
@@ -46,6 +47,11 @@ FindResult find_literal(const ByteSource& source, FindOrigin origin, std::string
       if (stop.load()) return {FindState::Cancelled};
       if (!ok) return {FindState::ReadFailed};
       for (size_t i = 0; i < count; ++i) {
+        // No partial match to carry. A byte requiring case folding cannot use an exact skip.
+        if (skip && !matched && block[i] != pattern.front()) {
+          i = std::string_view(block, count).find(pattern.front(), i + 1);
+          if (i == std::string_view::npos) break;
+        }
         const size_t j = forward ? i : count - 1 - i;
         matched = advance(matched, match_case ? block[j] : lower(block[j]));
         if (matched != n) continue;
