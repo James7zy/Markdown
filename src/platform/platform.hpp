@@ -48,6 +48,8 @@ class DraftFile {
   static std::optional<std::vector<std::string>> list(const std::string& local);
   static std::expected<Handle, DraftAccess> claim(const std::string& local, const std::string& id);
   ~DraftFile();  // Release our claim. Open views keep it until the last reader exits.
+  DraftFile(const DraftFile&) = delete;
+  DraftFile& operator=(const DraftFile&) = delete;
   const std::string& id() const;
   const std::string& path() const;
   // Claimed records only. Readers deny in-place writes and can outlive discard().
