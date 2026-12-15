@@ -238,3 +238,43 @@ TEST(recovery_rejects_impossible_records_even_with_matching_hash) {
   CHECK(!recover_draft(memory_source(impossible)));
   CHECK(!recover_draft(nullptr));
 }
+
+TEST(recovery_edit_during_write_never_certifies_mixed_revisions) {
+  for (bool checkpoint : {false, true}) {
+    for (bool after_emit : {false, true}) {
+      auto e = make_editor();
+      RecoveryJournal journal(e);
+      MemoryStore store;
+      CHECK_EQ(e.insert("A"), EditResult::Ok);
+      CHECK_EQ(journal.sync({}, std::ref(store)), JournalResult::Checkpoint);
+      e.move_doc_start(false);
+      CHECK_EQ(e.insert("X"), EditResult::Ok);
+      if (checkpoint) journal.reset();
+      const auto mutate = [&] {
+        e.move_doc_start(false);
+        CHECK_EQ(e.insert("Y"), EditResult::Ok);
+      };
+      const auto result = journal.sync({}, [&](bool full, const RecoveryJournal::Emit& emit) {
+        CHECK_EQ(full, checkpoint);
+        bool first = true;
+        bool committed = store(full, [&](const RecoveryJournal::Write& write) {
+          return emit([&](std::string_view part) {
+            if (!write(part)) return false;
+            if (first && !after_emit) mutate();
+            first = false;
+            return true;
+          });
+        });
+        if (after_emit) mutate();
+        return committed;
+      });
+      CHECK_EQ(result, JournalResult::Failed);
+      auto r = recover_draft(memory_source(store.log));
+      CHECK(r);
+      if (r) CHECK_EQ(bytes(*r->source), after_emit ? "XA" : "A");
+      CHECK_EQ(text(e), "YXA");
+      CHECK_EQ(journal.sync({}, std::ref(store)), JournalResult::Checkpoint);
+      check_log(store, e, {});
+    }
+  }
+}
