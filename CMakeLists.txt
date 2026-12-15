@@ -43,6 +43,12 @@ if(WIN32)
   if(NOT MARKDOW_COMMIT)
     set(MARKDOW_COMMIT unknown)
   endif()
+  # MinGW windres does not report its includes to Ninja. Rebuild the resource on version changes.
+  set_property(SOURCE src/app/win32/markdow.rc PROPERTY OBJECT_DEPENDS
+    "${CMAKE_BINARY_DIR}/generated/app/win32/version.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/app/win32/resource.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/app/win32/markdow.ico"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/app/win32/markdow.manifest")
   add_executable(markdow WIN32
     src/app/win32/main.cpp
     src/app/win32/main_window.cpp
