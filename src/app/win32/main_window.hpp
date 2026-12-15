@@ -8,6 +8,7 @@
 #include <string>
 
 #include "editor/editor.hpp"
+#include "editor/document_open.hpp"
 #include "editor/document_tasks.hpp"
 #include "editor/recovery.hpp"
 #include "platform/platform.hpp"
@@ -63,6 +64,10 @@ class MainWindow {
   HWND hwnd_ = nullptr;
   HACCEL accel_ = nullptr;
   std::unique_ptr<Editor> editor_;
+  std::optional<DocumentOpen> opening_;
+  std::unique_ptr<Editor> preview_;
+  std::wstring pending_path_;
+  bool opened_ = false;
   std::string draft_root_;
   std::optional<RecoveryJournal> journal_;
   platform::DraftFile::Handle writer_, recovery_;

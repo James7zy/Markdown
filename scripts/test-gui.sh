@@ -41,6 +41,16 @@ sleep 1
 work=$(mktemp -d "${TMPDIR:-/tmp}/markdow-gui.XXXXXX")
 mkdir -p "$work/out"
 # Stable-source fixtures
+# MKD-57 fixtures
+python3 - "$work" <<'FIX'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+data = ("预览 abc\r\n" * 120000 + "tail").encode()
+for name in ("preview", "truncate", "invalid"):
+    (root / (name + ".md")).write_bytes(data + (b"\xc0" if name == "invalid" else b""))
+FIX
+# End MKD-57 fixtures
 printf 'a\r\n中\n' > "$work/source.md"
 printf 'destination' > "$work/target.md"
 printf '%1048575s中\r\nend' '' > "$work/large-source.md"
@@ -88,6 +98,7 @@ wait $APP && rc=0 || rc=$?
 tr -d '\r' < "$log" | grep -v '^ok ' || true
 summary=$(tr -d '\r' < "$log" | tail -n1)
 [[ $rc -eq 0 && "$summary" == PASS:* ]] || fail "self-test rc=$rc: $summary"
+cmp "$work/preview.md" "$work/out/complete.md" || fail "incomplete open"
 cmp -s "$work/expected.md" "$work/out/recovered.md" || fail "Save As lost original bytes after external truncate"
 EXE="$EXE" bash scripts/check-gui-recovery.sh "$work" "$wdir"
 EXE="$EXE" bash scripts/check-gui-crash.sh "$work" "$wdir"

@@ -1,5 +1,68 @@
 # GUI self-test (spec MKD-52 G1). @DIR@ becomes a Windows path with forward slashes (test-gui.sh);
 # arguments use backslash escapes (\n, \r, \t, \\).
+# MKD-57 background open
+new
+type old
+saveas @DIR@/out/old.md
+type !
+key shift+left
+answer no
+begin-open @DIR@/preview.md
+type X
+expect-preview 预览 abc
+expect-title preview.md - 只读预览，Esc 取消 - markdow
+key pgdn
+expect-scrolled
+key delete
+cmd cut
+cmd save
+cmd new
+type Y
+expect-selection !
+expect-file @DIR@/out/old.md|old
+key escape
+await-open 0
+expect-title *old.md - markdow
+expect-selection !
+expect-caret 3
+expect-dirty 1
+begin-open @DIR@/truncate.md
+expect-preview 预览 abc
+truncate-candidate shorter
+await-open 0
+expect-message 文件已变化
+expect-text old!
+expect-open-fails @DIR@/invalid.md
+expect-message 无效 UTF-8
+expect-selection !
+begin-open @DIR@/preview.md
+expect-preview 预览 abc
+answer cancel
+expect-close 0
+await-open 0
+expect-selection !
+cmd undo
+expect-text old
+expect-dirty 0
+answer no
+begin-open @DIR@/preview.md
+expect-preview 预览 abc
+key pgdn
+key home
+key shift+end
+expect-scrolled
+await-open 1
+expect-scrolled
+expect-selection 预览 abc
+expect-title preview.md - markdow
+key ctrl+end
+type X
+cmd undo
+saveas @DIR@/out/complete.md
+key ctrl+home
+find tail
+expect-selection tail
+# End MKD-57 background open
 # New document, typing (Chinese, emoji), newline, backspace, undo/redo
 new
 expect-title 未命名 - markdow

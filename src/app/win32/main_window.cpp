@@ -23,6 +23,7 @@ namespace markdow::app {
 
 namespace {
 
+constexpr UINT_PTR kOpenTimer = 2;
 constexpr UINT_PTR kFindTimer = 1;
 constexpr uint64_t kFindSnapshotBytes = 72ull << 20;
 constexpr wchar_t kClass[] = L"markdow.main";
@@ -1112,6 +1113,15 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     while (find_timer_ && ::GetTickCount64() - start < 10000) pump(10);
     if (find_timer_) fail("find did not finish");
   };
+  ULONGLONG requested = 0;
+  auto await_open = [&] {
+    hold_messages = false;
+    const auto start = ::GetTickCount64();
+    while (opening_ && ::GetTickCount64() - start < 120000) pump(10);
+    if (opening_) fail("open timed out");
+    log << "terminal ms " << ::GetTickCount64() - requested << "\n";
+    return opened_;
+  };
   pump(300);
   while (std::getline(in, line)) {
     if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -1127,10 +1137,30 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       fail("exception unexpectedly returned");
     } else if (cmd == "start-recovery") {
       start_recovery(local);
-    } else if (cmd == "open") {
-      if (!open_path(to_wide(arg))) fail("open failed: " + to_utf8(last_message_));
-    } else if (cmd == "expect-open-fails") {  // refused files keep the current document
-      if (open_path(to_wide(arg))) fail("open unexpectedly succeeded");
+    } else if (cmd == "begin-open") {
+      hold_messages = true;
+      requested = ::GetTickCount64();
+      if (!open_path(to_wide(arg)) || !opening_) {
+        fail("expected pending open");
+        break;
+      }
+    } else if (cmd == "expect-preview") {
+      while (opening_ && !opening_->preview() && !opening_->ready() && ::GetTickCount64() - requested < 10000)
+        ::Sleep(1);
+      ::SendMessageW(hwnd_, WM_TIMER, kOpenTimer, 0);
+      ::UpdateWindow(hwnd_);
+      log << "preview paint ms " << ::GetTickCount64() - requested << "\n";
+      if (!preview_ || preview_->buffer().size() > 65536 || preview_->buffer().read(0, arg.size()) != arg ||
+          view_.max_visible_layout_width() <= 0) fail("missing visible preview");
+    } else if (cmd == "expect-scrolled") {
+      if (!view_.top_line()) fail("expected a scrolled viewport");
+    } else if (cmd == "await-open") {
+      if (await_open() != (arg == "1")) fail("unexpected open result");
+    } else if (cmd == "open" || cmd == "expect-open-fails") {
+      requested = ::GetTickCount64();
+      const bool accepted = open_path(to_wide(arg));
+      const bool ok = accepted && (!opening_ || await_open());
+      if (ok != (cmd == "open")) fail("unexpected open result: " + to_utf8(last_message_));
     } else if (cmd == "new") {  // through the menu command, like a user
       ::SendMessageW(hwnd_, WM_COMMAND, ID_FILE_NEW, 0);
     } else if (cmd == "expect-max-layout-width") {
@@ -1260,8 +1290,9 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         return true;
       });
       if (r.error != platform::SaveError::None) fail("could not replace original");
-    } else if (cmd == "external-write") {  // simulate a second writer on the open file
-      HANDLE h = ::CreateFileW(path_.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+    } else if (cmd == "external-write" || cmd == "truncate-candidate") {  // simulate a second writer on the open file
+      const auto& target = cmd == "truncate-candidate" ? pending_path_ : path_;
+      HANDLE h = ::CreateFileW(target.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                nullptr, TRUNCATE_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
       if (h == INVALID_HANDLE_VALUE) {
         fail("could not truncate open file");
