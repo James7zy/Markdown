@@ -18,10 +18,10 @@
 
 ### Task 1: 绑定编辑版本和稳定底本
 
-- [ ] src/buffer/text_buffer.hpp 提升快照接口并默认返回 Unsupported。src/buffer/piece_tree.hpp 实现同一接口。src/editor/editor.hpp 定义只读结果与失败桩。tests/unit/test_editor.cpp 和 tests/unit/test_file_source.cpp 覆盖 V1 至 V5。
-- [ ] src/editor/editor.cpp 在改变内容、文档或保存身份时推进代次，捕获时记录身份与活跃源，发布前验证代次、来源和磁盘。重跑 scripts/test.sh、scripts/test-windows.sh 与独立复验。
+- [x] src/buffer/text_buffer.hpp 提升快照接口并默认返回 Unsupported。src/buffer/piece_tree.hpp 实现同一接口。src/editor/editor.hpp 定义只读结果与失败桩。tests/unit/test_editor.cpp 和 tests/unit/test_file_source.cpp 覆盖 V1 至 V5。
+- [x] src/editor/editor.cpp 在改变内容、文档或保存身份时推进代次，捕获时记录身份与活跃源，发布前验证代次、来源和磁盘。重跑 scripts/test.sh、scripts/test-windows.sh 与独立复验。
 
 ### Task 2: 禁止通过编辑器的只读缓冲区绕过预算
 
-- [ ] 独立复核发现 afdace5 允许经 Editor::buffer() 直接捕获两份额外快照，实测可分配三份 10 万字节的新增正文。先用 tests/unit/test_editor.cpp 检测只读缓冲区是否暴露捕获能力。
-- [ ] 只允许缓冲区所有者从可变接口捕获。src/buffer/text_buffer.hpp、src/buffer/piece_tree.hpp 和 src/buffer/piece_tree.cpp 同步签名。只读字节读取不变，原旁路程序必须编译失败，原有并存与版本测试继续通过。
+- [x] 独立复核发现 afdace5 允许经 Editor::buffer() 直接捕获两份额外快照，实测可分配三份 10 万字节的新增正文。先用 tests/unit/test_editor.cpp 检测只读缓冲区是否暴露捕获能力。
+- [x] 只允许缓冲区所有者从可变接口捕获。src/buffer/text_buffer.hpp、src/buffer/piece_tree.hpp 和 src/buffer/piece_tree.cpp 同步签名。只读字节读取不变，原旁路程序必须编译失败，原有并存与版本测试继续通过。
