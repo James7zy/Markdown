@@ -337,3 +337,77 @@ TEST(save_version_does_not_overwrite_dangling_link) {
   CHECK(fs::is_symlink(p));
 }
 #endif
+
+TEST(save_version_invalid_target_does_not_create_a_file) {
+  auto d = fresh_dir("version-not-file");
+  put(d / "regular", "base");
+  for (const auto* name : {"absent/", "absent/.", "absent/..", "absent/child", "regular/child"}) {
+    auto path = utf8(d) + "/" + name;
+    CHECK_EQ(platform::file_version(path).state, platform::FileState::Unavailable);
+    bool called = false;
+    auto r = platform::save_file(path, 1, [&](uint64_t, std::span<char> out) {
+      called = true;
+      out.front() = 'z';
+      return true;
+    }, platform::FileVersion{platform::FileState::Missing});
+    CHECK_EQ(r.error, platform::SaveError::Conflict);
+    CHECK(!called);
+  }
+  CHECK_EQ(entries(d), 1u);
+  CHECK_EQ(slurp(d / "regular"), "base");
+}
+
+#ifndef _WIN32
+TEST(save_version_relink_to_original_inode_preserves_link) {
+  const auto d = fresh_dir("version-relink");
+  const auto p = d / "a";
+  put(p, "base");
+  auto r = platform::save_file(utf8(p), 1, [&](uint64_t, std::span<char> out) {
+    fs::rename(p, d / "b");
+    fs::create_symlink("b", p);
+    out.front() = 'z';
+    return true;
+  }, platform::file_version(utf8(p)));
+  CHECK_EQ(r.error, platform::SaveError::Conflict);
+  CHECK(fs::is_symlink(p));
+  CHECK_EQ(slurp(p), "base");
+  CHECK_EQ(entries(d), 2u);
+  const std::string next = "next";
+  CHECK_EQ(platform::save_file(utf8(p), 4, from(next), platform::file_version(utf8(p))).error,
+           platform::SaveError::None);
+  CHECK(fs::is_symlink(p));
+  CHECK_EQ(slurp(d / "b"), next);
+}
+
+#endif
+
+TEST(save_version_moved_parent_cleans_its_own_temp) {
+  for (bool exists : {true, false}) {
+    const auto d = fresh_dir(exists ? "version-parent" : "version-new-parent");
+    fs::create_directory(d / "dir");
+    auto p = d / "dir" / "a";
+    bool moved = false;
+    if (exists) put(p, "base");
+    auto r = platform::save_file(utf8(p), 1, [&](uint64_t, std::span<char> out) {
+      std::error_code ec;
+      fs::rename(d / "dir", d / "moved", ec);
+      moved = !ec;
+      if (moved) fs::create_directory(d / "dir");
+      out.front() = 'z';
+      return true;
+    }, platform::file_version(utf8(p)));
+#ifdef _WIN32
+    if (!moved) {  // a non-delete-shared directory handle can prevent the rename
+      CHECK_EQ(r.error, platform::SaveError::None);
+      CHECK_EQ(slurp(p), "z");
+      CHECK_EQ(entries(d / "dir"), 1u);
+      continue;
+    }
+#endif
+    CHECK(moved);
+    CHECK_EQ(r.error, platform::SaveError::Conflict);
+    CHECK_EQ(entries(d / "dir"), 0u);
+    CHECK_EQ(entries(d / "moved"), exists ? 1u : 0u);
+    if (exists) CHECK_EQ(slurp(d / "moved" / "a"), "base");
+  }
+}
