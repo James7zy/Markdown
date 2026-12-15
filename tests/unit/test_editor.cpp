@@ -502,3 +502,15 @@ TEST(editor_snapshot_unavailable_disk_cannot_confirm_a_result) {
     CHECK(snap && !e.is_current(*snap, disk));
   }
 }
+
+namespace {
+template <typename T>
+concept CanCaptureSnapshot = requires(T& buffer) { buffer.snapshot(512); };
+}  // namespace
+
+TEST(editor_read_only_buffer_cannot_bypass_snapshot_budget) {
+  Editor e = open_text("x");
+  CHECK(!CanCaptureSnapshot<decltype(e.buffer())>);
+  CHECK(!CanCaptureSnapshot<const PieceTree>);
+  CHECK(CanCaptureSnapshot<PieceTree>);
+}
