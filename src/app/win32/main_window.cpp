@@ -8,9 +8,11 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <sstream>
 #include <vector>
 
+#include "app/win32/local_image.hpp"
 #include "app/win32/resource.h"
 #include "app/win32/version.h"
 #include "buffer/piece_tree.hpp"
@@ -1304,6 +1306,41 @@ void MainWindow::cmd_goto_line() {
 
 namespace {
 
+// Self-test only. Check the packaged parser and decoder on a bounded editor snapshot.
+std::string markdown_summary(const ByteSource& source, const std::string& path) {
+  const std::atomic_bool stop{false};
+  const auto parsed = md::parse(source, stop);
+  if (!parsed) return "parse-error";
+  const auto& doc = parsed.document;
+  std::ostringstream out;
+  int items = 0;
+  for (size_t i = 0; i < doc.nodes.size(); ++i) {
+    const auto& node = doc.nodes[i];
+    if (node.kind != md::Kind::Heading && node.kind != md::Kind::Link && node.kind != md::Kind::Image) continue;
+    if (++items > 16) return "sample-too-large";
+    if (items > 1) out << ' ';
+    if (node.kind == md::Kind::Heading) {
+      out << 'h' << node.value;
+    } else if (node.kind == md::Kind::Link) {
+      const auto link = md::resolve_link(doc, i, md::LinkAction::Display, !path.empty());
+      if (link != std::unexpected(md::ResourceError::Inactive)) return "unexpected-link";
+      out << "inactive";
+    } else {
+      auto image = win32::load_local_image(doc, i, path, stop);
+      if (image && !image->bgra.empty()) {
+        out << image->size.width << 'x' << image->size.height << '=' << std::hex << image->bgra.front() << std::dec;
+      } else if (image == std::unexpected(md::ResourceError::Blocked)) {
+        out << "blocked";
+      } else if (image == std::unexpected(md::ResourceError::Unavailable)) {
+        out << "unavailable";
+      } else {
+        return "image-error";
+      }
+    }
+  }
+  return out.str();
+}
+
 std::string unescape(std::string_view s) {
   std::string out;
   for (size_t i = 0; i < s.size(); ++i) {
@@ -1605,6 +1642,24 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       }
     } else if (cmd == "expect-save-fails") {
       if (save_to(to_wide(arg))) fail("save unexpectedly succeeded");
+    } else if (cmd == "expect-markdown") {
+      const auto path = to_utf8(path_);
+      const auto disk = path.empty() ? std::nullopt : DocumentTasks::Disk(saved_disk_);
+      auto snapshot = editor_->snapshot(kFindSnapshotBytes, disk);
+      if (opening_ || !snapshot) {
+        fail("no stable editor snapshot");
+      } else {
+        try {
+          auto job = std::async(std::launch::async, markdown_summary, std::cref(*snapshot->bytes().source), path);
+          const auto got = job.get();
+          if (!editor_->is_current(*snapshot, path.empty() ? std::nullopt : DocumentTasks::Disk(platform::file_version(path))))
+            fail("stale Markdown result");
+          else if (got != arg)
+            fail("got " + got);
+        } catch (const std::exception&) {
+          fail("Markdown worker failed");
+        }
+      }
     } else if (cmd == "expect-text") {
       const std::string got = editor_->buffer().read(0, editor_->buffer().size());
       if (got != arg) fail("text is '" + got + "'");
