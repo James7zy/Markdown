@@ -17,6 +17,6 @@
 
 ### Task 1: 请求、工作、提交与释放
 
-- [ ] src/editor/document_tasks.hpp 给出最小接口空桩，tests/unit/test_document_tasks.cpp 覆盖 T1 至 T6，CMakeLists.txt 接入。scripts/build.sh 后 build/markdow-unit document_tasks 必须观察到失败。
-- [ ] 实现 src/editor/document_tasks.cpp 的 request、cancel、cancel_all、pump、工作线程与退出。复用 Editor::snapshot、is_current 和预算错误。复跑相同用例。
-- [ ] scripts/test.sh 和 scripts/test-windows.sh，补充原始样本、环境、故障复验，独立关卡通过后整理报告、开发说明、CONTEXT 和 Jira。
+- [x] src/editor/document_tasks.hpp 给出最小接口空桩，tests/unit/test_document_tasks.cpp 覆盖 T1 至 T6，CMakeLists.txt 接入。scripts/build.sh 后 build/markdow-unit document_tasks 必须观察到失败。
+- [x] 实现 src/editor/document_tasks.cpp 的 request、cancel、cancel_all、pump、工作线程与退出。复用 Editor::snapshot、is_current 和预算错误。复跑相同用例。
+- [x] scripts/test.sh 和 scripts/test-windows.sh，补充原始样本、环境、故障复验，独立关卡通过后整理报告、开发说明、CONTEXT 和 Jira。
