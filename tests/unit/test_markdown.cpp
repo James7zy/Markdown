@@ -250,3 +250,32 @@ TEST(markdown_seeded_full_parse_invariants) {
     }
   }
 }
+
+TEST(markdown_escaped_table_separator_and_nested_emphasis) {
+  expect("甲\\|乙\n---", {K::Heading, K::Text, K::Text, K::Text}, {"甲", "|", "乙"});
+  expect("**粗 *斜***", {K::Paragraph, K::Strong, K::Text, K::Emphasis, K::Text}, {"粗 ", "斜"});
+  expect("*斜 **粗***", {K::Paragraph, K::Emphasis, K::Text, K::Strong, K::Text}, {"斜 ", "粗"});
+  expect("***重点***", {K::Paragraph, K::Emphasis, K::Strong, K::Text}, {"重点"});
+  expect("~~旧~~和~~新~~", {K::Paragraph, K::Strike, K::Text, K::Text, K::Strike, K::Text},
+         {"旧", "和", "新"});
+  expect("~~~\n|a|b|\n|-|-|\n~~~", {K::CodeBlock, K::CodeLine, K::CodeLine}, {"|a|b|", "|-|-|"});
+}
+
+TEST(markdown_ranges_limit_guards) {
+  auto s = std::string(65535, 'x') + "🙂\r\n## 末";
+  auto d = expect(s, {K::Paragraph, K::Text, K::Heading, K::Text});
+  if (d.nodes.size() != 4) return;
+  CHECK_EQ(d.nodes[1].content.end, 65539u);
+  CHECK_EQ(d.nodes[3].content, (Span{65544, 65547}));
+  failed(read(std::string(33, '>') + "x", {.depth = 200}), Error::Limit);
+  failed(read(std::string(262145, '\n'), {.lines = 300000}), Error::Limit);
+  failed(read("**x**", {.nodes = 2}), Error::Limit);
+  CHECK(read("**x**", {.nodes = 3}));
+  std::string header, delimiter;
+  for (int i = 0; i < 256; ++i) {
+    header += "|a";
+    delimiter += "|-";
+  }
+  CHECK(read(header + "\n" + delimiter));
+  failed(read(header + "|b\n" + delimiter + "|-", {.columns = 300}), Error::Limit);
+}
