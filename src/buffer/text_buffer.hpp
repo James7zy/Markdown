@@ -33,7 +33,9 @@ class TextBuffer {
   virtual uint64_t line_count() const = 0;
   virtual std::optional<uint64_t> line_start(uint64_t line) const = 0;
   virtual std::optional<uint64_t> line_of(uint64_t offset) const = 0;
-  // Copies [start, end); empty when out of range.
+  // Owns a copy of just [start, end); empty when out of range. Further reads, edits,
+  // reloads and buffer destruction cannot invalidate it. Views into the result depend
+  // only on the lifetime and mutations of that returned string.
   virtual std::string read(uint64_t start, uint64_t end) const = 0;
   // Bytes the buffer itself holds in memory (content copies, metadata, caches, undo records),
   // excluding bytes still left in the source. Used by the metadata gate (ADR-0003 §2).
