@@ -69,17 +69,35 @@ namespace {
 std::string errno_text(int e) { return std::strerror(e); }
 }  // namespace
 
-FileVersion file_version(const std::string&) { return {}; }
+FileVersion file_version(const std::string& path) {
+  if (path.empty() || path.find('\0') != std::string::npos) return {};
+  struct stat st{};
+  if (::stat(path.c_str(), &st) != 0) {
+    // A dangling link occupies its directory entry even when stat reports ENOENT.
+    if (errno == ENOENT && ::lstat(path.c_str(), &st) != 0 && errno == ENOENT)
+      return {FileState::Missing};
+    return {};
+  }
+  if (!S_ISREG(st.st_mode)) return {};
+  const auto time = st.st_mtim;
+  return {FileState::Present, static_cast<uint64_t>(st.st_dev), static_cast<uint64_t>(st.st_ino),
+          static_cast<uint64_t>(st.st_size),
+          static_cast<uint64_t>(time.tv_sec) * 1000000000u + static_cast<uint64_t>(time.tv_nsec)};
+}
 
 SaveResult save_file(const std::string& requested, uint64_t size,
                      const std::function<bool(uint64_t, std::span<char>)>& read,
-                     std::optional<FileVersion>) {
+                     std::optional<FileVersion> expected) {
+  const auto changed = [&](const std::string& name) { return expected && !expected->matches(file_version(name)); };
+  if (changed(requested)) return save_conflict();
   std::string path = requested;
   struct stat lst{};
   if (::lstat(path.c_str(), &lst) == 0 && S_ISLNK(lst.st_mode)) {  // S7: write through the link, keep the link
     if (char* real = ::realpath(path.c_str(), nullptr)) {
       path = real;
       std::free(real);
+    } else if (expected) {
+      return save_conflict();
     }
   }
   struct stat cur{};
@@ -120,6 +138,19 @@ SaveResult save_file(const std::string& requested, uint64_t size,
     const int e = errno;
     ::unlink(tmp.c_str());
     return {SaveError::Write, errno_text(e)};
+  }
+  if (changed(requested) || (path != requested && changed(path))) {
+    ::unlink(tmp.c_str());
+    return save_conflict();
+  }
+  if (expected && expected->state == FileState::Missing) {
+    // link creates the name atomically without clobbering a racing creator.
+    const int rc = ::link(tmp.c_str(), path.c_str());
+    const int e = errno;
+    ::unlink(tmp.c_str());
+    if (rc == 0) return {};
+    if (e == EEXIST) return save_conflict();
+    return {SaveError::Replace, errno_text(e)};
   }
   if (::rename(tmp.c_str(), path.c_str()) != 0) {  // atomic; open descriptors keep the old inode
     const int e = errno;

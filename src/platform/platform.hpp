@@ -19,6 +19,9 @@ struct FileVersion {
   FileState state = FileState::Unavailable;
   uint64_t volume = 0, file = 0, size = 0, modified = 0;
   bool operator==(const FileVersion&) const = default;
+  bool matches(const FileVersion& current) const {
+    return state != FileState::Unavailable && *this == current;
+  }
   bool same_file(const FileVersion& other) const {
     return state == FileState::Present && other.state == FileState::Present &&
            volume == other.volume && file == other.file;
@@ -30,11 +33,16 @@ FileVersion file_version(const std::string& path);
 // Atomic save (spec MKD-44 part 1): writes size bytes, produced chunk by chunk by read(offset, out), to a
 // temp file next to path, flushes it to disk and replaces path. On any failure path is left untouched and
 // the temp file removed. Replacing a file that open_file_source still holds keeps that source readable.
+// With an expected version, refuse stale targets before writing and again before replacing.
+// These metadata checks are not an atomic compare-and-swap across processes.
 enum class SaveError : uint8_t { None, CreateTemp, Read, Write, Replace, Conflict };
 struct SaveResult {
   SaveError error = SaveError::None;
   std::string detail;  // the OS error text, UTF-8
 };
+inline SaveResult save_conflict() {
+  return {SaveError::Conflict, "目标文件已变化或无法核对，请另存为"};
+}
 SaveResult save_file(const std::string& path, uint64_t size,
                      const std::function<bool(uint64_t offset, std::span<char> out)>& read,
                      std::optional<FileVersion> expected = std::nullopt);

@@ -162,14 +162,49 @@ bool replace_file(HANDLE tmp, const std::wstring& target, DWORD* err) {
   return false;
 }
 
+FileVersion probe_version(const std::wstring& target, bool for_save) {
+  if (target.empty() || target.back() == L'\\') return {};
+  const DWORD attrs = ::GetFileAttributesW(target.c_str());
+  if (attrs == INVALID_FILE_ATTRIBUTES) {
+    const DWORD err = ::GetLastError();
+    if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) return {FileState::Missing};
+    return {};
+  }
+  if (attrs & FILE_ATTRIBUTE_DIRECTORY) return {};
+  // Rename replaces the link itself, whereas a read follows it. Never silently remove that link.
+  if (for_save && (attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
+    WIN32_FIND_DATAW data{};
+    HANDLE find = ::FindFirstFileW(target.c_str(), &data);
+    if (find == INVALID_HANDLE_VALUE) return {};
+    ::FindClose(find);
+    if (IsReparseTagNameSurrogate(data.dwReserved0)) return {};
+  }
+  HANDLE h = ::CreateFileW(target.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return {};
+  BY_HANDLE_FILE_INFORMATION info{};
+  const bool ok = ::GetFileType(h) == FILE_TYPE_DISK && ::GetFileInformationByHandle(h, &info);
+  ::CloseHandle(h);
+  if (!ok || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return {};
+  const auto join = [](DWORD hi, DWORD lo) { return (static_cast<uint64_t>(hi) << 32) | lo; };
+  return {FileState::Present, info.dwVolumeSerialNumber, join(info.nFileIndexHigh, info.nFileIndexLow),
+          join(info.nFileSizeHigh, info.nFileSizeLow),
+          join(info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime)};
+}
+
 }  // namespace
 
-FileVersion file_version(const std::string&) { return {}; }
+FileVersion file_version(const std::string& path) {
+  if (path.find('\0') != std::string::npos) return {};
+  return probe_version(win32::to_win_path(path), false);
+}
 
 SaveResult save_file(const std::string& path, uint64_t size,
                      const std::function<bool(uint64_t, std::span<char>)>& read,
-                     std::optional<FileVersion>) {
+                     std::optional<FileVersion> expected) {
   const std::wstring target = win32::to_win_path(path);
+  const auto changed = [&] { return expected && !expected->matches(probe_version(target, true)); };
+  if (expected && (path.find('\0') != std::string::npos || changed())) return save_conflict();
   if (target.empty()) return {SaveError::CreateTemp, "invalid path"};
   const size_t slash = target.find_last_of(L'\\');
   const std::wstring name = slash == std::wstring::npos ? target : target.substr(slash + 1);
@@ -210,11 +245,28 @@ SaveResult save_file(const std::string& path, uint64_t size,
     off += n;
   }
   if (!::FlushFileBuffers(h)) return fail(SaveError::Write, ::GetLastError());
+  const auto conflict = [&] {
+    ::DeleteFileW(tmp_path.c_str());
+    return save_conflict();
+  };
+  if (changed()) {
+    ::CloseHandle(h);
+    return conflict();
+  }
+  if (expected && expected->state == FileState::Missing) {
+    ::CloseHandle(h);
+    if (::MoveFileExW(tmp_path.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH)) return {};
+    err = ::GetLastError();
+    if (err == ERROR_ALREADY_EXISTS || err == ERROR_FILE_EXISTS || changed()) return conflict();
+    ::DeleteFileW(tmp_path.c_str());
+    return {SaveError::Replace, last_error_text(err)};
+  }
   if (replace_file(h, target, &err)) {  // (1) POSIX-semantics rename over the target
     ::CloseHandle(h);
     return {};
   }
   ::CloseHandle(h);
+  if (changed()) return conflict();
   if (::MoveFileExW(tmp_path.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return {};
   err = ::GetLastError();  // (2) classic replace failed
   // (3) Classic semantics (FAT/exFAT, network shares, Wine) refuse to replace a file that is still open, and our
@@ -228,6 +280,7 @@ SaveResult save_file(const std::string& path, uint64_t size,
     bool moved = false;
     for (int attempt = 0; attempt < 100 && !moved; ++attempt) {
       old_path = sibling(L".markdow-old");
+      if (changed()) return conflict();
       moved = ::MoveFileExW(target.c_str(), old_path.c_str(), MOVEFILE_WRITE_THROUGH);
       const DWORD e = moved ? 0 : ::GetLastError();
       if (!moved && e != ERROR_FILE_EXISTS && e != ERROR_ALREADY_EXISTS) {

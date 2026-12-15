@@ -221,13 +221,15 @@ TEST(save_version_identity_rename_and_equal_metadata_replacement) {
   const auto d = fresh_dir("version-id");
   const auto p = d / u8"笔记.md";
   put(p, "");
+  // MinGW's last_write_time setter may truncate to seconds. Give both files the same exact time.
+  const auto time = std::chrono::floor<std::chrono::seconds>(fs::last_write_time(p));
+  fs::last_write_time(p, time);
   const auto original = platform::file_version(utf8(p));
   CHECK_EQ(original.state, platform::FileState::Present);
   CHECK_EQ(original.size, 0u);
   CHECK_EQ(original, platform::file_version(utf8(p)));
   fs::create_hard_link(p, d / "alias");
   CHECK(original.same_file(platform::file_version(utf8(d / "alias"))));
-  const auto time = fs::last_write_time(p);
   fs::rename(p, d / "moved");
   CHECK(original.same_file(platform::file_version(utf8(d / "moved"))));
   CHECK_EQ(platform::file_version(utf8(p)).state, platform::FileState::Missing);
