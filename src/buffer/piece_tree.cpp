@@ -336,7 +336,7 @@ struct SnapshotSource final : ByteSource {
 
 }  // namespace
 
-std::expected<BufferSnapshot, SnapshotError> PieceTree::snapshot(uint64_t budget) const {
+std::expected<BufferSnapshot, SnapshotError> PieceTree::snapshot(uint64_t budget) {
   const auto walk = [](auto&& self, const Node* node, const auto& visit) -> bool {
     return !node || (self(self, node->left.get(), visit) && visit(node->piece) &&
                      self(self, node->right.get(), visit));

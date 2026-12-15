@@ -56,8 +56,9 @@ class TextBuffer {
     std::copy(bytes.begin(), bytes.end(), out.begin());
     return true;
   }
+  // Capture requires owner access. Read-only clients must use the editor's budgeted entry point.
   // Backends without a bounded snapshot must fail instead of copying the whole document.
-  virtual std::expected<BufferSnapshot, SnapshotError> snapshot(uint64_t) const {
+  virtual std::expected<BufferSnapshot, SnapshotError> snapshot(uint64_t) {
     return std::unexpected(SnapshotError::Unsupported);
   }
   // Bytes the buffer itself holds in memory (content copies, metadata, caches, undo records),

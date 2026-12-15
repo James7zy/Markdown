@@ -34,7 +34,7 @@ class PieceTree final : public TextBuffer {
   };
   Storage storage_bytes() const;
   // Captured on the editing thread. The budget covers the index and visible added bytes.
-  std::expected<BufferSnapshot, SnapshotError> snapshot(uint64_t budget) const override;
+  std::expected<BufferSnapshot, SnapshotError> snapshot(uint64_t budget) override;
   uint64_t resident_bytes() const override;
 
  public:
