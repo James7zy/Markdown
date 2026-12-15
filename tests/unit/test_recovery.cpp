@@ -278,3 +278,118 @@ TEST(recovery_edit_during_write_never_certifies_mixed_revisions) {
     }
   }
 }
+
+TEST(recovery_restore_keeps_byte_semantics_and_starts_dirty) {
+  const std::string signature = "\xef\xbb\xbf";
+  for (bool bom : {false, true}) {
+    for (std::string body : {"", "普通🙂", "混合\n行\r\n", "\xef\xbb\xbf正文"}) {
+      auto old = make_editor();
+      CHECK(old.open(memory_source((bom ? signature : "") + body)));
+      CHECK_EQ(old.insert("old"), EditResult::Ok);
+      CHECK_EQ(old.insert("future"), EditResult::Ok);
+      CHECK(old.undo());
+      auto view = old.snapshot(1 << 20, {});
+      CHECK(view);
+      const auto rev = old.revision();
+      RecoveryJournal journal(old);
+      MemoryStore store;
+      CHECK_EQ(journal.sync({}, std::ref(store)), JournalResult::Checkpoint);
+      const auto expected = (bom ? signature : "") + body;
+      RecoveredDraft draft{named, memory_source(expected), LineEnding::CrLf, bom, 1000, 80, DraftTail::Complete};
+      CHECK(old.restore(draft));
+      CHECK_EQ(text(old), expected);
+      CHECK_EQ(old.revision(), rev + 1);
+      CHECK(!old.last_edit());
+      CHECK(old.dirty() && !old.undo() && !old.redo());
+      if (view) CHECK(!old.is_current(*view, {}));
+      CHECK_EQ(old.content_start(), bom ? 3u : 0u);
+      CHECK_EQ(old.caret(), old.content_start());
+      CHECK_EQ(old.backspace(), EditResult::NoChange);
+      old.select_all();
+      CHECK_EQ(old.selected_text(), body);
+      CHECK_EQ(journal.sync({}, std::ref(store)), JournalResult::Checkpoint);
+      check_log(store, old, {});
+      old.move_doc_end(false);
+      CHECK_EQ(old.newline(), EditResult::Ok);
+      CHECK_EQ(text(old), expected + "\r\n");
+      CHECK(old.undo() && old.dirty());
+      CHECK_EQ(text(old), expected);
+      old.mark_saved();
+      CHECK(!old.dirty());
+      CHECK(old.redo() && old.dirty());
+      CHECK(old.undo() && !old.dirty());
+    }
+  }
+}
+
+TEST(recovery_restore_prefix_round_trip_after_source_release) {
+  for (auto tail : {DraftTail::Complete, DraftTail::Truncated, DraftTail::Damaged}) {
+    auto original = make_editor();
+    CHECK(original.open(memory_source("a\r\n")));
+    original.select_all();
+    CHECK_EQ(original.insert("\xef\xbb\xbf字"), EditResult::Ok);
+    MemoryStore store;
+    RecoveryJournal journal(original);
+    CHECK_EQ(journal.sync(named, std::ref(store)), JournalResult::Checkpoint);
+    CHECK_EQ(original.insert("尾"), EditResult::Ok);
+    CHECK_EQ(journal.sync(named, std::ref(store)), JournalResult::Delta);
+    if (tail == DraftTail::Truncated) store.log.pop_back();
+    if (tail == DraftTail::Damaged) store.log.back() ^= 1;
+    auto r = recover_draft(memory_source(std::move(store.log)));
+    CHECK(r && r->tail == tail);
+    if (!r) continue;
+    auto e = make_editor();
+    CHECK(e.restore(*r));
+    r = std::unexpected(DraftError::Invalid);
+    CHECK_EQ(e.content_start(), 0u);
+    CHECK_EQ(text(e), tail == DraftTail::Complete ? "\xef\xbb\xbf字尾" : "\xef\xbb\xbf字");
+    CHECK_EQ(e.delete_forward(), EditResult::Ok);
+    CHECK_EQ(text(e), tail == DraftTail::Complete ? "字尾" : "字");
+    CHECK_EQ(e.line_ending(), LineEnding::CrLf);
+    CHECK(e.undo() && e.dirty());
+    RecoveryJournal next(e);
+    CHECK_EQ(next.sync(named, std::ref(store)), JournalResult::Checkpoint);
+    check_log(store, e, named);
+  }
+}
+
+TEST(recovery_restore_rejects_invalid_candidates_without_changing_session) {
+  struct FailsOnLoad final : ByteSource {
+    mutable unsigned reads = 0;
+    uint64_t size() const override { return 3; }
+    bool read_at(uint64_t at, std::span<char> out) const override {
+      if (++reads > 1 || at != 0 || out.size() != 3) return false;
+      std::fill(out.begin(), out.end(), 'a');
+      return true;
+    }
+  };
+  auto e = make_editor();
+  CHECK(e.open(memory_source("\xef\xbb\xbf保存\r\n")));
+  CHECK_EQ(e.insert("x"), EditResult::Ok);
+  CHECK_EQ(e.insert("y"), EditResult::Ok);
+  CHECK(e.undo());
+  e.select_all();
+  auto snapshot = e.snapshot(1 << 20, {});
+  CHECK(snapshot);
+  const auto rev = e.revision();
+  auto reject = [&](std::shared_ptr<const ByteSource> source, bool bom, LineEnding eol = LineEnding::Lf) {
+    CHECK(!e.restore({{}, source, eol, bom, 1, 80, DraftTail::Complete}));
+    CHECK_EQ(e.revision(), rev);
+    CHECK(e.dirty() && e.last_edit() && e.last_edit()->removed == 1);
+    CHECK_EQ(e.selected_text(), "x保存\r\n");
+    CHECK_EQ(e.line_ending(), LineEnding::CrLf);
+    CHECK_EQ(e.content_start(), 3u);
+    if (snapshot) CHECK(e.is_current(*snapshot, {}));
+  };
+  reject(nullptr, false);
+  reject(memory_source("a\xff"), false);
+  reject(memory_source(std::string("a\0", 2)), false);
+  reject(memory_source("abc"), true);
+  reject(memory_source("abc"), false, static_cast<LineEnding>(5));
+  auto faulty = std::make_shared<FailsOnLoad>();
+  reject(faulty, false);
+  CHECK_EQ(faulty->reads, 2u);
+  CHECK(e.redo());
+  CHECK_EQ(text(e), "\xef\xbb\xbfxy保存\r\n");
+  CHECK(e.undo() && e.undo() && !e.dirty());
+}
