@@ -112,6 +112,8 @@ std::shared_ptr<const ByteSource> open_file_source(const std::string& path) {
   return std::make_shared<Win32FileSource>(h, static_cast<uint64_t>(size.QuadPart));
 }
 
+std::shared_ptr<const ByteSource> temporary_copy(const ByteSource&) { return nullptr; }
+
 bool write_file(const std::string& path, const std::string& bytes) {
   HANDLE h = ::CreateFileW(win32::to_win_path(path).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (h == INVALID_HANDLE_VALUE) return false;

@@ -58,6 +58,8 @@ std::shared_ptr<const ByteSource> open_file_source(const std::string& path) {
   return std::make_shared<PosixFileSource>(fd, static_cast<uint64_t>(st.st_size));
 }
 
+std::shared_ptr<const ByteSource> temporary_copy(const ByteSource&) { return nullptr; }
+
 bool write_file(const std::string& path, const std::string& bytes) {
   std::FILE* f = std::fopen(path.c_str(), "wb");
   if (!f) return false;

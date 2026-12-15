@@ -12,6 +12,8 @@ namespace markdow::platform {
 
 // Opens path and holds the handle until the source is destroyed (ADR-0003 §1); nullptr on failure.
 std::shared_ptr<const ByteSource> open_file_source(const std::string& path);
+// A private, disk-backed copy. Destroying the last reference releases its temporary storage.
+std::shared_ptr<const ByteSource> temporary_copy(const ByteSource& source);
 bool write_file(const std::string& path, const std::string& bytes);
 bool make_dirs(const std::string& path);
 enum class FileState { Unavailable, Missing, Present };

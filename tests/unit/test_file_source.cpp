@@ -4,6 +4,9 @@
 
 #include "buffer/docgen.hpp"
 #include "buffer/flat_buffer.hpp"
+#include "buffer/piece_tree.hpp"
+#include "editor/document_source.hpp"
+#include "editor/editor.hpp"
 #include "platform/platform.hpp"
 #include "test.hpp"
 
@@ -99,4 +102,74 @@ TEST(file_source_unicode_and_long_path) {
 
 TEST(file_source_rejects_directory) {
   CHECK(platform::open_file_source(utf8(std::filesystem::temp_directory_path())) == nullptr);
+}
+
+TEST(stable_source_temporary_copy_is_bounded_and_rejects_failed_input) {
+  struct Synthetic final : ByteSource {
+    uint64_t size() const override { return (2u << 20) + 31; }
+    bool read_at(uint64_t offset, std::span<char> out) const override {
+      if (out.size() > (1u << 20) || (fail && offset >= (1u << 20))) return false;
+      for (auto& c : out) c = static_cast<char>(offset++ % 251);
+      return true;
+    }
+    bool fail = false;
+  } input;
+  auto empty = platform::temporary_copy(*memory_source(""));
+  CHECK(empty && empty->size() == 0 && empty->read_at(0, {}));
+  auto copy = platform::temporary_copy(input);
+  CHECK(copy && copy->size() == input.size());
+  if (copy) {
+    std::string expected(53, ' '), actual = expected;
+    for (auto off : {input.size() - 53, uint64_t{0}, uint64_t{1048574}}) {
+      CHECK(input.read_at(off, expected));
+      CHECK(copy->read_at(off, actual));
+      CHECK_EQ(actual, expected);
+    }
+    CHECK(!copy->read_at(UINT64_MAX, actual));
+    CHECK(!copy->read_at(copy->size() - 1, actual));
+    CHECK(copy->read_at(copy->size(), {}));
+  }
+  input.fail = true;
+  CHECK(platform::temporary_copy(input) == nullptr);
+}
+
+TEST(stable_source_external_changes_leave_original_edits_and_undo_intact) {
+  for (const size_t n : {8u, (1u << 20) - 1, (2u << 20) + 17}) {
+    const auto path = temp_file("stable.md", std::string(n, 'x') + "中\r\nend");
+    const std::string original = std::string(n, 'x') + "中\r\nend";
+    const auto version = platform::file_version(path);
+    auto doc = open_document_source(path);
+    CHECK(doc.source && doc.error == SourceError::None);
+    if (!doc.source) continue;
+    CHECK_EQ(doc.version, version);
+    Editor ed([] { return std::make_unique<PieceTree>(); });
+    CHECK(ed.open(doc.source));
+    CHECK_EQ(ed.insert("!"), EditResult::Ok);
+    const auto check = [&] {
+      std::string bytes(original.size(), '?');
+      CHECK(doc.source->read_at(0, bytes));
+      CHECK_EQ(bytes, original);
+      CHECK_EQ(ed.buffer().read(0, ed.buffer().size()), "!" + original);
+      CHECK(ed.dirty());
+    };
+    CHECK(platform::write_file(path, std::string(original.size(), 'y')));
+    check();
+    CHECK(platform::write_file(path, "ext"));
+    check();
+    const std::string replacement = "new";
+    const auto r = platform::save_file(path, replacement.size(), [&](uint64_t, std::span<char> out) {
+      std::copy(replacement.begin(), replacement.end(), out.begin());
+      return true;
+    });
+    CHECK_EQ(r.error, platform::SaveError::None);
+    check();
+    CHECK(std::filesystem::remove(path));
+    check();
+    CHECK(ed.undo());
+    CHECK_EQ(ed.buffer().read(0, ed.buffer().size()), original);
+    CHECK(ed.redo());
+    check();
+    auto missing = open_document_source(path);
+    CHECK(!missing.source && missing.error == SourceError::Unavailable);
+  }
 }

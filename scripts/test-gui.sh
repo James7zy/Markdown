@@ -40,8 +40,12 @@ sleep 1
 # Fixtures in a fresh directory that Wine sees as a Windows path.
 work=$(mktemp -d "${TMPDIR:-/tmp}/markdow-gui.XXXXXX")
 mkdir -p "$work/out"
-printf '%131072s' '' > "$work/source.md"
+# Stable-source fixtures
+printf 'a\r\n中\n' > "$work/source.md"
 printf 'destination' > "$work/target.md"
+printf '%1048575s中\r\nend' '' > "$work/large-source.md"
+{ printf E; cat "$work/large-source.md"; } > "$work/expected.md"
+# End fixtures
 printf 'a\r\nb\r\n' > "$work/crlf.md"
 printf '\xff\xfeh\x00i\x00' > "$work/utf16.md"
 printf '\xef\xbb\xbf中\r\na\n' > "$work/bom.md"
@@ -81,6 +85,7 @@ wait $APP && rc=0 || rc=$?
 tr -d '\r' < "$log" | grep -v '^ok ' || true
 summary=$(tr -d '\r' < "$log" | tail -n1)
 [[ $rc -eq 0 && "$summary" == PASS:* ]] || fail "self-test rc=$rc: $summary"
+cmp -s "$work/expected.md" "$work/out/recovered.md" || fail "Save As lost original bytes after external truncate"
 echo "screenshots:$taken (in $shots)"
 rm -rf "$work"
 echo "PASS: GUI self-test under Wine"

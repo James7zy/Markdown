@@ -20,6 +20,7 @@ target_include_directories(markdow_core PUBLIC src)
 
 # L3: OS-neutral editor core over a TextBuffer (ADR-0005 §5)
 add_library(markdow_editor STATIC
+  src/editor/document_source.cpp
   src/editor/editor.cpp
   src/editor/line_text.cpp)
 target_link_libraries(markdow_editor PUBLIC markdow_core)
@@ -32,6 +33,7 @@ else()
   add_library(markdow_platform STATIC src/platform/posix/platform_posix.cpp)
 endif()
 target_include_directories(markdow_platform PUBLIC src)
+target_link_libraries(markdow_editor PUBLIC markdow_platform)
 
 # L4: Win32 shell (ADR-0005). Windows only; all editing logic lives in markdow_editor.
 if(WIN32)
