@@ -293,6 +293,91 @@ bool PieceTree::read_exact(uint64_t start, std::span<char> out) const {
   return ok;
 }
 
+namespace {
+
+// The next entry's start (or EOF) is the current run's end.
+struct Run {
+  uint64_t start;
+  uint64_t offset;
+  bool added;
+};
+
+struct SnapshotSource final : ByteSource {
+  std::shared_ptr<const ByteSource> original;
+  std::unique_ptr<Run[]> runs;
+  std::unique_ptr<char[]> additions;
+  uint64_t count = 0;
+  uint64_t length = 0;
+
+  uint64_t size() const override { return length; }
+
+  bool read_at(uint64_t offset, std::span<char> out) const override {
+    if (offset > length || out.size() > length - offset) return false;
+    if (out.empty()) return true;
+    const Run* end = runs.get() + count;
+    const Run* first = runs.get();
+    auto run = std::upper_bound(first, end, offset, [](uint64_t at, const Run& r) { return at < r.start; }) - 1;
+    while (!out.empty()) {
+      const uint64_t limit = run + 1 == end ? length : (run + 1)->start;
+      const auto n = std::min<uint64_t>(limit - offset, out.size());
+      const auto from = run->offset + (offset - run->start);
+      if (run->added) {
+        std::memcpy(out.data(), additions.get() + from, n);
+      } else if (!original->read_at(from, out.first(n))) {
+        return false;
+      }
+      out = out.subspan(n);
+      offset += n;
+      ++run;
+    }
+    return true;
+  }
+};
+
+}  // namespace
+
+std::expected<BufferSnapshot, SnapshotError> PieceTree::snapshot(uint64_t budget) const {
+  const auto walk = [](auto&& self, const Node* node, const auto& visit) -> bool {
+    return !node || (self(self, node->left.get(), visit) && visit(node->piece) &&
+                     self(self, node->right.get(), visit));
+  };
+
+  // Charge each run before allocating. Deleted and undone pieces do not count.
+  uint64_t count = 0, added = 0;
+  const auto charge = [&](const Piece& p) {
+    if (budget < sizeof(Run)) return false;
+    budget -= sizeof(Run);
+    ++count;
+    if (p.added) {
+      if (budget < p.length) return false;
+      budget -= p.length;
+      added += p.length;
+    }
+    return true;
+  };
+  if (!walk(walk, root_.get(), charge)) return std::unexpected(SnapshotError::BudgetExceeded);
+
+  try {
+    auto view = std::make_shared<SnapshotSource>();
+    if (count) view->runs = std::make_unique_for_overwrite<Run[]>(count);
+    if (added) view->additions = std::make_unique_for_overwrite<char[]>(added);
+    if (size() > added) view->original = src_;
+    uint64_t cursor = 0;
+    walk(walk, root_.get(), [&](const Piece& p) {
+      view->runs[view->count++] = {view->length, p.added ? cursor : p.offset, p.added};
+      if (p.added) {
+        std::memcpy(view->additions.get() + cursor, add_.data() + p.offset, p.length);
+        cursor += p.length;
+      }
+      view->length += p.length;
+      return true;
+    });
+    return BufferSnapshot{std::move(view), count * sizeof(Run), added};
+  } catch (const std::bad_alloc&) {
+    return std::unexpected(SnapshotError::AllocationFailed);
+  }
+}
+
 PieceTree::Storage PieceTree::storage_bytes() const {
   return {nodes_ * sizeof(Node), add_.capacity(), cache_.capacity(),
           undo_.capacity() * sizeof(UndoRecord), redo_.capacity() * sizeof(UndoRecord)};
