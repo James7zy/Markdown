@@ -20,3 +20,8 @@
 - [ ] 在 src/editor/editor.hpp 添加 restore 接口空桩，tests/unit/test_recovery.cpp 验证 R1 至 R4，build/markdow-unit recovery_restore 先失败。
 - [ ] 在 src/editor/editor.cpp 与 src/editor/editor.hpp 复用候选加载。仅替换成功后重置历史、设为未保存并采用记录的文件头与换行策略。
 - [ ] 重跑专项与主机、Wine 两个门禁。独立评审后补充报告与开发说明。
+
+### Task 2: 恢复时内存分配失败
+
+- [ ] tests/unit/test_recovery.cpp 注入候选工厂分配异常，断言显式失败、历史和快照保留及重试。
+- [ ] src/editor/editor.cpp 将恢复时的分配失败转换为返回值。复跑主机、Wine 与独立真实分配反例。
