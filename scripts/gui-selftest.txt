@@ -54,6 +54,25 @@ cmd undo
 expect-text a\r\nb\r\nx\r\n
 cmd save
 expect-file @DIR@/crlf.md|a\r\nb\r\nx\r\n
+# Reject malformed UTF-8 without losing the modified document, selection or save path
+open @DIR@/bom.md
+key ctrl+end
+type x
+key shift+left
+answer no
+expect-open-fails @DIR@/bad.md
+expect-message UTF-8
+expect-selection x
+expect-dirty 1
+expect-title *bom.md - markdow
+expect-open-fails @DIR@/tail.bin
+expect-message NUL
+expect-open-fails @DIR@/utf32.md
+expect-message UTF-32
+cmd save
+expect-file @DIR@/bom.md|﻿中\r\na\nx
+open @DIR@/bom.md
+expect-text ﻿中\r\na\nx
 # A large file opens, scrolls and edits at both ends
 open @DIR@/big.md
 key ctrl+end

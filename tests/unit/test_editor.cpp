@@ -245,3 +245,74 @@ TEST(editor_edit_joining_cr_and_lf_keeps_caret_off_the_pair) {  // Minor: mixed 
   CHECK(e.undo());
   CHECK(e.caret() <= 5u);
 }
+
+namespace {
+// Inspection succeeds. Only the following load can encounter this failure.
+class FailsOnReload final : public ByteSource {
+ public:
+  uint64_t size() const override { return 3; }
+  bool read_at(uint64_t at, std::span<char> out) const override {
+    if (read_ || at != 0 || out.size() != 3) return false;
+    read_ = true;
+    out[0] = 'a';
+    out[1] = '\n';
+    out[2] = 'b';
+    return true;
+  }
+ private:
+  mutable bool read_ = false;
+};
+
+void expect_preserved(std::shared_ptr<const ByteSource> source, TextInputError error, uint64_t at) {
+  Editor e = open_text("old\r\n");
+  e.move_doc_end(false);
+  CHECK_EQ(e.insert("甲"), EditResult::Ok);
+  CHECK_EQ(e.insert("乙"), EditResult::Ok);
+  CHECK(e.undo());
+  e.set_caret(5, false);
+  e.set_caret(8, true);
+  CHECK(!e.open(std::move(source)));
+  CHECK_EQ(e.last_open_result().error, error);
+  CHECK_EQ(e.last_open_result().offset, at);
+  CHECK_EQ(all(e), "old\r\n甲");
+  CHECK_EQ(e.caret(), 8u);
+  CHECK_EQ(e.anchor(), 5u);
+  CHECK_EQ(e.selected_text(), "甲");
+  CHECK_EQ(e.line_ending(), LineEnding::CrLf);
+  CHECK(e.dirty());
+  CHECK(e.redo());
+  CHECK_EQ(all(e), "old\r\n甲乙");
+  CHECK(e.undo());
+  CHECK(e.undo());
+  CHECK(!e.dirty());
+  CHECK_EQ(all(e), "old\r\n");
+}
+}  // namespace
+
+TEST(editor_open_rejection_preserves_history_and_selection) {
+  expect_preserved(memory_source("x\xC0"), TextInputError::InvalidUtf8, 1);
+  expect_preserved(memory_source(std::string(65537, 'b') + '\0'), TextInputError::Binary, 65537);
+  expect_preserved(memory_source("\xFF\xFE"), TextInputError::UnsupportedEncoding, 0);
+}
+
+TEST(editor_open_load_error_is_transactional) {
+  expect_preserved(std::make_shared<FailsOnReload>(), TextInputError::ReadFailed, 0);
+}
+
+TEST(editor_open_reset_and_bom) {
+  Editor e = open_text("old");
+  CHECK(!e.open(memory_source("\xFF")));
+  e.new_document();
+  CHECK_EQ(e.last_open_result().error, TextInputError::None);
+  CHECK(!e.open(memory_source("\xFF")));
+  const std::string doc = "\xEF\xBB\xBF中\r\nx\n";
+  CHECK(e.open(memory_source(doc)));
+  CHECK_EQ(e.last_open_result().error, TextInputError::None);
+  CHECK(e.last_open_result().utf8_bom);
+  CHECK_EQ(all(e), doc);
+  CHECK_EQ(e.line_ending(), LineEnding::CrLf);
+  CHECK_EQ(e.caret(), 0u);
+  CHECK(!e.undo() && !e.redo() && !e.dirty());
+  e.new_document();
+  CHECK(!e.last_open_result().utf8_bom);
+}

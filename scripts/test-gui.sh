@@ -42,6 +42,10 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/markdow-gui.XXXXXX")
 mkdir -p "$work/out"
 printf 'a\r\nb\r\n' > "$work/crlf.md"
 printf '\xff\xfeh\x00i\x00' > "$work/utf16.md"
+printf '\xef\xbb\xbf中\r\na\n' > "$work/bom.md"
+printf 'ok\xc0\xaf' > "$work/bad.md"
+printf '\x00\x00\xfe\xff' > "$work/utf32.md"
+printf '%65536s\0' '' > "$work/tail.bin"
 printf 'text\x00more' > "$work/binary.bin"
 python3 -c "import sys; sys.stdout.write('a' * 70000 + '\\n' + '中' * 30000 + '\\nend\\n')" > "$work/long.md"
 build/markdow-bench gen --out "$work/gen" --size 100m --seed 5 >/dev/null

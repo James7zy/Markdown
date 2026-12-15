@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "buffer/text_buffer.hpp"
+#include "buffer/text_input.hpp"
 
 namespace markdow {
 
@@ -22,6 +23,7 @@ class Editor {
   explicit Editor(std::unique_ptr<TextBuffer> buffer);
 
   bool open(std::shared_ptr<const ByteSource> src);
+  TextInputResult last_open_result() const { return {}; }
   void new_document();
   const TextBuffer& buffer() const { return *buf_; }
 
