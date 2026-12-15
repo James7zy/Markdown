@@ -411,3 +411,41 @@ TEST(save_version_moved_parent_cleans_its_own_temp) {
     if (exists) CHECK_EQ(slurp(d / "moved" / "a"), "base");
   }
 }
+
+TEST(save_version_moved_ancestor_does_not_leave_private_bytes) {
+  auto d = fresh_dir("version-ancestor");
+  fs::create_directories(d / "dir" / "nested");
+  const auto p = d / "dir" / "nested" / "a";
+  put(p, "original");
+  bool moved = false;
+  const auto r = platform::save_file(utf8(p), 4, [&](uint64_t, std::span<char> out) {
+    std::fill(out.begin(), out.end(), 'A');
+    std::error_code ec;
+    fs::rename(d / "dir", d / "moved", ec);
+    moved = !ec;
+    return true;
+  }, platform::file_version(utf8(p)));
+  CHECK_EQ(r.error, moved ? platform::SaveError::Conflict : platform::SaveError::None);
+  const auto where = d / (moved ? "moved" : "dir") / "nested";
+  CHECK_EQ(entries(where), 1u);
+  CHECK_EQ(slurp(where / "a"), moved ? "original" : "AAAA");
+  fs::rename(where.parent_path(), d / "after-save");  // all directory handles released
+}
+
+TEST(save_version_conditional_long_chinese_path) {
+  auto d = fresh_dir("version-long");
+  for (int i = 0; i < 6; ++i) d /= std::string(45, 'a');
+  CHECK(platform::make_dirs(utf8(d)));
+  const auto target = utf8(d / u8"中文.md");
+  const std::string first = "v1", second = "v2";
+  const auto v = platform::file_version(target);
+  CHECK_EQ(v.state, platform::FileState::Missing);
+  CHECK_EQ(platform::save_file(target, 2, from(first), v).error, platform::SaveError::None);
+  const auto current = platform::file_version(target);
+  CHECK_EQ(current.state, platform::FileState::Present);
+  CHECK_EQ(platform::save_file(target, 2, from(second), current).error, platform::SaveError::None);
+  auto src = platform::open_file_source(target);
+  std::string data(2, ' ');
+  CHECK(src && src->read_at(0, data));
+  CHECK_EQ(data, second);
+}
