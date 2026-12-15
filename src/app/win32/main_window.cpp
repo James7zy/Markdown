@@ -236,6 +236,10 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       cancel_find();
       find_dlg_ = nullptr;
     } else if (fr->Flags & FR_FINDNEXT) {
+      // Some common dialogs return a lossy ANSI conversion even for FindTextW.
+      // Read the Unicode control while it is still alive.
+      if (find_dlg_ && ::GetDlgItem(find_dlg_, edt1))
+        ::GetDlgItemTextW(find_dlg_, edt1, find_buf_, static_cast<int>(std::size(find_buf_)));
       find_utf8_ = to_utf8(find_buf_);
       find_match_case_ = (fr->Flags & FR_MATCHCASE) != 0;
       cmd_find_next((fr->Flags & FR_DOWN) != 0);
@@ -511,6 +515,7 @@ void MainWindow::on_key(WPARAM vk) {
 
 void MainWindow::on_char(wchar_t ch) {
   if (ch >= 0xD800 && ch <= 0xDBFF) {  // high surrogate: wait for its pair
+    cancel_find();  // A timer can fire before the low surrogate arrives.
     high_surrogate_ = ch;
     return;
   }
