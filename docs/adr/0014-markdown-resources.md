@@ -25,3 +25,9 @@ flowchart TD
 ```
 
 0.1.4 先冻结并验证独立策略和适配器合同，再验证实际平台读取。0.1.5 的窗口和原生显示由 MKD-23 负责。远程图片、SVG、任意本地默认程序和自动跳转不在本轮范围。
+
+## 2026-12-15 · 从文档目录打开实际资源
+
+[文件验收](../specs/mkd-15-files.md) 在 L1 增加 `open_document_resource`，返回既有 ByteSource。调用方提供可信的当前文档绝对位置和策略产生的规范化相对路径。文件名可以已经消失，根按该位置的父目录确定。调用前后文档版本由上层核对。拒绝相对文档位置、符号链接、非普通文件、多个硬链接及不确定的目录类型。平台入口只负责文件身份和路径，扩展名、URI 和内容由上层判定。复用平台适配器，不增加另一套文件代理。
+
+Windows 首版只接收绝对盘符形式的本地固定盘路径。逐级使用 [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew) 检查打开对象，持有不共享删除的目录句柄直至打开文件。驱动器类型见 [GetDriveTypeW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getdrivetypew)。Linux 开发机使用 [openat](https://man7.org/linux/man-pages/man2/open.2.html) 相对父目录描述符逐段打开且禁止跟随链接。假定系统盘符、挂载点及应用提供的文档根可信，不保证操作系统外部更改挂载映射或原地改写期间的快照一致性。
