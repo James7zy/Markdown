@@ -91,6 +91,7 @@ uint32_t Parser::delimiter_end(uint32_t start, uint32_t length, uint32_t end) {
   const char ch = s[start];
   auto p = start + length;
   if (p == end || space(s[p])) return end;
+  bool nested = false;
   for (; p < end;) {
     spend();
     if (s[p] == '\\' && p + 1 < end) {
@@ -114,7 +115,14 @@ uint32_t Parser::delimiter_end(uint32_t start, uint32_t length, uint32_t end) {
       continue;
     }
     auto next = after(p, end, ch);
-    if (next - p == length && !space(s[p - 1]) && (ch != '_' || next == end || !word(s[next]))) return p;
+    const auto count = next - p;
+    const bool closes = !space(s[p - 1]) && (ch != '_' || next == end || !word(s[next]));
+    if (closes && count == length) return p;
+    // A final triple run can close the inner emphasis and its outer strong span, or vice versa.
+    if (length < 3 && ch != '~') {
+      if (nested && closes && count == 3) return next - length;
+      if (count == 3 - length) nested = !closes && next != end && !space(s[next]);
+    }
     p = next;
   }
   return end;

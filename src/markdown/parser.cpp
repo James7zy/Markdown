@@ -323,9 +323,10 @@ uint32_t Parser::table(uint32_t i, uint32_t end, uint32_t depth) {
       !std::string_view("|:-").contains(s[delimiter.begin]))
     return i;
   auto header = trim(lines[i]);
-  spend(header.end - header.begin);
-  if (!s.substr(header.begin, header.end - header.begin).contains('|')) return i;
-  auto head = cells(header), div = cells(delimiter);
+  auto head = cells(header);
+  // A fully escaped pipe leaves the entire line in a single cell. Allow a Setext underline.
+  if (head.size() == 1 && head.front() == header) return i;
+  auto div = cells(delimiter);
   if (head.size() != div.size() || head.empty()) return i;
   if (head.size() > std::min(limits.columns, 256u)) throw Error::Limit;
   std::vector<Alignment> align;
