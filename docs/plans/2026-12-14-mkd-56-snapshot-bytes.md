@@ -18,6 +18,6 @@
 
 ### Task 1: 实现有界快照并验证独立字节
 
-- [ ] 在 src/buffer/piece_tree.hpp 声明返回 std::expected 的捕获函数并提供失败桩。tests/unit/test_piece_tree.cpp 先验空读、UTF-8、跨段、原件释放、redo 分支、失败底本、精确预算、独立对照，tests/unit/test_file_source.cpp 复核外部改写。
-- [ ] src/buffer/piece_tree.cpp 先遍历活跃片段计算载荷，溢出或预算不足返回失败。随后填充定长数组，按起点二分定位。底本共享只读，固定数组无活动树指针。
-- [ ] 跑 scripts/test.sh、scripts/test-windows.sh 和 1 GiB 样本。比对捕获的真实额外读次数、字节与释放。记录独立复验。
+- [x] 在 src/buffer/piece_tree.hpp 声明返回 std::expected 的捕获函数并提供失败桩。tests/unit/test_piece_tree.cpp 先验空读、UTF-8、跨段、原件释放、redo 分支、失败底本、精确预算、独立对照，tests/unit/test_file_source.cpp 复核外部改写。
+- [x] src/buffer/piece_tree.cpp 先遍历活跃片段计算载荷，溢出或预算不足返回失败。随后填充定长数组，按起点二分定位。底本共享只读，固定数组无活动树指针。
+- [x] 跑 scripts/test.sh、scripts/test-windows.sh 和 1 GiB 样本。比对捕获的真实额外读次数、字节与释放。记录独立复验。
