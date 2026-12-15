@@ -105,7 +105,7 @@ class MainWindow {
   HWND find_dlg_ = nullptr;
   FINDREPLACEW fr_{};
   wchar_t find_buf_[512] = {};
-  std::string find_utf8_;
+  std::string find_utf8_, replace_utf8_;  // Only successfully validated values, never dialog output buffers.
   bool find_match_case_ = false;
   int exit_code_ = 0;
   bool quiet_ = false;  // self-test: message boxes are logged instead of shown

@@ -249,17 +249,19 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
         const int length = ::GetWindowTextLengthW(h);
         if (length >= static_cast<int>(std::size(buffer))) return false;
         return ::GetWindowTextW(h, buffer, static_cast<int>(std::size(buffer))) == length &&
-               to_wide(to_utf8(buffer)) == buffer;
+               !std::wcspbrk(buffer, L"\r\n") && to_wide(to_utf8(buffer)) == buffer;
       };
       try {
         if (!field(edt1, find_buf_) || !find_buf_[0] || (replace && !field(edt2, replace_buf_))) {
-          message(L"请检查查找和替换内容。查找不能为空，每栏最多 511 个 UTF-16 单元。");
+          message(L"请输入有效的单行文字。查找不能为空，每栏最多 511 个 UTF-16 单元。");
           return 0;
         }
-        find_utf8_ = to_utf8(find_buf_);
+        auto query = to_utf8(find_buf_);
+        if (replace) replace_utf8_ = to_utf8(replace_buf_);
+        find_utf8_ = std::move(query);
         find_match_case_ = (fr->Flags & FR_MATCHCASE) != 0;
         if (replace)
-          cmd_find_next(true, to_utf8(replace_buf_), (fr->Flags & FR_REPLACEALL) != 0);
+          cmd_find_next(true, replace_utf8_, (fr->Flags & FR_REPLACEALL) != 0);
         else
           cmd_find_next(replace_dialog_ || (fr->Flags & FR_DOWN) != 0);
       } catch (const std::bad_alloc&) {
@@ -1132,10 +1134,14 @@ void MainWindow::cmd_find_dialog(bool replace) {
     return;
   }
   replace_dialog_ = replace;
+  auto query = to_wide(find_utf8_);
+  const auto to = to_wide(replace_utf8_);
   if (editor_->has_selection() && editor_->sel_end() - editor_->sel_start() < 200) {
     const std::wstring sel = to_wide(editor_->selected_text());
-    if (sel.find(L'\n') == std::wstring::npos) wcsncpy(find_buf_, sel.c_str(), std::size(find_buf_) - 1);
+    if (sel.find_first_of(L"\r\n") == std::wstring::npos) query = sel;
   }
+  // Keep the common dialog's in/out buffers separate from the validated defaults.
+  find_buf_[0] = replace_buf_[0] = 0;
   fr_ = FINDREPLACEW{};
   fr_.lStructSize = sizeof fr_;
   fr_.hwndOwner = hwnd_;
@@ -1152,10 +1158,21 @@ void MainWindow::cmd_find_dialog(bool replace) {
   find_dlg_ = replace ? ::ReplaceTextW(&fr_) : ::FindTextW(&fr_);
   if (!find_dlg_) {
     message(L"无法打开查找或替换窗口。");
-  } else if (replace) {
-    // Let the owner reject oversized fields rather than executing a silently truncated prefix.
+    return;
+  }
+  // Some implementations also convert the initial buffers through ANSI. Set the controls directly.
+  if (replace) {
     for (int id : {edt1, edt2}) ::SendDlgItemMessageW(find_dlg_, id, EM_SETLIMITTEXT, 32767, 0);
   }
+  if (!::SetDlgItemTextW(find_dlg_, edt1, query.c_str()) ||
+      (replace && !::SetDlgItemTextW(find_dlg_, edt2, to.c_str()))) {
+    ::SendDlgItemMessageW(find_dlg_, IDCANCEL, BM_CLICK, 0, 0);
+    message(L"无法填入查找或替换内容。");
+    return;
+  }
+  ::ShowWindow(find_dlg_, SW_SHOW);
+  ::SetFocus(::GetDlgItem(find_dlg_, edt1));
+  ::SendDlgItemMessageW(find_dlg_, edt1, EM_SETSEL, 0, -1);
 }
 
 void MainWindow::cancel_find() {
