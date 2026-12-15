@@ -1,5 +1,7 @@
 # ADR-0004：首版需求补全与验收口径——让 Jira 正文能直接判定“能在 Windows 上编辑自己的 Markdown”
 
+> 2026-12-14 修订见 [ADR-0007](0007-windows-daily-scope.md)。0.2.0 的恢复、语法、交互与交付范围按新决策执行，原始决策保留供追溯。
+
 - 状态：已接受（2026-12-09，用户与架构师在 Jira 需求缺口审计的追问中逐条确认，Q1–Q25）
 - 相关：[ADR-0001](0001-core-cpp23-zero-deps.md)、[ADR-0002](0002-platform-arch-layering.md)、[ADR-0003](0003-byte-source-and-absolute-memory-budget.md)、[当前执行计划](../plans/execution-plan-windows-first.md)
 - Jira：项目 `MKD`；需求编号与 Jira 单号的对应见 [CONTEXT.md](../../CONTEXT.md)

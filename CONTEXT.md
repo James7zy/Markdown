@@ -10,10 +10,18 @@
 
 - 站点 `hackers7corsair.atlassian.net`，项目 **`MKD`（Markdown）**。Jira 是 backlog 与进度的唯一来源；2026-12-09 起不再使用 Linear。
 - 里程碑 M0–M7 对应 Epic MKD-1 至 MKD-8；需求 MD-001 至 MD-053 对应 Task MKD-12 至 MKD-64，标题以 `MD-xxx` 开头，标签 `Linear-H-xxx` 保留迁移前的编号。
-- 当前执行计划（平台顺序、首版范围、53 项需求映射）：仓库快照 [docs/plans/execution-plan-windows-first.md](docs/plans/execution-plan-windows-first.md)，Jira 中为 MKD-10。
+- 当前执行计划（平台顺序、首版范围、65 项需求映射）：仓库快照 [docs/plans/execution-plan-windows-first.md](docs/plans/execution-plan-windows-first.md)，Jira 中为 MKD-10。
 - 2026-12-13 已按 `develop@519e222` 核对并同步 23 项，回读验证通过，详见 [Jira 同步报告](docs/reports/2026-12-13-jira-sync.md)。MKD-37/41/61/62/63 与三份文档入口已按 ADR-0004 关闭；5 个已开始的 Epic 改为进行中。
 - **实现切片合入不等于能力关闭**：MKD-50、MKD-52、MKD-56 恢复进行中，分别保留完整源码编辑验收、Windows GUI 实机证据、可读快照与底层文件视图版本的关闭条件。下表“已合入”仅描述切片交付。
 - MKD-23（MD-044）明确为**源码模式与阅读模式切换**：源码可编辑、阅读展示排版且正文只读，共用未保存文档与撤销历史；验收见 [模式规格](docs/specs/mkd-23-source-reading-modes.md)。阅读模式尚未实现。
+
+## 2026-12-14 个人日用范围冻结
+
+[同步核对报告](docs/reports/2026-12-14-daily-scope-sync.md) 记录 80 张工单回读、13 个版本和依赖检查。
+
+- 按 [ADR-0007](docs/adr/0007-windows-daily-scope.md) 和 [执行计划](docs/plans/execution-plan-windows-first.md) 推进 0.1.1 至 0.1.9，每版打 Windows 包并记录实机反馈。0.2.0 由 MKD-49 验收，0.3.x 做后续增强，1.0.0 另验公开发布条件。只允许数据安全缺陷、严重性能问题和日用阻断进入冻结范围。
+- MD-054 至 057 分别对应 MKD-70、71、72、69。MD-058 至 065 对应 MKD-73 至 80，涵盖紧凑 UI、源码样式、写作辅助、图片插入、统计、偏好、多窗口、位置记忆。先交付普通替换、基础大纲和语法子集，后续增强的整票依赖不阻塞首版。
+- 当前仍为 0.1.0 源码内测。下一步 0.1.1 聚焦 MKD-64/16 输入校验与 MKD-44/55/50 外部冲突和打开失败保护，同时继续 Windows 试用。0.1.2 的 MKD-17 负责草稿恢复，MKD-72 只写本地诊断。原文件仍手动保存。
 
 ## 北极星
 
@@ -32,7 +40,7 @@
 | 3 | Piece Tree 候选 | MKD-59 MD-006 | 已合入 `develop`，报告 [docs/reports/mkd-59-piece-tree.md](docs/reports/mkd-59-piece-tree.md)；doc-1g 峰值约 6.3 MiB；读失败上报归 MD-021 |
 | 4 | 选型裁定：Piece Tree 对 FlatBuffer、留出复核、`doc-1g` 内存门禁 | MKD-58 MD-007 | 已合入 `develop`，[ADR-0006](docs/adr/0006-first-release-buffer-piece-tree.md) 采纳 Piece Tree，报告 [docs/reports/mkd-58-selection.md](docs/reports/mkd-58-selection.md) |
 | 5 | 首版 GUI 路径：5a redo（MKD-56）→ 5b 中立编辑器核心（MKD-50 第 1 部分）→ 5c Win32 外壳与保存（MKD-52、MKD-27、MKD-50、MKD-44 部分）→ 打包（MKD-46） | MD-009、MD-013、MD-015、MD-021、MD-039、MD-019 | 5a 已合入 `develop`（报告 [docs/reports/mkd-56-redo.md](docs/reports/mkd-56-redo.md)）；5b 已合入（报告 [docs/reports/mkd-50-editor-core.md](docs/reports/mkd-50-editor-core.md)）；5c 已合入：原子保存（报告 [docs/reports/mkd-44-save.md](docs/reports/mkd-44-save.md)）与 Win32 外壳（报告 [docs/reports/mkd-52-win32-shell.md](docs/reports/mkd-52-win32-shell.md)）；打包已合入（报告 [docs/reports/mkd-46-windows-package.md](docs/reports/mkd-46-windows-package.md)）：首个 Windows 内测包 0.1.0 交付用户实机验证 |
-| MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 待开始 |
+| MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包验收 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 基线与原生构建待开始，打包已实现、待实机 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
 首版另有 MKD-72 MD-056 本地崩溃日志（从 MD-053 拆出）。
@@ -43,7 +51,8 @@
 
 ## 关键决策
 
-- [ADR-0001](docs/adr/0001-core-cpp23-zero-deps.md)：C++23、CMake + Ninja、MinGW-w64 交叉编译 Windows、零第三方依赖。
+- [ADR-0007](docs/adr/0007-windows-daily-scope.md)：0.2.0 范围与日用证据，核心和测试保持零第三方依赖，扩展模块可经独立审查引入依赖。
+- [ADR-0001](docs/adr/0001-core-cpp23-zero-deps.md)：C++23、CMake + Ninja、MinGW-w64 交叉编译 Windows、核心和测试零第三方依赖。
 - [ADR-0002](docs/adr/0002-platform-arch-layering.md)：L2/L3 OS 与 ISA 中立；平台与架构差异只进后端目录。
 - [ADR-0003](docs/adr/0003-byte-source-and-absolute-memory-budget.md)：`ByteSource` 按需读取；与文件大小无关的 64 MiB 内存上限；只做 Piece Tree，Rope 作为备选；选型只在 Linux host 上测。
 - [ADR-0004](docs/adr/0004-first-release-requirements-and-acceptance.md)：首版需求补全与验收口径；北极星进 GUI 验收（Job Object 512 MiB 打开 2 GiB）；首版性能目标值（未实测，基线后冻结）；结单与拆单；切片改用 Jira 单号。
