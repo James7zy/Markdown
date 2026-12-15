@@ -1,4 +1,5 @@
 #include "editor/document_tasks.hpp"
+#include "markdown/parser.hpp"
 
 #include <chrono>
 #include <thread>
@@ -265,4 +266,37 @@ TEST(document_tasks_replay_cancellation_during_chunked_reads) {
                 pending, chunks, (long long)ns(queued - submitted), (long long)ns(dispatched - before),
                 (long long)ns(returned - cancel), (long long)ns(stopped - cancel), (long long)ns(end - collect));
   }
+}
+
+
+TEST(markdown_snapshot_rejects_stale_and_cancelled_without_losing_undo) {
+  auto e = document();
+  e.insert("# ");
+  const auto revision = e.revision();
+  DocumentTasks tasks(e, 1 << 20);
+  md::Result result{md::Error::ReadFailed};
+  auto submit = [&] {
+    CHECK(tasks.request(K::Parse, {}, [&](const ByteSource& view, const std::atomic_bool& stop) {
+      return [&, parsed = md::parse(view, stop)]() mutable noexcept { result = std::move(parsed); };
+    }));
+    return start(tasks, K::Parse) && ready(tasks);
+  };
+  if (!submit()) return;
+  tasks.cancel(K::Parse);
+  CHECK_EQ(tasks.pump(false, {}).state, S::Cancelled);
+  CHECK(!result);
+  if (!submit()) return;
+  e.insert("X");
+  CHECK_EQ(tasks.pump(false, {}).state, S::Stale);
+  CHECK(!result);
+  e.undo();
+  CHECK(e.revision() != revision);
+  if (!submit()) return;
+  CHECK_EQ(tasks.pump(false, {}).state, S::Published);
+  CHECK(result);
+  CHECK_EQ(result.document.bytes, "# 甲\r\n🙂");
+  CHECK(!result.document.nodes.empty() && result.document.nodes.front().kind == md::Kind::Heading);
+  CHECK(e.dirty());
+  e.undo();
+  CHECK(!e.dirty());
 }
