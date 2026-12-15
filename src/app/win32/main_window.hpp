@@ -8,6 +8,7 @@
 #include <string>
 
 #include "editor/editor.hpp"
+#include "platform/platform.hpp"
 
 namespace markdow::app {
 
@@ -33,6 +34,7 @@ class MainWindow {
   void update_ime();
 
   bool confirm_discard();  // true when it is fine to drop the current document
+  bool resolve_change(const platform::FileVersion& disk, bool saving);
   bool save();
   bool save_as();
   bool save_to(const std::wstring& path);
@@ -53,6 +55,8 @@ class MainWindow {
   std::unique_ptr<Editor> editor_;
   TextView view_;
   std::wstring path_;  // empty: untitled
+  platform::FileVersion saved_disk_;
+  std::optional<platform::FileVersion> notified_disk_;
   bool dragging_ = false;
   wchar_t high_surrogate_ = 0;
   // Find (ADR-0004 §5: byte-exact, optional ASCII case-insensitive).

@@ -16,6 +16,7 @@
 #include "editor/document_source.hpp"
 #include "editor/line_text.hpp"
 #include "platform/platform.hpp"
+#include "platform/win32/win_path.hpp"
 
 namespace markdow::app {
 
@@ -34,6 +35,16 @@ std::wstring to_wide(std::string_view s) {
 std::wstring file_name(const std::wstring& path) {
   const auto slash = path.find_last_of(L"\\/");
   return slash == std::wstring::npos ? path : path.substr(slash + 1);
+}
+
+bool same_path(const std::wstring& a, const std::wstring& b) {
+  const auto full = [](const std::wstring& path) {
+    auto name = platform::win32::to_win_path(to_utf8(path));
+    if (name.starts_with(L"\\\\?\\UNC\\")) return L"\\\\" + name.substr(8);
+    if (name.starts_with(L"\\\\?\\")) return name.substr(4);
+    return name;
+  };
+  return ::CompareStringOrdinal(full(a).c_str(), -1, full(b).c_str(), -1, TRUE) == CSTR_EQUAL;
 }
 
 HMENU build_menu() {
@@ -203,7 +214,10 @@ bool MainWindow::key_down(int vk) const {
 
 int MainWindow::message(const std::wstring& text, UINT flags) {
   last_message_ = text;
-  if (quiet_) return (flags & MB_YESNOCANCEL) == MB_YESNOCANCEL ? quiet_answer_ : IDOK;  // self-test: never block
+  if (quiet_) {
+    const auto type = flags & MB_TYPEMASK;
+    return type == MB_YESNOCANCEL || type == MB_YESNO ? quiet_answer_ : IDOK;
+  }
   return ::MessageBoxW(hwnd_, text.c_str(), kAppName, flags);
 }
 
@@ -249,6 +263,15 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       return 0;
     case WM_ERASEBKGND:
       return 1;
+    case WM_ACTIVATEAPP:
+      if (w && !path_.empty() && ::IsWindowEnabled(hwnd_)) {
+        const auto disk = platform::file_version(to_utf8(path_));
+        if (saved_disk_.matches(disk))
+          notified_disk_.reset();
+        else if (notified_disk_ != disk)
+          resolve_change(disk, false);
+      }
+      break;
     case WM_SETFOCUS:
       ::CreateCaret(hwnd_, nullptr, 2, static_cast<int>(view_.line_height_px()));  // system caret for IME/a11y
       update_ime();
@@ -518,7 +541,7 @@ void MainWindow::on_command(int id) {
 // ---- files -------------------------------------------------------------------------------------
 
 bool MainWindow::confirm_discard() {
-  if (!editor_->dirty()) return true;
+  if (!editor_->dirty() && !notified_disk_) return true;
   const std::wstring q = L"是否保存对“" + (path_.empty() ? std::wstring(L"未命名") : file_name(path_)) + L"”的更改？";
   switch (message(q, MB_YESNOCANCEL | MB_ICONQUESTION)) {
     case IDYES: return save();
@@ -531,6 +554,8 @@ void MainWindow::cmd_new() {
   if (!confirm_discard()) return;
   editor_->new_document();
   path_.clear();
+  saved_disk_ = {};
+  notified_disk_.reset();
   view_.scroll_to_line(0);
 }
 
@@ -589,10 +614,31 @@ bool MainWindow::load(const std::wstring& path) {
     return false;
   }
   path_ = path;
+  saved_disk_ = input.version;
+  notified_disk_.reset();
   view_.scroll_to_line(0);
   view_.reset_preferred_x();
   after_edit();
   return true;
+}
+
+bool MainWindow::resolve_change(const platform::FileVersion& disk, bool saving) {
+  // Remember only what we told the user, never grant permission to overwrite that version.
+  notified_disk_ = disk;
+  if (!editor_->dirty() && disk.state == platform::FileState::Present) {
+    if (message(L"磁盘上的文件已经变化。是否重新加载？\n选择“否”将保留当前内容。\n" + path_,
+                MB_YESNO | MB_ICONQUESTION) == IDYES)
+      return load(path_);
+    if (!saving) return false;
+  }
+  const wchar_t* why = disk.state == platform::FileState::Missing ? L"原文件已删除或移走。"
+                       : disk.state == platform::FileState::Unavailable ? L"无法核对原文件。"
+                       : editor_->dirty() ? L"当前文档和磁盘文件都已修改。"
+                                          : L"磁盘文件已经变化。";
+  if (message(std::wstring(why) + L"\n已保留当前内容，是否另存为其他文件？\n" + path_,
+              MB_YESNO | MB_ICONWARNING) == IDYES)
+    return save_as();
+  return false;
 }
 
 bool MainWindow::save() { return path_.empty() ? save_as() : save_to(path_); }
@@ -612,18 +658,30 @@ bool MainWindow::save_as() {
   ofn.lpstrFile = buf.data();
   ofn.nMaxFile = static_cast<DWORD>(buf.size());
   ofn.lpstrDefExt = L"md";
-  ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_EXPLORER | OFN_NOCHANGEDIR;  // confirm overwrite
+  ofn.Flags = OFN_PATHMUSTEXIST | OFN_EXPLORER | OFN_NOCHANGEDIR;  // confirm after reading the version
   if (!::GetSaveFileNameW(&ofn)) return false;
   return save_to(buf.data());
 }
 
 bool MainWindow::save_to(const std::wstring& path) {
+  const auto target = to_utf8(path);
+  const auto disk = platform::file_version(target);
+  const bool bound = !path_.empty() && (same_path(path, path_) || disk.same_file(saved_disk_) ||
+                                         disk.same_file(platform::file_version(to_utf8(path_))));
+  if (bound && !saved_disk_.matches(disk)) return resolve_change(disk, true);
+  if (!bound && disk.state == platform::FileState::Present &&
+      message(L"此文件已存在。是否替换？\n" + path, MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES)
+    return false;
+
   const TextBuffer& b = editor_->buffer();
   const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
-  const platform::SaveResult r = platform::save_file(to_utf8(path), b.size(), [&](uint64_t off, std::span<char> out) {
+  const platform::SaveResult r = platform::save_file(target, b.size(), [&](uint64_t off, std::span<char> out) {
     return b.read_exact(off, out);
-  });
+  }, bound ? saved_disk_ : disk);
+  const auto written = r.error == platform::SaveError::None ? verified_version(target, b) : platform::FileVersion{};
   ::SetCursor(old);
+  if (r.error == platform::SaveError::Conflict && bound)
+    return resolve_change(platform::file_version(to_utf8(path_)), true);
   if (r.error != platform::SaveError::None) {
     // ADR-0004 §5: the original stays unchanged and the document stays unsaved; offer Save As.
     const std::wstring why = to_wide(r.detail);
@@ -632,7 +690,13 @@ bool MainWindow::save_to(const std::wstring& path) {
       return save_as();
     return false;
   }
+  if (written.state != platform::FileState::Present) {
+    message(L"文件已写入，但无法确认磁盘内容与当前文档一致。已保留编辑状态，请核对文件或另存为。\n" + path);
+    return false;
+  }
   path_ = path;
+  saved_disk_ = written;
+  notified_disk_.reset();
   editor_->mark_saved();
   update_title();
   ::InvalidateRect(hwnd_, nullptr, FALSE);

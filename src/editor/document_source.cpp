@@ -21,8 +21,22 @@ DocumentSource open_document_source(const std::string& path) {
   return {std::move(stable), start};
 }
 
-platform::FileVersion verified_version(const std::string& path, const TextBuffer&) {
-  return platform::file_version(path);
+platform::FileVersion verified_version(const std::string& path, const TextBuffer& buffer) {
+  const auto version = platform::file_version(path);
+  if (version.state != platform::FileState::Present || version.size != buffer.size()) return {};
+  const auto disk = platform::open_file_source(path);
+  if (!disk || disk->size() != version.size) return {};
+  const auto block = static_cast<size_t>(std::min<uint64_t>(version.size, 1u << 20));
+  std::string actual(block, ' '), expected(block, ' ');
+  for (uint64_t at = 0; at < version.size;) {
+    const auto n = static_cast<size_t>(std::min<uint64_t>(block, version.size - at));
+    actual.resize(n);
+    expected.resize(n);
+    if (!disk->read_at(at, actual) || !buffer.read_exact(at, expected) || actual != expected) return {};
+    at += n;
+  }
+  if (!version.matches(platform::file_version(path))) return {};
+  return version;
 }
 
 }  // namespace markdow
