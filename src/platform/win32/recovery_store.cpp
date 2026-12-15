@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "platform/platform.hpp"
+#include "platform/win32/draft_publish.hpp"
 #include "platform/win32/win_path.hpp"
 
 namespace markdow::platform {
@@ -237,8 +238,7 @@ bool DraftFile::commit(bool checkpoint, const Emit& emit) {
       return false;
     }
     s.pending = {FileState::Missing};
-    s.saved = probe(s.data);
-    ok = written.matches(s.saved);
+    ok = win32::confirm_publication(s.saved, written, probe(s.data));
   } else {
     s.saved = written;
   }

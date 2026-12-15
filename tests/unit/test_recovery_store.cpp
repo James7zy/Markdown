@@ -3,6 +3,7 @@
 #include "buffer/piece_tree.hpp"
 #include "editor/document_source.hpp"
 #include "editor/recovery.hpp"
+#include "platform/win32/draft_publish.hpp"
 #include "platform/win32/win_path.hpp"
 #include "test.hpp"
 
@@ -212,4 +213,16 @@ TEST(draft_store_retries_blocked_cleanup_only_for_owned_temporary_version) {
     CHECK_EQ(f->discard(), !changed);
     if (changed) CHECK_EQ(get(part), "external");
   }
+}
+
+TEST(draft_store_never_adopts_external_version_after_publish_conflict) {
+  const FileVersion written{FileState::Present, 1, 7, 64, 10};
+  const FileVersion external{FileState::Present, 1, 8, 64, 10};
+  FileVersion owned;
+  CHECK(!win32::confirm_publication(owned, written, external));
+  CHECK(!owned.matches(external));
+  CHECK(!win32::confirm_publication(owned, written, {FileState::Missing}));
+  CHECK(!owned.matches({FileState::Missing}));
+  CHECK(win32::confirm_publication(owned, written, written));
+  CHECK(owned.matches(written));
 }
