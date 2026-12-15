@@ -1,5 +1,6 @@
 #include <windows.h>
 
+#include <algorithm>
 #include "buffer/piece_tree.hpp"
 #include "editor/document_source.hpp"
 #include "editor/recovery.hpp"
@@ -225,4 +226,116 @@ TEST(draft_store_never_adopts_external_version_after_publish_conflict) {
   CHECK(!owned.matches({FileState::Missing}));
   CHECK(win32::confirm_publication(owned, written, written));
   CHECK(owned.matches(written));
+}
+
+TEST(draft_source_blocks_writes_until_last_reader) {
+  const auto root = local("source");
+  auto f = DraftFile::create(root);
+  CHECK(f);
+  if (!f) return;
+  auto id = f->id(), path = f->path();
+  CHECK(put(*f, true, "original"));
+  CHECK(!f->open_source());
+  f.reset();
+  auto reader = DraftFile::claim(root, id);
+  CHECK(reader);
+  if (!reader) return;
+  auto native = win32::to_win_path(path);
+  auto writer = [&] {
+    return CreateFileW(native.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                       nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  };
+  auto h = writer();
+  CHECK(h != INVALID_HANDLE_VALUE);
+  CHECK(!(*reader)->open_source());
+  CHECK(CloseHandle(h));
+  auto view = (*reader)->open_source();
+  CHECK(view);
+  if (!view) return;
+  auto second = view;
+  view.reset();
+  reader->reset();
+  h = writer();
+  CHECK(h == INVALID_HANDLE_VALUE && GetLastError() == ERROR_SHARING_VIOLATION);
+  if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+  std::string bytes(8, ' ');
+  CHECK(second->read_at(0, bytes) && bytes == "original");
+  second.reset();
+  CHECK(write_file(path, "unlocked"));
+}
+
+TEST(draft_source_checks_identity_and_partial_record) {
+  auto root = local("read-part");
+  CHECK(DraftFile::list(root));
+  auto dir = root + "/markdow/recovery/";
+  std::string id(32, 'f');
+  auto path = dir + id + ".part";
+  CHECK(write_file(path, "old"));
+  auto reader = DraftFile::claim(root, id);
+  CHECK(reader);
+  if (!reader) return;
+  auto view = (*reader)->open_source();
+  CHECK(view);
+  view.reset();
+  CHECK(write_file(dir + "swap", "new"));
+  CHECK(MoveFileExW(win32::to_win_path(dir + "swap").c_str(), win32::to_win_path(path).c_str(),
+                    MOVEFILE_REPLACE_EXISTING));
+  CHECK(!(*reader)->open_source());
+  CHECK(!(*reader)->discard());
+  CHECK_EQ(get(path), "new");
+  reader->reset();
+  reader = DraftFile::claim(root, id);
+  CHECK(reader);
+  if (!reader) return;
+  CHECK(CreateHardLinkW(win32::to_win_path(dir + "alias").c_str(), win32::to_win_path(path).c_str(), nullptr));
+  CHECK(!(*reader)->open_source());
+  CHECK(DeleteFileW(win32::to_win_path(dir + "alias").c_str()));
+  CHECK((*reader)->open_source());
+  CHECK(DeleteFileW(win32::to_win_path(path).c_str()));
+  CHECK(!(*reader)->open_source());
+}
+
+TEST(draft_source_keeps_uncached_bytes_after_discard) {
+  const auto root = local("草稿-view");
+  auto f = DraftFile::create(root);
+  CHECK(f);
+  if (!f) return;
+  const auto id = f->id();
+  std::string body(2 * 1024 * 1024 + 13, ' ');
+  for (size_t i = 0; i < body.size(); ++i) body[i] = 'a' + i % 23;
+  Editor e([] { return std::make_unique<PieceTree>(); });
+  CHECK(e.open(memory_source(body)));
+  RecoveryJournal journal(e);
+  auto store = [&](bool full, const auto& emit) { return f->commit(full, emit); };
+  CHECK_EQ(journal.sync({}, store), JournalResult::Checkpoint);
+  e.move_doc_end(false);
+  CHECK_EQ(e.insert("末"), EditResult::Ok);
+  CHECK_EQ(journal.sync({}, store), JournalResult::Delta);
+  body += "末";
+  e.new_document();
+  f.reset();
+  auto reader = DraftFile::claim(root, id);
+  CHECK(reader);
+  if (!reader) return;
+  {
+    auto draft = recover_draft((*reader)->open_source());
+    CHECK(draft && draft->tail == DraftTail::Complete);
+    if (!draft) return;
+    CHECK(e.restore(*draft));
+  }
+  CHECK((*reader)->discard());
+  CHECK(!(*reader)->open_source());
+  reader->reset();
+  CHECK(e.dirty());
+  CHECK_EQ(e.insert("新"), EditResult::Ok);
+  CHECK(e.undo());
+  std::string out(body.size(), ' ');
+  CHECK(e.buffer().read_exact(0, out) && out == body);
+  auto view = e.snapshot(1 << 20, {});
+  CHECK(view);
+  e.new_document();
+  if (view) {
+    std::fill(out.begin(), out.end(), '?');
+    CHECK(view->bytes().source->read_at(0, out) && out == body);
+  }
 }

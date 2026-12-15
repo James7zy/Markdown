@@ -50,6 +50,7 @@ class DraftFile {
   ~DraftFile();  // Release the lock without discarding recovery data.
   const std::string& id() const;
   const std::string& path() const;
+  std::shared_ptr<const ByteSource> open_source() const { return {}; }
   // Synchronous. Only a newly created session can write. Claimed sessions are read-only.
   bool commit(bool checkpoint, const Emit& emit);
   bool discard();
