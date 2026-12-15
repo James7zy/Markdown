@@ -277,3 +277,117 @@ TEST(piecetree_storage_breakdown_matches_total) {
   CHECK(bytes.nodes > 0 && bytes.additions >= 1001 && bytes.cache >= 65536);
   CHECK(bytes.undo > 0 && bytes.redo > 0);
 }
+
+TEST(snapshot_boundaries_and_lifetime) {
+  std::shared_ptr<const ByteSource> view;
+  std::weak_ptr<const ByteSource> base;
+  const std::string bom = "\xef\xbb\xbf";
+  const std::string expected = bom + "中🙂\r\nend";
+  {
+    PieceTree t(2);
+    CHECK(t.load(memory_source("")));
+    auto empty = t.snapshot(0);
+    CHECK(empty && empty->source && empty->source->read_at(0, {}));
+    if (!empty || !empty->source) return;
+    CHECK_EQ(empty->source->size(), 0u);
+    CHECK(!empty->source->read_at(1, {}));
+    CHECK(t.load(memory_source(bom)));
+    auto signature = t.snapshot(128);
+    std::string header(3, '?');
+    CHECK(signature && signature->source && signature->source->read_at(0, header));
+    CHECK_EQ(header, bom);
+    auto initial = memory_source(bom + "中a\r\nend");
+    base = initial;
+    CHECK(t.load(std::move(initial)));
+    CHECK_EQ(t.replace(6, 7, "🙂"), EditStatus::Ok);
+    auto snap = t.snapshot(1024);
+    CHECK(snap && snap->source);
+    if (!snap || !snap->source) return;
+    CHECK_EQ(snap->added_bytes, 4u);
+    view = snap->source;
+    CHECK_EQ(t.undo(), EditStatus::Ok);
+    CHECK_EQ(t.redo(), EditStatus::Ok);
+    CHECK_EQ(t.replace(0, t.size(), "other"), EditStatus::Ok);
+    CHECK(t.load(memory_source("new")));
+  }
+  CHECK(!base.expired());
+  CHECK_EQ(view->size(), expected.size());
+  for (size_t i = 0; i <= expected.size(); ++i) {
+    for (size_t n = 0; n <= expected.size() - i; ++n) {
+      std::string out(n, '?');
+      CHECK(view->read_at(i, out));
+      CHECK_EQ(out, expected.substr(i, n));
+    }
+  }
+  std::string out(1, '?');
+  CHECK(!view->read_at(view->size(), out));
+  CHECK(!view->read_at(UINT64_MAX, out));
+  view.reset();
+  CHECK(base.expired());
+}
+
+TEST(snapshot_budget_counts_only_active_pieces_and_bytes) {
+  PieceTree t;
+  auto initial = memory_source("abc");
+  std::weak_ptr<const ByteSource> base = initial;
+  CHECK(t.load(std::move(initial)));
+  CHECK_EQ(t.replace(0, 3, std::string(65536, 'x')), EditStatus::Ok);
+  CHECK_EQ(t.replace(1, t.size(), "y"), EditStatus::Ok);
+  auto snap = t.snapshot(256);
+  CHECK(snap && snap->source);
+  if (!snap || !snap->source) return;
+  CHECK_EQ(snap->added_bytes, 2u);
+  CHECK(snap->index_bytes > 0);
+  const auto budget = snap->index_bytes + snap->added_bytes;
+  CHECK(t.snapshot(budget));
+  auto fail = t.snapshot(budget - 1);
+  CHECK(!fail && fail.error() == SnapshotError::BudgetExceeded);
+  CHECK_EQ(t.read(0, 2), "xy");
+  CHECK_EQ(t.undo(), EditStatus::Ok);
+  CHECK_EQ(t.size(), 65536u);
+  CHECK_EQ(t.redo(), EditStatus::Ok);
+  CHECK(t.load(memory_source("")));
+  CHECK(base.expired());
+  std::string out(2, '?');
+  CHECK(snap->source->read_at(0, out));
+  CHECK_EQ(out, "xy");
+}
+
+TEST(snapshot_propagates_source_failure_without_prefetch) {
+  PieceTree t;
+  CHECK(t.load(std::make_shared<FlakySource>("original", 2)));
+  auto snap = t.snapshot(128);
+  CHECK(snap && snap->source);
+  if (!snap || !snap->source) return;
+  std::string out(8, '?');
+  CHECK(!snap->source->read_at(0, out));
+  CHECK(snap->source->read_at(0, out));
+  CHECK_EQ(out, "original");
+}
+
+TEST(snapshot_random_retained_views_match_independent_bytes) {
+  PieceTree t(7);
+  std::string doc = "a\nb\n";
+  CHECK(t.load(memory_source(doc)));
+  bench::SplitMix64 rng(56);
+  std::vector<std::pair<std::shared_ptr<const ByteSource>, std::string>> held;
+  for (int i = 0; i < 600; ++i) {
+    const auto start = rng.below(doc.size() + 1);
+    const auto n = rng.below(std::min<uint64_t>(doc.size() - start, 4) + 1);
+    const std::string add(rng.below(7), static_cast<char>('a' + rng.below(26)));
+    CHECK_EQ(t.replace(start, start + n, add), EditStatus::Ok);
+    doc.replace(start, n, add);
+    if (i % 20 == 0) {
+      auto snap = t.snapshot(65536);
+      CHECK(snap && snap->source);
+      if (!snap || !snap->source) return;
+      held.emplace_back(snap->source, doc);
+    }
+  }
+  for (const auto& [view, expected] : held) {
+    std::string out(expected.size(), '?');
+    CHECK_EQ(view->size(), out.size());
+    CHECK(view->read_at(0, out));
+    CHECK_EQ(out, expected);
+  }
+}

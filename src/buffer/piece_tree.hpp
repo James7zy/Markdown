@@ -1,6 +1,7 @@
 // Piece Tree candidate (spec MKD-59, ADR-0003): pieces reference the source file or an append-only add buffer,
 // kept in an implicit treap augmented with subtree byte and newline counts. The source is never copied whole.
 #pragma once
+#include <expected>
 #include <memory>
 #include <string>
 #include <vector>
@@ -8,6 +9,14 @@
 #include "buffer/text_buffer.hpp"
 
 namespace markdow {
+
+enum class SnapshotError { BudgetExceeded, AllocationFailed };
+
+struct BufferSnapshot {
+  std::shared_ptr<const ByteSource> source;
+  uint64_t index_bytes;
+  uint64_t added_bytes;
+};
 
 class PieceTree final : public TextBuffer {
  public:
@@ -33,6 +42,10 @@ class PieceTree final : public TextBuffer {
     uint64_t total() const { return nodes + additions + cache + undo + redo; }
   };
   Storage storage_bytes() const;
+  // Captured on the editing thread. The budget covers the index and visible added bytes.
+  std::expected<BufferSnapshot, SnapshotError> snapshot(uint64_t) const {
+    return std::unexpected(SnapshotError::BudgetExceeded);
+  }
   uint64_t resident_bytes() const override;
 
  public:

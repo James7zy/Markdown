@@ -173,3 +173,23 @@ TEST(stable_source_external_changes_leave_original_edits_and_undo_intact) {
     CHECK(!missing.source && missing.error == SourceError::Unavailable);
   }
 }
+
+TEST(snapshot_keeps_stable_disk_source_after_external_truncation) {
+  const std::string original = std::string(2u << 20, 'A') + "中\r\n";
+  const auto path = temp_file("snapshot.md", original);
+  auto doc = open_document_source(path);
+  CHECK(doc.source);
+  if (!doc.source) return;
+  PieceTree t;
+  CHECK(t.load(std::move(doc.source)));
+  CHECK_EQ(t.replace(65535, 65537, "xyz"), EditStatus::Ok);
+  auto snap = t.snapshot(4096);
+  CHECK(snap && snap->source);
+  CHECK(t.load(memory_source("")));
+  CHECK(platform::write_file(path, "external"));
+  CHECK(std::filesystem::remove(path));
+  if (!snap || !snap->source) return;
+  std::string bytes(original.size() + 1, '?');
+  CHECK(snap->source->read_at(0, bytes));
+  CHECK_EQ(bytes, original.substr(0, 65535) + "xyz" + original.substr(65537));
+}
