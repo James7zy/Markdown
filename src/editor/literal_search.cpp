@@ -1,7 +1,88 @@
 #include "editor/literal_search.hpp"
 
+#include <algorithm>
+#include <vector>
+
+#include "buffer/utf8.hpp"
+
 namespace markdow {
-FindResult find_literal(const ByteSource&, FindOrigin, std::string_view, bool, bool, const std::atomic_bool&) {
-  return {FindState::Invalid};
+namespace {
+char lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
+}  // namespace
+
+FindResult find_literal(const ByteSource& source, FindOrigin origin, std::string_view needle,
+                        bool match_case, bool forward, const std::atomic_bool& stop) {
+  if (stop.load()) return {FindState::Cancelled};
+  const uint64_t size = source.size();
+  const uint64_t first = origin.content_start;
+  const uint64_t start = std::min(origin.caret, origin.anchor);
+  const uint64_t n = needle.size();
+  if (!n || start < first || std::max(origin.caret, origin.anchor) > size || !is_valid_utf8(needle))
+    return {FindState::Invalid};
+  if (n > size - first) return {FindState::NotFound};
+
+  // Reverse the pattern as well as the scan to stop at the nearest previous hit.
+  std::string pattern(needle);
+  if (!forward) std::reverse(pattern.begin(), pattern.end());
+  if (!match_case) for (auto& c : pattern) c = lower(c);
+  std::vector<size_t> prefix(n);
+  const auto advance = [&](size_t matched, char c) {
+    while (matched && pattern[matched] != c) matched = prefix[matched - 1];
+    return matched + (pattern[matched] == c);
+  };
+  for (size_t i = 1; i < n; ++i) prefix[i] = advance(prefix[i - 1], pattern[i]);
+
+  // Candidate starts in [lo, hi) need bytes [lo, hi + n - 1). Keep KMP state across reads.
+  char block[65536];
+  const auto scan = [&](uint64_t lo, uint64_t hi) -> FindResult {
+    if (lo == hi) return {FindState::NotFound};
+    uint64_t end = hi + (n - 1);
+    size_t matched = 0;
+    while (lo < end) {
+      const size_t count = std::min<uint64_t>(sizeof block, end - lo);
+      const uint64_t base = forward ? lo : end - count;
+      if (stop.load()) return {FindState::Cancelled};
+      const bool ok = source.read_at(base, {block, count});
+      if (stop.load()) return {FindState::Cancelled};
+      if (!ok) return {FindState::ReadFailed};
+      for (size_t i = 0; i < count; ++i) {
+        const size_t j = forward ? i : count - 1 - i;
+        matched = advance(matched, match_case ? block[j] : lower(block[j]));
+        if (matched != n) continue;
+        const uint64_t at = forward ? base + j + 1 - n : base + j;
+        matched = prefix[n - 1];
+        // Valid UTF-8 already ensures character boundaries. Check only ambiguous CRLF edges.
+        const auto neighbor = [&](uint64_t pos, char& c) {
+          if (pos >= base && pos - base < count) {
+            c = block[pos - base];
+            return true;
+          }
+          return !stop.load() && source.read_at(pos, {&c, 1});
+        };
+        char c;
+        if (at > first && needle.front() == '\n') {
+          const bool read = neighbor(at - 1, c);
+          if (stop.load()) return {FindState::Cancelled};
+          if (!read) return {FindState::ReadFailed};
+          if (c == '\r') continue;
+        }
+        if (at + n < size && needle.back() == '\r') {
+          const bool read = neighbor(at + n, c);
+          if (stop.load()) return {FindState::Cancelled};
+          if (!read) return {FindState::ReadFailed};
+          if (c == '\n') continue;
+        }
+        return {FindState::Found, at};
+      }
+      if (forward) lo += count;
+      else end -= count;
+    }
+    return {FindState::NotFound};
+  };
+  const uint64_t limit = size - n + 1;
+  const uint64_t split = std::min(limit, start + (forward && origin.caret != origin.anchor));
+  auto result = forward ? scan(split, limit) : scan(first, split);
+  if (result.state == FindState::NotFound) result = forward ? scan(first, split) : scan(split, limit);
+  return stop.load() ? FindResult{FindState::Cancelled} : result;
 }
 }  // namespace markdow

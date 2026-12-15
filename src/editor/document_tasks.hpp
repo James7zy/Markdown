@@ -33,6 +33,8 @@ class DocumentTasks {
 
   // Replace queued and cancel active work of the same kind. Pass nullopt only for untitled documents.
   bool request(TaskKind kind, Disk saved_disk, Work work);
+  // Invalid queries supersede previous searches too. A moved selection reports SelectionChanged.
+  // The callback runs only on publication, and must obey the same rules as Publish.
   using FindDone = std::move_only_function<void(FindState) noexcept>;
   bool request_find(Disk saved_disk, std::string_view needle, bool match_case, bool forward, FindDone done);
   void cancel(TaskKind kind);

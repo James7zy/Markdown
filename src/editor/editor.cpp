@@ -5,13 +5,13 @@
 
 #include "buffer/utf8.hpp"
 #include "editor/recovery.hpp"
+#include "editor/literal_search.hpp"
 
 namespace markdow {
 
 namespace {
 
 bool is_continuation(char c) { return (static_cast<unsigned char>(c) & 0xC0) == 0x80; }
-char ascii_lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
 bool is_word(char c) {
   const auto u = static_cast<unsigned char>(c);
   return u >= 0x80 || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
@@ -327,56 +327,22 @@ bool Editor::redo() {
 // ---- search ----------------------------------------------------------------------------------
 
 bool Editor::find(std::string_view needle, bool match_case, bool forward) {
-  const uint64_t size = buf_->size();
-  const uint64_t n = needle.size();
-  if (n == 0 || n > size - content_start_ || !is_valid_utf8(needle)) return false;
-  const uint64_t last = size - n;  // last possible match start
-  const auto eq = [match_case](char a, char b) { return match_case ? a == b : ascii_lower(a) == ascii_lower(b); };
-  // "\r\n" is one character: a match may not start or end between its two bytes.
-  const auto whole = [&](uint64_t at) { return !inside_crlf(at) && !inside_crlf(at + n); };
-  // First / last match starting in [from, to]: chunks of kScanChunk starts, each read with n - 1 bytes of tail.
-  const auto scan = [&](uint64_t from, uint64_t to) -> std::optional<uint64_t> {
-    if (forward) {
-      for (uint64_t at = from; at <= to; at += kScanChunk) {
-        const uint64_t hi = std::min(to, at + kScanChunk - 1);  // last start in this chunk
-        const std::string s = buf_->read(at, hi + n);
-        for (auto it = s.begin();; ++it) {
-          it = std::search(it, s.end(), needle.begin(), needle.end(), eq);
-          if (it == s.end()) break;
-          if (whole(at + static_cast<uint64_t>(it - s.begin()))) return at + static_cast<uint64_t>(it - s.begin());
-        }
-      }
-    } else {
-      for (uint64_t end = to + 1; end > from;) {  // starts in [lo, end)
-        const uint64_t lo = end - from > kScanChunk ? end - kScanChunk : from;
-        std::string s = buf_->read(lo, end - 1 + n);
-        while (s.size() >= n) {
-          const auto it = std::find_end(s.begin(), s.end(), needle.begin(), needle.end(), eq);
-          if (it == s.end()) break;
-          const uint64_t hit = lo + static_cast<uint64_t>(it - s.begin());
-          if (whole(hit)) return hit;
-          s.resize(static_cast<size_t>(hit - lo) + n - 1);  // look only at earlier starts
-        }
-        end = lo;
-      }
-    }
-    return std::nullopt;
+  struct Source final : ByteSource {
+    explicit Source(const TextBuffer& b) : buffer(b) {}
+    uint64_t size() const override { return buffer.size(); }
+    bool read_at(uint64_t pos, std::span<char> out) const override { return buffer.read_exact(pos, out); }
+    const TextBuffer& buffer;
   };
-  std::optional<uint64_t> hit;
-  if (forward) {
-    const uint64_t from = has_selection() ? sel_start() + 1 : caret_;
-    if (from <= last) hit = scan(from, last);
-    if (!hit && from > content_start_) hit = scan(content_start_, std::min(last, from - 1));  // wrap around once
-  } else {
-    const uint64_t start = sel_start();
-    if (start > content_start_) hit = scan(content_start_, std::min(last, start - 1));
-    if (!hit && start <= last) hit = scan(start, last);  // wrap around once
-  }
-  if (!hit) return false;
-  anchor_ = *hit;
-  caret_ = *hit + n;
-  column_valid_ = false;
+  const auto result = find_literal(Source(*buf_), {content_start_, anchor_, caret_}, needle, match_case, forward, {});
+  if (result.state != FindState::Found) return false;
+  select_match(result.offset, needle.size());
   return true;
+}
+
+void Editor::select_match(uint64_t at, uint64_t length) noexcept {
+  anchor_ = at;
+  caret_ = at + length;
+  column_valid_ = false;
 }
 
 bool Editor::goto_line(uint64_t line1) {

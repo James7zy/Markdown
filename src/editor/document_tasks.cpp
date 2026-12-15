@@ -1,5 +1,7 @@
 #include "editor/document_tasks.hpp"
 
+#include "buffer/utf8.hpp"
+
 namespace markdow {
 namespace {
 bool matches(const DocumentTasks::Disk& saved, const DocumentTasks::Disk& now) {
@@ -26,7 +28,23 @@ bool DocumentTasks::request(TaskKind kind, Disk saved_disk, Work work) {
   return true;
 }
 
-bool DocumentTasks::request_find(Disk, std::string_view, bool, bool, FindDone) { return false; }
+bool DocumentTasks::request_find(Disk saved_disk, std::string_view needle, bool match_case, bool forward,
+                                 FindDone done) {
+  cancel(TaskKind::Search);
+  if (!done || needle.empty() || needle.size() > 65536 || !is_valid_utf8(needle)) return false;
+  const FindOrigin origin{editor_.content_start(), editor_.anchor(), editor_.caret()};
+  return request(TaskKind::Search, saved_disk,
+                 [this, origin, query = std::string(needle), match_case, forward, done = std::move(done)]
+                 (const ByteSource& source, const std::atomic_bool& stop) mutable -> Publish {
+    const auto r = find_literal(source, origin, query, match_case, forward, stop);
+    return [this, origin, r, n = query.size(), done = std::move(done)]() mutable noexcept {
+      if (editor_.anchor() != origin.anchor || editor_.caret() != origin.caret)
+        return done(FindState::SelectionChanged);
+      if (r.state == FindState::Found) editor_.select_match(r.offset, n);
+      done(r.state);
+    };
+  });
+}
 
 void DocumentTasks::cancel(TaskKind kind) {
   if (active_ && active_->kind == kind) cancelled_ = true;

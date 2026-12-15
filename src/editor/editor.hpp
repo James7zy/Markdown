@@ -115,6 +115,8 @@ class Editor {
   LineEnding line_ending() const { return eol_; }
 
  private:
+  friend class DocumentTasks;
+  void select_match(uint64_t at, uint64_t length) noexcept;
   struct Change {
     uint64_t start;
     uint64_t removed_len;
