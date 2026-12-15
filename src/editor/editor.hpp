@@ -50,10 +50,9 @@ class Editor {
 
   // Editing thread only. Pass the saved version on capture, the freshly checked version
   // before publishing, and nullopt only for an untitled document.
-  std::expected<DocumentSnapshot, SnapshotError> snapshot(uint64_t, std::optional<platform::FileVersion>) {
-    return std::unexpected(SnapshotError::Unsupported);
-  }
-  bool is_current(const DocumentSnapshot&, std::optional<platform::FileVersion>) const { return false; }
+  std::expected<DocumentSnapshot, SnapshotError> snapshot(uint64_t budget,
+                                                          std::optional<platform::FileVersion> saved_disk);
+  bool is_current(const DocumentSnapshot& view, std::optional<platform::FileVersion> disk_now) const;
 
   // Byte offsets include the original UTF-8 signature. User operations start after it.
   uint64_t content_start() const { return content_start_; }
@@ -98,7 +97,10 @@ class Editor {
   HistoryStorage history_bytes() const;
 
   bool dirty() const { return version_ != saved_version_; }
-  void mark_saved() { saved_version_ = version_; }
+  void mark_saved() {
+    saved_version_ = version_;
+    ++revision_;  // Save As can change the disk binding without changing any text.
+  }
   LineEnding line_ending() const { return eol_; }
 
  private:
@@ -130,6 +132,8 @@ class Editor {
   LineEnding eol_ = LineEnding::Lf;
   std::vector<Change> undo_;
   std::vector<Change> redo_;  // version_before: the version the redo restores
+  std::weak_ptr<const ByteSource> active_snapshot_;
+  uint64_t revision_ = 0;  // Monotonic across edits, history navigation and document changes.
   uint64_t version_ = 0;
   uint64_t next_version_ = 1;
   uint64_t saved_version_ = 0;

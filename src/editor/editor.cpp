@@ -55,6 +55,7 @@ void Editor::reset_state(LineEnding eol) {
   std::vector<Change>().swap(undo_);
   std::vector<Change>().swap(redo_);
   version_ = saved_version_ = 0;
+  ++revision_;
 }
 
 Editor::HistoryStorage Editor::history_bytes() const {
@@ -72,6 +73,23 @@ bool Editor::open(std::shared_ptr<const ByteSource> src) {
   buf_ = std::move(candidate);
   reset_state(last_open_.first_break_crlf ? LineEnding::CrLf : LineEnding::Lf);
   return true;
+}
+
+std::expected<DocumentSnapshot, SnapshotError> Editor::snapshot(
+    uint64_t budget, std::optional<platform::FileVersion> saved_disk) {
+  // Outstanding readers keep their slot across a reload, even if the result has gone stale.
+  if (!active_snapshot_.expired()) return std::unexpected(SnapshotError::Busy);
+  auto bytes = buf_->snapshot(budget);
+  if (!bytes) return std::unexpected(bytes.error());
+  active_snapshot_ = bytes->source;
+  return DocumentSnapshot(std::move(*bytes), revision_, saved_disk);
+}
+
+bool Editor::is_current(const DocumentSnapshot& view, std::optional<platform::FileVersion> disk_now) const {
+  if (view.revision() != revision_ || !view.bytes().source || active_snapshot_.lock() != view.bytes().source)
+    return false;
+  if (!view.disk()) return !disk_now;
+  return disk_now && disk_now->state == platform::FileState::Present && view.disk()->matches(*disk_now);
 }
 
 // ---- positions -------------------------------------------------------------------------------
@@ -221,6 +239,7 @@ EditResult Editor::replace(uint64_t start, uint64_t end, std::string_view text) 
   undo_.push_back({start, end - start, text.size(), version_});
   redo_.clear();
   version_ = next_version_++;
+  ++revision_;
   const uint64_t at = start + text.size();
   place(inside_crlf(at) ? at - 1 : at, false);
   return EditResult::Ok;
@@ -261,6 +280,7 @@ bool Editor::undo() {
   undo_.pop_back();
   redo_.push_back({c.start, c.removed_len, c.inserted_len, version_});
   version_ = c.version_before;
+  ++revision_;
   const uint64_t at = c.start + c.removed_len;
   place(inside_crlf(at) ? at - 1 : at, false);
   return true;
@@ -272,6 +292,7 @@ bool Editor::redo() {
   redo_.pop_back();
   undo_.push_back({c.start, c.removed_len, c.inserted_len, version_});
   version_ = c.version_before;
+  ++revision_;
   const uint64_t at = c.start + c.inserted_len;
   place(inside_crlf(at) ? at - 1 : at, false);
   return true;
