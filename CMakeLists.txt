@@ -20,11 +20,13 @@ target_include_directories(markdow_core PUBLIC src)
 
 # L3: OS-neutral editor core over a TextBuffer (ADR-0005 §5)
 add_library(markdow_editor STATIC
+  src/editor/document_tasks.cpp
   src/editor/document_source.cpp
   src/editor/editor.cpp
   src/editor/recovery.cpp
   src/editor/line_text.cpp)
-target_link_libraries(markdow_editor PUBLIC markdow_core)
+find_package(Threads REQUIRED)
+target_link_libraries(markdow_editor PUBLIC markdow_core Threads::Threads)
 
 # L1: platform backend selected by target OS, never by #ifdef in core code
 if(WIN32)

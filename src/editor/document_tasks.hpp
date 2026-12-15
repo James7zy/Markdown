@@ -1,5 +1,7 @@
 #pragma once
+#include <array>
 #include <atomic>
+#include <thread>
 #include <functional>
 
 #include "editor/editor.hpp"
@@ -14,17 +16,51 @@ struct TaskEvent {
   std::optional<SnapshotError> error{};
 };
 
+// One editing thread owns this queue and its editor. Destroy the queue first.
+// Only Work runs on the worker. Its arguments are borrowed for the duration of the call.
+// Work must check the stop flag between chunks and never wait for the editing thread.
 class DocumentTasks {
  public:
   using Disk = std::optional<platform::FileVersion>;
   using Publish = std::move_only_function<void() noexcept>;
   using Work = std::move_only_function<Publish(const ByteSource&, const std::atomic_bool&)>;
-  DocumentTasks(Editor&, uint64_t) {}
-  bool request(TaskKind, Disk, Work) { return false; }
-  void cancel(TaskKind) {}
-  void cancel_all() {}
-  size_t pending() const { return 0; }
-  bool ready() const { return false; }
-  TaskEvent pump(bool, Disk) { return {TaskState::Idle}; }
+
+  DocumentTasks(Editor& editor, uint64_t snapshot_budget);
+  ~DocumentTasks();
+  DocumentTasks(const DocumentTasks&) = delete;
+  DocumentTasks& operator=(const DocumentTasks&) = delete;
+
+  // Replace queued and cancel active work of the same kind. Pass nullopt only for untitled documents.
+  bool request(TaskKind kind, Disk saved_disk, Work work);
+  void cancel(TaskKind kind);
+  void cancel_all();
+  size_t pending() const;
+  bool ready() const;
+  // Check for input first. Otherwise dispatch or collect at most one task, with freshly checked disk metadata.
+  TaskEvent pump(bool input_pending, Disk disk_now);
+
+ private:
+  struct Request {
+    uint64_t revision;
+    Disk disk;
+    Work work;
+  };
+  struct Active {
+    TaskKind kind;
+    DocumentSnapshot view;
+    Work work;
+    Publish publish;
+    bool stale = false;
+  };
+  enum class Phase { Idle, Running, Ready, Closing };
+  void run();
+
+  Editor& editor_;
+  uint64_t budget_;
+  std::array<std::optional<Request>, 3> pending_;
+  std::optional<Active> active_;
+  std::atomic_bool cancelled_{false};
+  std::atomic<Phase> phase_{Phase::Idle};
+  std::thread worker_;
 };
 }  // namespace markdow
