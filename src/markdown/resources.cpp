@@ -46,11 +46,19 @@ std::string unescape(View text) {
     result += c;
   }
   if (!is_valid_utf8(result)) throw E::InvalidTarget;
+  // In valid UTF-8, C1 controls are exactly C2 80 through C2 9F.
+  for (size_t i = 1; i < result.size(); ++i)
+    if (result[i - 1] == '\xc2' && static_cast<unsigned char>(result[i]) <= 0x9f) throw E::InvalidTarget;
   return result;
 }
 
 void check_web(View raw, size_t prefix) {
   if (raw.find_first_of(" \\<>\"") != View::npos) throw E::Blocked;
+  // Unicode White_Space outside ASCII and the controls checked by unescape().
+  for (View space :
+       {"\u00a0", "\u1680", "\u2000", "\u2001", "\u2002", "\u2003", "\u2004", "\u2005", "\u2006", "\u2007",
+        "\u2008", "\u2009", "\u200a", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000"})
+    if (raw.contains(space)) throw E::Blocked;
   auto rest = raw.substr(prefix);
   auto authority = rest.substr(0, rest.find_first_of("/?#"));
   auto colon = authority.find(':');
@@ -75,7 +83,7 @@ void check_web(View raw, size_t prefix) {
     host.remove_prefix(dot + 1);
   }
   // Validate escapes only. Decoding a reserved character could change the URI.
-  unescape(rest.substr(authority.size()));
+  if (unescape(rest.substr(authority.size())).contains('\\')) throw E::Blocked;
 }
 
 bool device(View name) {
