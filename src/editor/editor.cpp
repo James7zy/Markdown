@@ -55,6 +55,7 @@ void Editor::reset_state(LineEnding eol) {
   std::vector<Change>().swap(undo_);
   std::vector<Change>().swap(redo_);
   version_ = saved_version_ = 0;
+  last_edit_.reset();
   ++revision_;
 }
 
@@ -239,6 +240,7 @@ EditResult Editor::replace(uint64_t start, uint64_t end, std::string_view text) 
   undo_.push_back({start, end - start, text.size(), version_});
   redo_.clear();
   version_ = next_version_++;
+  last_edit_ = EditSpan{start, end - start, text.size()};
   ++revision_;
   const uint64_t at = start + text.size();
   place(inside_crlf(at) ? at - 1 : at, false);
@@ -281,6 +283,7 @@ bool Editor::undo() {
   redo_.push_back({c.start, c.removed_len, c.inserted_len, version_});
   version_ = c.version_before;
   ++revision_;
+  last_edit_ = EditSpan{c.start, c.inserted_len, c.removed_len};
   const uint64_t at = c.start + c.removed_len;
   place(inside_crlf(at) ? at - 1 : at, false);
   return true;
@@ -293,6 +296,7 @@ bool Editor::redo() {
   undo_.push_back({c.start, c.removed_len, c.inserted_len, version_});
   version_ = c.version_before;
   ++revision_;
+  last_edit_ = EditSpan{c.start, c.removed_len, c.inserted_len};
   const uint64_t at = c.start + c.inserted_len;
   place(inside_crlf(at) ? at - 1 : at, false);
   return true;

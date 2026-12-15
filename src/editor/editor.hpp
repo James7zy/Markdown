@@ -39,6 +39,12 @@ class DocumentSnapshot {
 
 class Editor {
  public:
+  struct EditSpan {
+    uint64_t start, removed, inserted;
+  };
+  uint64_t revision() const { return revision_; }
+  const std::optional<EditSpan>& last_edit() const { return last_edit_; }
+
   // A fresh buffer lets open() commit only after every source read succeeds.
   using BufferFactory = std::function<std::unique_ptr<TextBuffer>()>;
   explicit Editor(BufferFactory make_buffer);
@@ -99,6 +105,7 @@ class Editor {
   bool dirty() const { return version_ != saved_version_; }
   void mark_saved() {
     saved_version_ = version_;
+    last_edit_.reset();
     ++revision_;  // Save As can change the disk binding without changing any text.
   }
   LineEnding line_ending() const { return eol_; }
@@ -133,6 +140,7 @@ class Editor {
   std::vector<Change> undo_;
   std::vector<Change> redo_;  // version_before: the version the redo restores
   std::weak_ptr<const ByteSource> active_snapshot_;
+  std::optional<EditSpan> last_edit_;
   uint64_t revision_ = 0;  // Monotonic across edits, history navigation and document changes.
   uint64_t version_ = 0;
   uint64_t next_version_ = 1;
