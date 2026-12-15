@@ -20,3 +20,4 @@
 - [ ] 在 src/editor/document_open.hpp 和 src/editor/document_open.cpp 加入最小空桩，CMakeLists.txt 引入 tests/unit/test_document_open.cpp。scripts/build.sh 后 build/markdow-unit document_open 观察失败。
 - [ ] 在 src/buffer/text_input.hpp 与 src/buffer/text_input.cpp 复用流式校验，在 src/buffer/piece_tree.hpp 与 src/buffer/piece_tree.cpp 添加按块建树入口。src/editor/document_open.cpp 实现工作线程、预览、核对与收取，src/editor/editor.hpp 授权受控接管。复跑新增测试和原有文本校验。
 - [ ] scripts/test.sh、scripts/test-windows.sh，记录真实文件计时、独立复验与评审，交接报告、开发说明、CONTEXT 和 Jira。
+- [ ] 在 tests/unit/test_document_open.cpp 纠正 Windows 模拟外部写入的共享条件。保持读取在第二块暂停，验证同一文件被实际截短，复跑全部门禁并由原测试专家复验。
