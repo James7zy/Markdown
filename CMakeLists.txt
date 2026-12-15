@@ -22,6 +22,7 @@ target_include_directories(markdow_core PUBLIC src)
 add_library(markdow_editor STATIC
   src/editor/document_source.cpp
   src/editor/editor.cpp
+  src/editor/recovery.cpp
   src/editor/line_text.cpp)
 target_link_libraries(markdow_editor PUBLIC markdow_core)
 
@@ -94,6 +95,7 @@ add_executable(markdow-unit
   tests/unit/test_piece_tree.cpp
   tests/unit/test_redo.cpp
   tests/unit/test_editor.cpp
+  tests/unit/test_recovery.cpp
   tests/unit/test_line_text.cpp
   tests/unit/test_save.cpp)
 if(WIN32)
