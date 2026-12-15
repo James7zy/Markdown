@@ -18,6 +18,6 @@
 
 ### Task 1: 对照重置前后资源容量
 
-- [ ] tests/unit/test_piece_tree.cpp 和 tests/unit/test_editor.cpp 先重现容量滞留。在 src/buffer/piece_tree.hpp 与 src/editor/editor.hpp 声明只读采样接口，提供可编译空桩。分别验证失败打开、成功打开和显式新建。
-- [ ] src/buffer/piece_tree.cpp 与 src/editor/editor.cpp 在文档重置时释放历史容器，采样直接读 capacity。检查既有 resident_bytes 统计不变。运行 scripts/test.sh 与 scripts/test-windows.sh。
-- [ ] 复跑 10 万次样本，独立复核后记录分项数据、上限和未覆盖资源。
+- [x] tests/unit/test_piece_tree.cpp 和 tests/unit/test_editor.cpp 先重现容量滞留。在 src/buffer/piece_tree.hpp 与 src/editor/editor.hpp 声明只读采样接口，提供可编译空桩。分别验证失败打开、成功打开和显式新建。
+- [x] src/buffer/piece_tree.cpp 与 src/editor/editor.cpp 在文档重置时释放历史容器，采样直接读 capacity。检查既有 resident_bytes 统计不变。运行 scripts/test.sh 与 scripts/test-windows.sh。
+- [x] 复跑 10 万次样本，独立复核后记录分项数据、上限和未覆盖资源。
