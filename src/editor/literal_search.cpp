@@ -8,10 +8,9 @@
 namespace markdow {
 namespace {
 char lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
-}  // namespace
 
-FindResult find_literal(const ByteSource& source, FindOrigin origin, std::string_view needle,
-                        bool match_case, bool forward, const std::atomic_bool& stop) {
+FindResult search(const ByteSource& source, FindOrigin origin, std::string_view needle,
+                  bool match_case, bool forward, const std::atomic_bool& stop, std::vector<uint64_t>* hits) {
   if (stop.load()) return {FindState::Cancelled};
   const uint64_t size = source.size();
   const uint64_t first = origin.content_start;
@@ -78,17 +77,35 @@ FindResult find_literal(const ByteSource& source, FindOrigin origin, std::string
           if (!read) return {FindState::ReadFailed};
           if (c == '\n') continue;
         }
-        return {FindState::Found, at};
+        if (!hits) return {FindState::Found, at};
+        if (hits->size() == (1u << 20)) return {FindState::BudgetExceeded};
+        hits->push_back(at);
+        matched = 0;  // Resume after the match, never inside it.
       }
       if (forward) lo += count;
       else end -= count;
     }
-    return {FindState::NotFound};
+    return {hits && !hits->empty() ? FindState::Found : FindState::NotFound};
   };
   const uint64_t limit = size - n + 1;
   const uint64_t split = std::min(limit, start + (forward && origin.caret != origin.anchor));
   auto result = forward ? scan(split, limit) : scan(first, split);
   if (result.state == FindState::NotFound) result = forward ? scan(first, split) : scan(split, limit);
   return stop.load() ? FindResult{FindState::Cancelled} : result;
+}
+}  // namespace
+
+FindResult find_literal(const ByteSource& source, FindOrigin origin, std::string_view needle,
+                        bool match_case, bool forward, const std::atomic_bool& stop) {
+  return search(source, origin, needle, match_case, forward, stop, nullptr);
+}
+
+FindState find_all_literals(const ByteSource& source, uint64_t content_start, std::string_view needle,
+                            bool match_case, const std::atomic_bool& stop, std::vector<uint64_t>& hits) {
+  hits.clear();
+  std::vector<uint64_t> pending;
+  const auto r = search(source, {content_start, content_start, content_start}, needle, match_case, true, stop, &pending);
+  if (r.state == FindState::Found) hits = std::move(pending);
+  return r.state;
 }
 }  // namespace markdow

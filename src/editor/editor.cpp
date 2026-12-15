@@ -259,19 +259,27 @@ EditResult Editor::replace(uint64_t start, uint64_t end, std::string_view text) 
   if (start < content_start_) return EditResult::Rejected;
   if (start == end && text.empty()) return EditResult::NoChange;
   if (buf_->replace(start, end, text) != EditStatus::Ok) return EditResult::Rejected;
-  undo_.push_back({start, end - start, text.size(), version_});
+  const uint64_t at = start + text.size();
+  record_change({start, end - start, text.size()}, inside_crlf(at) ? at - 1 : at);
+  return EditResult::Ok;
+}
+
+void Editor::record_change(EditSpan span, uint64_t caret) {
+  undo_.push_back({span.start, span.removed, span.inserted, version_});
   redo_.clear();
   version_ = next_version_++;
-  last_edit_ = EditSpan{start, end - start, text.size()};
+  last_edit_ = span;
   ++revision_;
-  const uint64_t at = start + text.size();
-  place(inside_crlf(at) ? at - 1 : at, false);
-  return EditResult::Ok;
+  place(caret, false);
+}
+
+std::string Editor::normalise(std::string_view text) const {
+  return normalise_breaks(text, eol_ == LineEnding::CrLf ? "\r\n" : "\n");
 }
 
 EditResult Editor::insert(std::string_view text) {
   if (text.size() > kMaxPasteBytes || !is_valid_utf8(text)) return EditResult::Rejected;
-  const std::string norm = normalise_breaks(text, eol_ == LineEnding::CrLf ? "\r\n" : "\n");
+  const std::string norm = normalise(text);
   if (norm.size() > kMaxPasteBytes) return EditResult::Rejected;
   return replace(sel_start(), sel_end(), norm);
 }

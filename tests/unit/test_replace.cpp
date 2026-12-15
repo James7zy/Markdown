@@ -210,3 +210,63 @@ TEST(literal_replace_seeded_reference_with_prior_edits) {
     CHECK(e.redo() && c.text() == want && e.undo() && e.undo() && c.text() == original);
   }
 }
+
+TEST(literal_replace_patch_belongs_to_one_tree_and_version) {
+  PieceTree a(1), b(1);
+  CHECK(a.load(memory_source("a\rXY\n中")) && b.load(memory_source("a\rXY\n中")));
+  auto view = a.snapshot(4096);
+  if (!view) { CHECK(false); return; }
+  const auto prepare = [&](uint64_t at, uint64_t n) {
+    return PieceTree::prepare_patch(*view->source, std::array{at}, n, "", {}, 4096);
+  };
+  CHECK(!prepare(6, 1) && !prepare(5, 1));
+  auto patch = prepare(2, 2);
+  auto other = prepare(2, 1);
+  CHECK(patch && other);
+  if (!patch || !other) return;
+  CHECK(!b.commit(std::move(*patch)) && b.read(0, b.size()) == "a\rXY\n中");
+  CHECK(patch->caret() == 1 && a.commit(std::move(*patch)));
+  CHECK(!a.commit(std::move(*patch)) && a.read(0, a.size()) == "a\r\n中");
+  CHECK(a.undo() == EditStatus::Ok && !a.commit(std::move(*other)));
+  CHECK(a.redo() == EditStatus::Ok && a.read(0, a.size()) == "a\r\n中");
+}
+
+TEST(literal_replace_cancel_during_read_and_reject_late_patch_failure) {
+  struct Paused final : ByteSource {
+    mutable std::atomic_bool pause{}, inside{};
+    mutable size_t reads = 0;
+    size_t fail_on = 0;
+    uint64_t size() const override { return block + 3; }
+    bool read_at(uint64_t at, std::span<char> out) const override {
+      if (pause) {
+        inside = true;
+        pause.wait(true);
+      }
+      if (++reads == fail_on) return false;
+      std::fill(out.begin(), out.end(), 'x');
+      if (at == 0 && !out.empty()) out.front() = 'a';
+      if (at + out.size() == size() && !out.empty()) out.back() = 'a';
+      return true;
+    }
+  };
+  Case c;
+  auto src = std::make_shared<Paused>();
+  CHECK(c.editor.open(src));
+  src->pause = true;
+  CHECK(c.queue("a", "z") && c.tasks.pump(false, {}).state == S::Started);
+  auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!src->inside && std::chrono::steady_clock::now() < until) std::this_thread::yield();
+  CHECK(src->inside);
+  c.tasks.cancel(TaskKind::Search);
+  src->pause = false;
+  src->pause.notify_all();
+  while (!c.tasks.ready() && std::chrono::steady_clock::now() < until) std::this_thread::yield();
+  if (!c.tasks.ready()) { CHECK(false); return; }
+  CHECK(c.tasks.pump(false, {}).state == S::Cancelled && !c.report);
+  src->reads = 0;
+  src->fail_on = 4;  // Finish scanning, fail in the second block of the prepared tree.
+  CHECK(c.queue("a", "z") && c.ready() && c.publish(R::ReadFailed));
+  CHECK(!c.editor.dirty() && !c.editor.undo() && c.text() == "a" + std::string(block + 1, 'x') + "a");
+  CHECK(c.queue("a", "z") && c.ready() && c.publish(R::Replaced, 2));
+  CHECK(c.text() == "z" + std::string(block + 1, 'x') + "z");
+}

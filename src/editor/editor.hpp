@@ -125,6 +125,8 @@ class Editor {
     uint64_t version_before;
   };
 
+  std::string normalise(std::string_view text) const;
+  void record_change(EditSpan span, uint64_t caret);
   EditResult replace(uint64_t start, uint64_t end, std::string_view text);
   bool inside_crlf(uint64_t pos) const;  // strictly between the "\r" and "\n" of a pair
   uint64_t prev_char(uint64_t pos) const;

@@ -1,6 +1,7 @@
 // Piece Tree candidate (spec MKD-59, ADR-0003): pieces reference the source file or an append-only add buffer,
 // kept in an implicit treap augmented with subtree byte and newline counts. The source is never copied whole.
 #pragma once
+#include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
@@ -11,8 +12,16 @@ namespace markdow {
 
 class PieceTree final : public TextBuffer {
  public:
-  // block_size: initial piece size and read-cache block; tests use tiny blocks to create many pieces.
   class Builder;
+  class Patch;
+  enum class PatchError { Invalid, ReadFailed, Cancelled, BudgetExceeded };
+  // Build only on an immutable PieceTree snapshot. Offsets are sorted, non-overlapping UTF-8 matches.
+  static std::expected<Patch, PatchError> prepare_patch(const ByteSource& snapshot, std::span<const uint64_t> hits,
+      uint64_t removed, std::string replacement, const std::atomic_bool& stop, uint64_t node_budget);
+  // Only the originating, still-current tree may consume this patch. No source reads.
+  bool commit(Patch&& patch);
+
+  // block_size: initial piece size and read-cache block; tests use tiny blocks to create many pieces.
   explicit PieceTree(uint64_t block_size = 64u << 10);
   ~PieceTree() override;
   PieceTree(const PieceTree&) = delete;
@@ -74,12 +83,26 @@ class PieceTree final : public TextBuffer {
   std::shared_ptr<const ByteSource> src_;
   std::string add_;
   Tree root_;
+  std::weak_ptr<const int> snapshot_key_;
   std::vector<UndoRecord> undo_;
   std::vector<UndoRecord> redo_;
   uint64_t nodes_ = 0;
   uint64_t prio_state_ = 0x2545F4914F6CDD1Dull;
   mutable uint64_t cache_block_ = UINT64_MAX;
   mutable std::string cache_;
+};
+
+class PieceTree::Patch {
+ public:
+  bool changed() const { return changed_; }
+  uint64_t caret() const { return caret_; }
+
+ private:
+  friend class PieceTree;
+  std::shared_ptr<const int> key_;
+  std::unique_ptr<PieceTree> staged_;
+  uint64_t start_ = 0, length_ = 0, caret_ = 0;
+  bool changed_ = false;
 };
 
 // Count newlines while copying blocks, before the private byte source can be opened.

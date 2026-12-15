@@ -120,6 +120,7 @@ PieceTree::Tree PieceTree::merge(Tree a, Tree b) {
 }
 
 void PieceTree::reset() {
+  snapshot_key_.reset();
   root_.reset();
   std::vector<UndoRecord>().swap(undo_);
   std::vector<UndoRecord>().swap(redo_);
@@ -206,6 +207,7 @@ EditStatus PieceTree::replace(uint64_t start, uint64_t end, std::string_view byt
 }
 
 PieceTree::UndoRecord PieceTree::swap(UndoRecord r) {
+  snapshot_key_.reset();
   const uint64_t len = bytes_of(r.other.get());
   auto [left, rest] = split(std::move(root_), r.start);
   auto [cur, right] = split(std::move(rest), r.cur_len);
@@ -320,13 +322,15 @@ namespace {
 struct Run {
   uint64_t start;
   uint64_t offset;
-  bool added;
+  uint64_t live_add;  // UINT64_MAX for original file bytes; offset otherwise
 };
 
 struct SnapshotSource final : ByteSource {
   std::shared_ptr<const ByteSource> original;
   std::unique_ptr<Run[]> runs;
   std::unique_ptr<char[]> additions;
+  std::shared_ptr<const int> key;
+  uint64_t add_end = 0, priority = 0;
   uint64_t count = 0;
   uint64_t length = 0;
 
@@ -342,7 +346,7 @@ struct SnapshotSource final : ByteSource {
       const uint64_t limit = run + 1 == end ? length : (run + 1)->start;
       const auto n = std::min<uint64_t>(limit - offset, out.size());
       const auto from = run->offset + (offset - run->start);
-      if (run->added) {
+      if (run->live_add != UINT64_MAX) {
         std::memcpy(out.data(), additions.get() + from, n);
       } else if (!original->read_at(from, out.first(n))) {
         return false;
@@ -380,12 +384,16 @@ std::expected<BufferSnapshot, SnapshotError> PieceTree::snapshot(uint64_t budget
 
   try {
     auto view = std::make_shared<SnapshotSource>();
+    view->key = snapshot_key_.lock();
+    if (!view->key) snapshot_key_ = view->key = std::make_shared<const int>(0);
+    view->add_end = add_.size();
+    view->priority = prio_state_;
     if (count) view->runs = std::make_unique_for_overwrite<Run[]>(count);
     if (added) view->additions = std::make_unique_for_overwrite<char[]>(added);
     if (size() > added) view->original = src_;
     uint64_t cursor = 0;
     walk(walk, root_.get(), [&](const Piece& p) {
-      view->runs[view->count++] = {view->length, p.added ? cursor : p.offset, p.added};
+      view->runs[view->count++] = {view->length, p.added ? cursor : p.offset, p.added ? p.offset : UINT64_MAX};
       if (p.added) {
         std::memcpy(view->additions.get() + cursor, add_.data() + p.offset, p.length);
         cursor += p.length;
@@ -397,6 +405,119 @@ std::expected<BufferSnapshot, SnapshotError> PieceTree::snapshot(uint64_t budget
   } catch (const std::bad_alloc&) {
     return std::unexpected(SnapshotError::AllocationFailed);
   }
+}
+
+std::expected<PieceTree::Patch, PieceTree::PatchError> PieceTree::prepare_patch(
+    const ByteSource& snapshot, std::span<const uint64_t> hits, uint64_t removed, std::string replacement,
+    const std::atomic_bool& stop, uint64_t node_budget) {
+  using E = PatchError;
+  const auto* view = dynamic_cast<const SnapshotSource*>(&snapshot);
+  if (!view || hits.empty() || !removed || !is_valid_utf8(replacement)) return std::unexpected(E::Invalid);
+  uint64_t next = 0;
+  for (auto at : hits) {
+    if (stop.load()) return std::unexpected(E::Cancelled);
+    if (at < next || at > view->length || removed > view->length - at) return std::unexpected(E::Invalid);
+    next = at + removed;
+  }
+  if (replacement.size() > (UINT64_MAX - view->length) / hits.size()) return std::unexpected(E::BudgetExceeded);
+
+  // Include each touched piece in full. This makes both commit splits land on existing boundaries.
+  auto* end = view->runs.get() + view->count;
+  auto containing = [&](uint64_t at) {
+    return std::upper_bound(view->runs.get(), end, at, [](uint64_t pos, const Run& r) { return pos < r.start; }) - 1;
+  };
+  auto run = containing(hits.front());
+  const auto last = containing(next - 1);
+  const auto limit = last + 1 == end ? view->length : (last + 1)->start;
+  Patch patch;
+  patch.key_ = view->key;
+  patch.start_ = run->start;
+  patch.length_ = limit - run->start;
+  patch.staged_ = std::make_unique<PieceTree>();
+  auto& tree = *patch.staged_;
+  tree.prio_state_ = view->priority;
+  tree.add_ = std::move(replacement);
+  const Piece inserted{true, view->add_end, tree.add_.size(), count_lf(tree.add_)};
+  auto append = [&](Piece piece) {
+    if (node_budget < sizeof(Node)) return false;
+    node_budget -= sizeof(Node);
+    auto node = tree.make_node(piece);
+    tree.root_ = merge(std::move(tree.root_), std::move(node));
+    return true;
+  };
+
+  // Cache one logical block, even when each individual gap is only one byte.
+  char block[65536];
+  uint64_t base = 0, high = 0;
+  E error = E::ReadFailed;
+  auto load = [&](uint64_t at) {
+    if (stop.load()) { error = E::Cancelled; return false; }
+    if (base <= at && at < high) return true;
+    base = at - at % sizeof block;
+    high = base + std::min<uint64_t>(view->length - base, sizeof block);
+    return view->read_at(base, std::span(block).first(high - base));
+  };
+  uint64_t pos = patch.start_;
+  char left = 0;
+  auto keep = [&](uint64_t to) {
+    while (pos < to) {
+      if (!load(pos)) return false;
+      while (run + 1 != end && (run + 1)->start <= pos) ++run;
+      const auto until = std::min({to, high, run + 1 == end ? view->length : (run + 1)->start});
+      const bool added = run->live_add != UINT64_MAX;
+      const auto offset = (added ? run->live_add : run->offset) + (pos - run->start);
+      const std::string_view part(block + (pos - base), until - pos);
+      if (!append({added, offset, part.size(), count_lf(part)})) { error = E::BudgetExceeded; return false; }
+      left = part.back();
+      pos = until;
+    }
+    return true;
+  };
+  if (pos && pos == hits.front() && tree.add_.empty()) {
+    if (!load(pos - 1)) return std::unexpected(error);
+    left = block[pos - 1 - base];
+  }
+  for (auto at : hits) {
+    if (!keep(at)) return std::unexpected(error);
+    const auto after = at + removed;
+    if (!load(at)) return std::unexpected(error);
+    if (!is_char_boundary({block, high - base}, at - base)) return std::unexpected(E::Invalid);
+    if (removed != tree.add_.size()) patch.changed_ = true;
+    while (!patch.changed_ && pos < after) {
+      if (!load(pos)) return std::unexpected(error);
+      const auto n = std::min(after, high) - pos;
+      patch.changed_ = std::memcmp(block + (pos - base), tree.add_.data() + (pos - at), n) != 0;
+      pos += n;
+    }
+    pos = after;
+    if (pos < view->length) {
+      if (!load(pos)) return std::unexpected(error);
+      if (!is_char_boundary({block, high - base}, pos - base)) return std::unexpected(E::Invalid);
+    }
+    if (inserted.length) {
+      if (!append(inserted)) return std::unexpected(E::BudgetExceeded);
+      left = tree.add_.back();
+    }
+  }
+  patch.caret_ = patch.start_ + tree.size();
+  if (left == '\r' && pos < view->length && block[pos - base] == '\n') --patch.caret_;
+  if (!keep(limit)) return std::unexpected(error);
+  if (stop.load()) return std::unexpected(E::Cancelled);
+  return patch;
+}
+
+bool PieceTree::commit(Patch&& patch) {
+  if (!patch.changed_ || !patch.staged_ || snapshot_key_.lock() != patch.key_) return false;
+  auto& staged = *patch.staged_;
+  // All throwing operations precede the first mutation. Only re-link existing nodes below.
+  if (undo_.size() == undo_.capacity()) undo_.reserve(undo_.size() * 2 + 1);
+  add_.append(staged.add_);
+  nodes_ += staged.nodes_;
+  prio_state_ = staged.prio_state_;
+  undo_.push_back(swap({patch.start_, patch.length_, std::move(staged.root_)}));
+  drop_redo();
+  patch.staged_.reset();
+  return true;
 }
 
 PieceTree::Storage PieceTree::storage_bytes() const {

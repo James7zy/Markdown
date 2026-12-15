@@ -1,5 +1,6 @@
 #include "editor/document_tasks.hpp"
 
+#include "buffer/piece_tree.hpp"
 #include "buffer/utf8.hpp"
 
 namespace markdow {
@@ -46,8 +47,64 @@ bool DocumentTasks::request_find(Disk saved_disk, std::string_view needle, bool 
   });
 }
 
-bool DocumentTasks::request_replace(Disk, std::string_view, std::string_view, bool, bool, ReplaceDone, uint64_t) {
-  return false;
+bool DocumentTasks::request_replace(Disk saved_disk, std::string_view needle, std::string_view replacement,
+                                    bool match_case, bool all, ReplaceDone done, uint64_t node_budget) {
+  cancel(TaskKind::Search);
+  const auto valid = [](std::string_view s) {
+    return s.size() <= 65536 && s.find('\0') == std::string_view::npos && is_valid_utf8(s);
+  };
+  if (!done || needle.empty() || !valid(needle) || !valid(replacement)) return false;
+  const FindOrigin origin{editor_.content_start(), editor_.anchor(), editor_.caret()};
+  return request(TaskKind::Search, saved_disk,
+                 [this, origin, query = std::string(needle), to = editor_.normalise(replacement), match_case,
+                  all, done = std::move(done), node_budget]
+                 (const ByteSource& source, const std::atomic_bool& stop) mutable -> Publish {
+    using R = ReplaceState;
+    const auto finish = [&](R state, uint64_t count = 0) -> Publish {
+      return [done = std::move(done), state, count]() mutable noexcept { done({state, count}); };
+    };
+    std::vector<uint64_t> hits;
+    FindState state;
+    if (all) {
+      state = find_all_literals(source, origin.content_start, query, match_case, stop, hits);
+    } else {
+      const auto at = std::min(origin.anchor, origin.caret);
+      const auto result = find_literal(source, {origin.content_start, at, at}, query, match_case, true, stop);
+      state = result.state;
+      if (state == FindState::Found) hits.push_back(result.offset);
+    }
+    if (state == FindState::NotFound) return finish(R::NotFound);
+    if (state == FindState::ReadFailed) return finish(R::ReadFailed);
+    if (state == FindState::BudgetExceeded) return finish(R::BudgetExceeded);
+    if (state != FindState::Found) return {};
+    if (to.size() > kMaxPasteBytes / hits.size()) return finish(R::BudgetExceeded);
+    const auto removed = hits.back() + query.size() - hits.front();
+    const auto inserted = removed - query.size() * hits.size() + to.size() * hits.size();
+    auto patch = PieceTree::prepare_patch(source, hits, query.size(), std::move(to), stop, node_budget);
+    if (!patch) {
+      using E = PieceTree::PatchError;
+      if (patch.error() == E::BudgetExceeded) return finish(R::BudgetExceeded);
+      if (patch.error() == E::ReadFailed) return finish(R::ReadFailed);
+      return {};
+    }
+    if (!patch->changed()) return finish(R::Unchanged, hits.size());
+    return [this, origin, count = hits.size(), span = Editor::EditSpan{hits.front(), removed, inserted},
+            patch = std::move(*patch), done = std::move(done)]() mutable noexcept {
+      if (editor_.anchor() != origin.anchor || editor_.caret() != origin.caret)
+        return done({R::SelectionChanged});
+      auto* tree = dynamic_cast<PieceTree*>(editor_.buf_.get());
+      const auto caret = patch.caret();
+      try {
+        auto& history = editor_.undo_;
+        if (history.size() == history.capacity()) history.reserve(history.size() * 2 + 1);
+        if (!tree || !tree->commit(std::move(patch))) return done({R::Failed});
+      } catch (const std::exception&) {
+        return done({R::Failed});
+      }
+      editor_.record_change(span, caret);
+      done({R::Replaced, count});
+    };
+  });
 }
 
 void DocumentTasks::cancel(TaskKind kind) {
