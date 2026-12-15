@@ -101,6 +101,9 @@ with zipfile.ZipFile(archive) as z:
     notes = z.read(names[1])
     if not notes.startswith(f"\ufeffmarkdow {version} 内测".encode()) or b"\n" in notes.replace(b"\r\n", b""):
         sys.exit("FAIL: portable instructions version, BOM or line endings")
+    for term in ("Ctrl+H", "后台", "Esc", "一次撤销", "手动保存", "回退"):
+        if term.encode() not in notes:
+            sys.exit(f"FAIL: portable instructions missing {term}")
     z.extractall(work)
 PY
 cmp "$inst/内测说明.txt" "$stage/内测说明.txt"
@@ -109,11 +112,32 @@ echo "PASS: portable ZIP and installed notes match staged version $VERSION"
 # The installed program runs: new document, Chinese text, Save As, byte-exact check.
 wdir=$(winpath "$work" | tr '\\' '/')
 : > "$work/log.txt"  # the self-test appends to an existing log
-printf 'new\ntype 安装后试用\\n第二行\nsaveas %s/try.md\nexpect-dirty 0\nquit\n' "$wdir" > "$work/script.txt"
-"$WINE" "$inst/markdow.exe" --self-test "$(winpath "$work/script.txt")" "$(winpath "$work/log.txt")" >/dev/null 2>&1 || true
+cat >"$work/script.txt" <<CASE
+new
+type 安装猫🙂\n第二行猫🙂
+replace-all 猫🙂|海🌊
+expect-message 已替换 2 处
+expect-text 安装海🌊\n第二行海🌊
+cmd undo
+expect-text 安装猫🙂\n第二行猫🙂
+expect-dirty 1
+cmd redo
+saveas $wdir/try.md
+expect-dirty 0
+new
+open $wdir/try.md
+expect-text 安装海🌊\n第二行海🌊
+quit
+CASE
+rc=0
+timeout 60s "$WINE" "$inst/markdow.exe" --self-test "$(winpath "$work/script.txt")" "$(winpath "$work/log.txt")" >/dev/null 2>&1 || rc=$?
 summary=$(tr -d '\r' < "$work/log.txt" | tail -n1)
-[[ "$summary" == PASS:* ]] || { tr -d '\r' < "$work/log.txt" | grep -v '^ok ' >&2; fail "installed program self-test: $summary"; }
-[[ "$(cat "$work/try.md")" == $'安装后试用\n第二行' ]] || fail "installed program saved wrong bytes"
+[[ $rc -eq 0 && "$summary" == PASS:* ]] || {
+  tr -d '\r' < "$work/log.txt" | grep -v '^ok ' >&2 || true
+  fail "installed program self-test rc=$rc: $summary"
+}
+printf '安装海🌊\n第二行海🌊' | cmp - "$work/try.md" || fail "installed program saved wrong bytes"
+echo "PASS: installed Unicode replace, undo, redo, save and reopen ($summary)"
 
 EXE="$inst/markdow.exe" bash scripts/check-gui-crash.sh "$work" "$wdir"
 EXE="$work/markdow/markdow.exe" bash scripts/check-gui-recovery.sh "$work" "$wdir"
