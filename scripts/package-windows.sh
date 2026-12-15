@@ -28,6 +28,7 @@ setup=dist/markdow-$VERSION-setup.exe
 portable=dist/markdow-$VERSION-portable.zip
 "$MAKENSIS" -V2 -DVERSION="$VERSION" -DSRCDIR="$(realpath "$stage")" -DOUTFILE="$(realpath -m "$setup")" \
   packaging/windows/installer.nsi >/dev/null || fail "makensis failed"
+python3 scripts/check-windows-version.py "$VERSION" "$stage/markdow.exe" "$setup"
 rm -f "$portable"
 python3 - "$portable" "$stage/markdow.exe" "$stage/内测说明.txt" <<'PY'
 import os, sys, zipfile
