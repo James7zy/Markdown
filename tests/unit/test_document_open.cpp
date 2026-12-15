@@ -243,7 +243,17 @@ TEST(document_open_changed_during_copy_drops_preview_and_preserves_history) {
   DocumentOpen job(e, path, budget, watch(log));
   CHECK(until([&] { return log.paused || job.ready(); }));
   CHECK(job.preview());
-  CHECK(platform::write_file(path, "changed"));
+  // The platform test writer requests exclusive access on Windows. Keep the reader open.
+  const auto before = platform::file_version(path);
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  out << "changed";
+  out.close();
+  CHECK(out.good());
+  const auto after = platform::file_version(path);
+  CHECK(before.same_file(after) && before.size == 19 * block && after.size == 7);
+  std::string actual(7, ' ');
+  const auto disk = platform::open_file_source(path);
+  CHECK(disk && disk->read_at(0, actual) && actual == "changed");
   CHECK(!job.preview());
   log.resume = true;
   CHECK(collect(job).state == O::Changed && log.live.expired());
