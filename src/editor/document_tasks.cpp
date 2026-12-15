@@ -26,6 +26,8 @@ bool DocumentTasks::request(TaskKind kind, Disk saved_disk, Work work) {
   return true;
 }
 
+bool DocumentTasks::request_find(Disk, std::string_view, bool, bool, FindDone) { return false; }
+
 void DocumentTasks::cancel(TaskKind kind) {
   if (active_ && active_->kind == kind) cancelled_ = true;
   const auto index = static_cast<size_t>(kind);

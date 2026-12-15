@@ -5,6 +5,7 @@
 #include <functional>
 
 #include "editor/editor.hpp"
+#include "editor/literal_search.hpp"
 
 namespace markdow {
 enum class TaskKind { Search, Index, Parse };
@@ -32,6 +33,8 @@ class DocumentTasks {
 
   // Replace queued and cancel active work of the same kind. Pass nullopt only for untitled documents.
   bool request(TaskKind kind, Disk saved_disk, Work work);
+  using FindDone = std::move_only_function<void(FindState) noexcept>;
+  bool request_find(Disk saved_disk, std::string_view needle, bool match_case, bool forward, FindDone done);
   void cancel(TaskKind kind);
   void cancel_all();
   size_t pending() const;
