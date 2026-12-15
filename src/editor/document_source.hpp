@@ -13,6 +13,9 @@ struct DocumentSource {
   SourceError error = SourceError::None;
 };
 
+// Copy consecutive chunks to a private backing store. The caller verifies the path version.
+std::shared_ptr<const ByteSource> stable_copy(const ByteSource& live);
+
 DocumentSource open_document_source(const std::string& path);
 
 // Return a usable save point only if the entire on-disk document matches this buffer.

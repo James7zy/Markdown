@@ -2,6 +2,13 @@
 
 namespace markdow {
 
+std::shared_ptr<const ByteSource> stable_copy(const ByteSource& live) {
+  if (live.size() > (1u << 20)) return platform::temporary_copy(live);
+  std::string bytes(static_cast<size_t>(live.size()), '\0');
+  if (!live.read_at(0, bytes)) return {};
+  return memory_source(std::move(bytes));
+}
+
 DocumentSource open_document_source(const std::string& path) {
   const auto start = platform::file_version(path);
   if (start.state != platform::FileState::Present) return {nullptr, {}, SourceError::Unavailable};
@@ -9,13 +16,7 @@ DocumentSource open_document_source(const std::string& path) {
   if (!live) return {nullptr, {}, SourceError::Unavailable};
   if (live->size() != start.size) return {nullptr, {}, SourceError::Changed};
 
-  std::shared_ptr<const ByteSource> stable;
-  if (start.size <= (1u << 20)) {
-    std::string bytes(static_cast<size_t>(start.size), '\0');
-    if (live->read_at(0, bytes)) stable = memory_source(std::move(bytes));
-  } else {
-    stable = platform::temporary_copy(*live);
-  }
+  auto stable = stable_copy(*live);
   if (!start.matches(platform::file_version(path))) return {nullptr, {}, SourceError::Changed};
   if (!stable) return {nullptr, {}, SourceError::CopyFailed};
   return {std::move(stable), start};

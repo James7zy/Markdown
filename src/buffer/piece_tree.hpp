@@ -12,6 +12,7 @@ namespace markdow {
 class PieceTree final : public TextBuffer {
  public:
   // block_size: initial piece size and read-cache block; tests use tiny blocks to create many pieces.
+  class Builder;
   explicit PieceTree(uint64_t block_size = 64u << 10);
   ~PieceTree() override;
   PieceTree(const PieceTree&) = delete;
@@ -64,6 +65,7 @@ class PieceTree final : public TextBuffer {
   std::string_view piece_bytes(const Piece& p, uint64_t offset, uint64_t len, bool* ok = nullptr) const;
   uint64_t count_newlines(const Piece& p, uint64_t from, uint64_t to) const;
   bool is_boundary(uint64_t pos) const;
+  void append_block(std::string_view bytes);
   void reset();
   UndoRecord swap(UndoRecord r);  // applies r, returns the record that reverses it
   void drop_redo();
@@ -78,6 +80,19 @@ class PieceTree final : public TextBuffer {
   uint64_t prio_state_ = 0x2545F4914F6CDD1Dull;
   mutable uint64_t cache_block_ = UINT64_MAX;
   mutable std::string cache_;
+};
+
+// Count newlines while copying blocks, before the private byte source can be opened.
+// finish() must receive the stable copy of exactly the bytes appended in order.
+class PieceTree::Builder {
+ public:
+  static constexpr uint64_t block_size = 64u << 10;
+  static bool fits(uint64_t length, uint64_t node_budget);
+  bool append(std::string_view bytes);
+  std::unique_ptr<PieceTree> finish(std::shared_ptr<const ByteSource> stable);
+
+ private:
+  std::unique_ptr<PieceTree> tree_ = std::make_unique<PieceTree>(block_size);
 };
 
 }  // namespace markdow

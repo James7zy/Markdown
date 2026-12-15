@@ -130,6 +130,27 @@ void PieceTree::reset() {
   nodes_ = 0;
 }
 
+void PieceTree::append_block(std::string_view bytes) {
+  auto next = make_node({false, size(), bytes.size(), count_lf(bytes)});
+  root_ = merge(std::move(root_), std::move(next));
+}
+
+bool PieceTree::Builder::fits(uint64_t length, uint64_t node_budget) {
+  return length / block_size + (length % block_size != 0) <= node_budget / sizeof(Node);
+}
+
+bool PieceTree::Builder::append(std::string_view bytes) {
+  if (!tree_ || bytes.empty() || bytes.size() > block_size || tree_->size() % block_size) return false;
+  tree_->append_block(bytes);
+  return true;
+}
+
+std::unique_ptr<PieceTree> PieceTree::Builder::finish(std::shared_ptr<const ByteSource> stable) {
+  if (!tree_ || !stable || tree_->size() != stable->size()) return {};
+  tree_->src_ = std::move(stable);
+  return std::move(tree_);
+}
+
 bool PieceTree::load(std::shared_ptr<const ByteSource> src) {
   reset();
   src_ = std::move(src);
@@ -142,7 +163,7 @@ bool PieceTree::load(std::shared_ptr<const ByteSource> src) {
       reset();
       return false;
     }
-    root_ = merge(std::move(root_), make_node({false, at, n, count_lf(block)}));
+    append_block(block);
   }
   return true;
 }

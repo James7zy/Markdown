@@ -116,6 +116,7 @@ class Editor {
 
  private:
   friend class DocumentTasks;
+  friend class DocumentOpen;
   void select_match(uint64_t at, uint64_t length) noexcept;
   struct Change {
     uint64_t start;

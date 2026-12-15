@@ -32,5 +32,22 @@ class DocumentOpen {
   bool ready() const;
   void cancel();
   OpenResult poll();
+
+ private:
+  class Scan;
+  void prepare(uint64_t budget, const Opener& opener);
+  void discard(OpenState reason);
+  bool current();
+
+  Editor& editor_;
+  const uint64_t revision_;
+  const std::string path_;
+  OpenState discard_ = OpenState::Working;
+  bool consumed_ = false;
+  std::atomic_bool stop_{}, has_prefix_{}, ready_{};
+  std::shared_ptr<const std::string> prefix_;
+  OpenResult result_{OpenState::Failed};
+  std::unique_ptr<TextBuffer> candidate_;
+  std::thread worker_;
 };
 }  // namespace markdow
