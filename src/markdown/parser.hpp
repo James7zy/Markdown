@@ -10,9 +10,29 @@ namespace markdow::md {
 inline constexpr unsigned format_version = 1;
 
 enum class Kind {
-  Heading, Rule, Paragraph, Quote, BulletList, OrderedList, Item, Task,
-  CodeBlock, CodeLine, Table, Header, Row, Cell, Text, SoftBreak, HardBreak,
-  Code, Emphasis, Strong, Strike, Link, Image
+  Heading,
+  Rule,
+  Paragraph,
+  Quote,
+  BulletList,
+  OrderedList,
+  Item,
+  Task,
+  CodeBlock,
+  CodeLine,
+  Table,
+  Header,
+  Row,
+  Cell,
+  Text,
+  SoftBreak,
+  HardBreak,
+  Code,
+  Emphasis,
+  Strong,
+  Strike,
+  Link,
+  Image
 };
 enum class Alignment : uint32_t { Default, Left, Center, Right };
 
@@ -35,10 +55,10 @@ struct Node {
 struct Document {
   std::string bytes;
   std::vector<Node> nodes;
-  std::string_view text(Span span) const & {
+  std::string_view text(Span span) const& {
     return std::string_view(bytes).substr(span.begin, span.end - span.begin);
   }
-  std::string_view text(Span) const && = delete;
+  std::string_view text(Span) const&& = delete;
 };
 
 enum class Error { None, ReadFailed, InvalidText, Limit, Cancelled, NoMemory };

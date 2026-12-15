@@ -19,7 +19,7 @@ add_library(markdow_core STATIC
 target_include_directories(markdow_core PUBLIC src)
 
 # L3: bounded full-document Markdown parser (ADR-0013)
-add_library(markdow_markdown STATIC src/markdown/parser.cpp)
+add_library(markdow_markdown STATIC src/markdown/parser.cpp src/markdown/inline.cpp)
 target_link_libraries(markdow_markdown PUBLIC markdow_core)
 
 # L3: OS-neutral editor core over a TextBuffer (ADR-0005 §5)
