@@ -19,7 +19,7 @@ add_library(markdow_core STATIC
 target_include_directories(markdow_core PUBLIC src)
 
 # L3: bounded full-document Markdown parser (ADR-0013)
-add_library(markdow_markdown STATIC src/markdown/parser.cpp src/markdown/inline.cpp src/markdown/resources.cpp)
+add_library(markdow_markdown STATIC src/markdown/parser.cpp src/markdown/inline.cpp src/markdown/resources.cpp src/markdown/raster.cpp)
 target_link_libraries(markdow_markdown PUBLIC markdow_core)
 
 # L3: OS-neutral editor core over a TextBuffer (ADR-0005 §5)
@@ -58,13 +58,15 @@ if(WIN32)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/app/win32/resource.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/app/win32/markdow.ico"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/app/win32/markdow.manifest")
+  add_library(markdow_images STATIC src/app/win32/local_image.cpp)
+  target_link_libraries(markdow_images PUBLIC markdow_markdown markdow_platform PRIVATE ole32 uuid windowscodecs)
   add_executable(markdow WIN32
     src/app/win32/main.cpp
     src/app/win32/crash_log.cpp
     src/app/win32/main_window.cpp
     src/app/win32/text_view.cpp
     src/app/win32/markdow.rc)
-  target_link_libraries(markdow PRIVATE markdow_editor markdow_platform
+  target_link_libraries(markdow PRIVATE markdow_editor markdow_platform markdow_images
     d2d1 dwrite imm32 comdlg32 ole32 shell32 user32 gdi32)
   configure_file(src/app/win32/version.h.in ${CMAKE_BINARY_DIR}/generated/app/win32/version.h)
   target_include_directories(markdow PRIVATE ${CMAKE_BINARY_DIR}/generated)
@@ -107,6 +109,7 @@ add_executable(markdow-unit
   tests/unit/test_editor.cpp
   tests/unit/test_markdown.cpp
   tests/unit/test_resources.cpp
+  tests/unit/test_raster.cpp
   tests/unit/test_resource_files.cpp
   tests/unit/test_document_tasks.cpp
   tests/unit/test_document_open.cpp
@@ -116,6 +119,7 @@ add_executable(markdow-unit
   tests/unit/test_line_text.cpp
   tests/unit/test_save.cpp)
 if(WIN32)
+  target_link_libraries(markdow-unit PRIVATE markdow_images)
   target_sources(markdow-unit PRIVATE tests/unit/test_win32_path.cpp tests/unit/test_recovery_store.cpp)
 endif()
 target_include_directories(markdow-unit PRIVATE tests/unit)
