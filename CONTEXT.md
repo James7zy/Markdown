@@ -21,7 +21,7 @@
 
 - 按 [ADR-0007](docs/adr/0007-windows-daily-scope.md) 和 [执行计划](docs/plans/execution-plan-windows-first.md) 推进 0.1.1 至 0.1.9，每版打 Windows 包并记录实机反馈。0.2.0 由 MKD-49 验收，0.3.x 做后续增强，1.0.0 另验公开发布条件。只允许数据安全缺陷、严重性能问题和日用阻断进入冻结范围。
 - MD-054 至 057 分别对应 MKD-70、71、72、69。MD-058 至 065 对应 MKD-73 至 80，涵盖紧凑 UI、源码样式、写作辅助、图片插入、统计、偏好、多窗口、位置记忆。先交付普通替换、基础大纲和语法子集，后续增强的整票依赖不阻塞首版。
-- 当前为 [0.1.2 本地恢复内测](docs/reports/mkd-46-beta-012.md)。已完成 MKD-64 文本校验与失败保护，MKD-44/55 已有平台条件保存，源读取失败时已中止写出，已保留稳定底本，窗口已接入外部冲突提示，同时继续 Windows 试用。0.1.2 已接入草稿恢复及独立本地诊断，原文件仍手动保存，MKD-17 继续验证五秒目标与实机表现。
+- 当前为 [0.1.3 后台打开与替换内测](docs/reports/mkd-46-beta-013.md)。本地 dist 提供安装版、便携版和校验清单，详见[试用与回退](docs/devlog/mkd-46-beta-013.md)。支持普通单行查找与替换、取消、一次撤销、手动保存原件、冲突提示、本地草稿恢复和诊断。Windows 11 实机和五秒恢复目标待验。
 
 ## 北极星
 
@@ -64,6 +64,7 @@
 | 27 | Windows 大文件只读首段、取消与全文接管 | MKD-57、MKD-50、MKD-39、MKD-17 | [验收](docs/reports/mkd-57-window-open.md) 与[试用](docs/devlog/mkd-57-window-open.md)，原生 Windows 待验 |
 | 28 | 可取消的普通替换及一次撤销 | MKD-55、MKD-50 | [内核验收](docs/reports/mkd-55-replace.md) 与[调用](docs/devlog/mkd-55-replace.md)，窗口见第 29 项 |
 | 29 | Windows 普通替换和 Unicode 条件保护 | MKD-50、MKD-55、MKD-17 | [验收](docs/reports/mkd-50-replace.md) 与[试用](docs/devlog/mkd-50-replace.md)，Windows 实机待验 |
+| 30 | Windows 0.1.3 查找、普通替换与后台打开内测 | MKD-46 | [交付报告](docs/reports/mkd-46-beta-013.md) 与[使用及回退](docs/devlog/mkd-46-beta-013.md) |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包验收 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 基线与原生构建待开始，打包已实现、待实机 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
@@ -71,7 +72,7 @@
 
 ## 当前切片
 
-MKD-44 的 1a963e0 通过关卡②，平台条件保存核对文件身份及版本。MKD-55 的 cb94522 已修复另存时源读取失败仍写出占位字节的问题。3d81da0 已通过关卡②，外部改写后可另存本地原文及修改。05a7585 已接入保存前后核对和窗口冲突决策。c6eef62 已保护原始 UTF-8 BOM。0.1.2 可在本地 dist 试用，保留 0.1.1 和 0.1.0 供回退。Windows 11 x86-64 实机反馈按验收矩阵记录。5aeda9e 已释放被替换文档的历史容量。2c4049f 已支持有界只读字节快照。e6c1be6 已加入编辑器版本和过期结果检查。781f894 已隔离并行单测文件。94aa213 已支持草稿记录与重放。b925cdf 已支持 Windows 草稿存储和进程间隔离。140b964 可将已确认的恢复结果载入为未保存副本。4fab7b9 支持直接读取已认领的本地草稿。8dda74d 已接入窗口写入和重启恢复。b00ff3c 已限制草稿会话复制。9acd487 已接入本地诊断。d915197 修复重建中断提示，已打包 0.1.2。0.1.3 的 26eff45 已验证 MKD-39 无窗口调度和取消，59ea4a3 已在快照上支持 MKD-55 双向查找。c77bd3c 已在 Windows 窗口接入可取消普通查找，本地 dist 有独立预览包。MKD-83 跟进首字节密集样本。c97bf89 已能在后台单遍准备稳定底本、校验与稀疏行索引，e23ddbe 通过独立复验。f823f16 已在 Windows 窗口接入只读首段、取消与全文接管，dist 有单独预览包。6ba353a 通过普通单次及全部替换的内核验收，可取消和一次撤销。f313c3d 已将可取消的普通替换接入 Windows 的 Ctrl+H，修正系统控件预填和重开时的 Unicode 失真。下一步按 MKD-46 打包 0.1.3，修复独立恢复检查缺少预览样本的问题。必需门禁：`scripts/test.sh`、`scripts/test-windows.sh`（ADR-0002 §3）；动到 `src/app/win32/` 时加 `scripts/test-gui.sh`（Wine + Xvfb，ADR-0005），动到 `packaging/` 时加 `scripts/package-windows.sh`。环境：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
+MKD-44 的 1a963e0 通过关卡②，平台条件保存核对文件身份及版本。MKD-55 的 cb94522 已修复另存时源读取失败仍写出占位字节的问题。3d81da0 已通过关卡②，外部改写后可另存本地原文及修改。05a7585 已接入保存前后核对和窗口冲突决策。c6eef62 已保护原始 UTF-8 BOM。0.1.2 可在本地 dist 试用，保留 0.1.1 和 0.1.0 供回退。Windows 11 x86-64 实机反馈按验收矩阵记录。5aeda9e 已释放被替换文档的历史容量。2c4049f 已支持有界只读字节快照。e6c1be6 已加入编辑器版本和过期结果检查。781f894 已隔离并行单测文件。94aa213 已支持草稿记录与重放。b925cdf 已支持 Windows 草稿存储和进程间隔离。140b964 可将已确认的恢复结果载入为未保存副本。4fab7b9 支持直接读取已认领的本地草稿。8dda74d 已接入窗口写入和重启恢复。b00ff3c 已限制草稿会话复制。9acd487 已接入本地诊断。d915197 修复重建中断提示，已打包 0.1.2。0.1.3 的 26eff45 已验证 MKD-39 无窗口调度和取消，59ea4a3 已在快照上支持 MKD-55 双向查找。c77bd3c 已在 Windows 窗口接入可取消普通查找，本地 dist 有独立预览包。MKD-83 跟进首字节密集样本。c97bf89 已能在后台单遍准备稳定底本、校验与稀疏行索引，e23ddbe 通过独立复验。f823f16 已在 Windows 窗口接入只读首段、取消与全文接管，dist 有单独预览包。6ba353a 通过普通单次及全部替换的内核验收，可取消和一次撤销。f313c3d 已将可取消的普通替换接入 Windows 的 Ctrl+H，修正系统控件预填和重开时的 Unicode 失真。53ad8ff 已独立验证恢复输入并打包 0.1.3，保留 0.1.2 供回退。下一版 0.1.4 按 MKD-54、MKD-15 固定语法、源位置与资源策略。必需门禁：`scripts/test.sh`、`scripts/test-windows.sh`（ADR-0002 §3）；动到 `src/app/win32/` 时加 `scripts/test-gui.sh`（Wine + Xvfb，ADR-0005），动到 `packaging/` 时加 `scripts/package-windows.sh`。环境：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
 
 ## 关键决策
 - [ADR-0012](docs/adr/0012-replace-transaction.md) 在快照上准备全部替换并一次接管对应片段。
