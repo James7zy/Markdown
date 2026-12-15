@@ -227,6 +227,13 @@ struct SaveDirectories {
   }
 };
 
+FileVersion version_from_info(const BY_HANDLE_FILE_INFORMATION& info) {
+  const auto join = [](DWORD hi, DWORD lo) { return (static_cast<uint64_t>(hi) << 32) | lo; };
+  return {FileState::Present, info.dwVolumeSerialNumber, join(info.nFileIndexHigh, info.nFileIndexLow),
+          join(info.nFileSizeHigh, info.nFileSizeLow),
+          join(info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime)};
+}
+
 FileVersion probe_version(const std::wstring& target, bool for_save) {
   if (target.empty() || target.back() == L'\\') return {};
   const DWORD attrs = ::GetFileAttributesW(target.c_str());
@@ -254,13 +261,25 @@ FileVersion probe_version(const std::wstring& target, bool for_save) {
   const bool ok = ::GetFileType(h) == FILE_TYPE_DISK && ::GetFileInformationByHandle(h, &info);
   ::CloseHandle(h);
   if (!ok || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return {};
-  const auto join = [](DWORD hi, DWORD lo) { return (static_cast<uint64_t>(hi) << 32) | lo; };
-  return {FileState::Present, info.dwVolumeSerialNumber, join(info.nFileIndexHigh, info.nFileIndexLow),
-          join(info.nFileSizeHigh, info.nFileSizeLow),
-          join(info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime)};
+  return version_from_info(info);
 }
 
 }  // namespace
+
+std::shared_ptr<const ByteSource> DraftFile::open_record(const std::string& path, const FileVersion& version) {
+  // Only private drafts can deny shared writes. Share deletion so cleanup can unlink the name.
+  HANDLE h = ::CreateFileW(win32::to_win_path(path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return nullptr;
+  std::unique_ptr<void, decltype(&::CloseHandle)> guard(h, ::CloseHandle);
+  BY_HANDLE_FILE_INFORMATION info{};
+  if (::GetFileType(h) != FILE_TYPE_DISK || !::GetFileInformationByHandle(h, &info) ||
+      info.nNumberOfLinks != 1 || (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) ||
+      !version.matches(version_from_info(info))) return nullptr;
+  auto source = std::make_shared<Win32FileSource>(h, version.size);
+  guard.release();
+  return source;
+}
 
 FileVersion file_version(const std::string& path) {
   if (invalid_target(path)) return {};

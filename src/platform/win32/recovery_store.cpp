@@ -100,7 +100,9 @@ struct DraftFile::State {
 
   std::string id, data, part;
   FileVersion saved, pending;
-  bool writable = false, appendable = false, owns_lock = false;
+  enum class Mode { Writer, Reader, Closing };
+  Mode mode = Mode::Closing;
+  bool appendable = false, owns_lock = false;
 
   ~State() {
     // Avoid delete-pending access errors while another process is checking for an active owner.
@@ -138,7 +140,7 @@ struct DraftFile::State {
     bool exists = s->saved.state == FileState::Present || s->pending.state == FileState::Present;
     if (fresh && exists) return failed;
     if (!fresh && !exists) return std::unexpected(DraftAccess::Missing);
-    s->writable = fresh;
+    s->mode = fresh ? Mode::Writer : Mode::Reader;
     return Handle(new DraftFile(std::move(s)));
   }
 };
@@ -149,6 +151,19 @@ const std::string& DraftFile::id() const { return state_->id; }
 const std::string& DraftFile::path() const {
   const auto& s = *state_;
   return s.saved.state == FileState::Missing && s.pending.state == FileState::Present ? s.part : s.data;
+}
+
+std::shared_ptr<const ByteSource> DraftFile::open_source() const try {
+  const auto& s = *state_;
+  if (s.mode != State::Mode::Reader) return nullptr;
+  const auto unchanged = [&] { return s.saved.matches(probe(s.data)) && s.pending.matches(probe(s.part)); };
+  if (!unchanged()) return nullptr;
+  const auto& expected = s.saved.state == FileState::Present ? s.saved : s.pending;
+  auto source = open_record(path(), expected);
+  if (!source || !unchanged()) return nullptr;
+  return source;
+} catch (const std::bad_alloc&) {
+  return nullptr;
 }
 
 DraftFile::Handle DraftFile::create(const std::string& local) {
@@ -197,7 +212,7 @@ std::optional<std::vector<std::string>> DraftFile::list(const std::string& local
 
 bool DraftFile::commit(bool checkpoint, const Emit& emit) {
   auto& s = *state_;
-  if (!s.writable || (!checkpoint && !s.appendable)) return false;
+  if (s.mode != State::Mode::Writer || (!checkpoint && !s.appendable)) return false;
   s.appendable = false;
   if (!s.saved.matches(probe(s.data)) || !s.pending.matches(probe(s.part))) return false;
   // A reader may have blocked removal of our previous failed checkpoint.
@@ -248,7 +263,7 @@ bool DraftFile::commit(bool checkpoint, const Emit& emit) {
 
 bool DraftFile::discard() {
   auto& s = *state_;
-  s.writable = false;
+  s.mode = State::Mode::Closing;
   return s.saved.matches(probe(s.data)) && remove_record(s.part, s.pending) && remove_record(s.data, s.saved);
 }
 }  // namespace markdow::platform

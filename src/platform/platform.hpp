@@ -50,12 +50,14 @@ class DraftFile {
   ~DraftFile();  // Release the lock without discarding recovery data.
   const std::string& id() const;
   const std::string& path() const;
-  std::shared_ptr<const ByteSource> open_source() const { return {}; }
+  // Claimed records only. Readers deny in-place writes and can outlive discard().
+  std::shared_ptr<const ByteSource> open_source() const;
   // Synchronous. Only a newly created session can write. Claimed sessions are read-only.
   bool commit(bool checkpoint, const Emit& emit);
   bool discard();
 
  private:
+  static std::shared_ptr<const ByteSource> open_record(const std::string& path, const FileVersion& version);
   struct State;
   explicit DraftFile(std::unique_ptr<State> state);
   std::unique_ptr<State> state_;
