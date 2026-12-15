@@ -52,7 +52,7 @@ class DraftFile {
   DraftFile& operator=(const DraftFile&) = delete;
   const std::string& id() const;
   const std::string& path() const;
-  bool has_unpublished_replacement() const { return false; }
+  bool has_unpublished_replacement() const;
   // Claimed records only. Readers deny in-place writes and can outlive discard().
   std::shared_ptr<const ByteSource> open_source() const;
   // Synchronous. Only a newly created session can write. Claimed sessions are read-only.

@@ -153,6 +153,10 @@ const std::string& DraftFile::path() const {
   return s.saved.state == FileState::Missing && s.pending.state == FileState::Present ? s.part : s.data;
 }
 
+bool DraftFile::has_unpublished_replacement() const {
+  return state_->saved.state == FileState::Present && state_->pending.state == FileState::Present;
+}
+
 std::shared_ptr<const ByteSource> DraftFile::open_source() const try {
   const auto& s = *state_;
   if (s.mode != State::Mode::Reader) return nullptr;

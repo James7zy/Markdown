@@ -669,6 +669,8 @@ void MainWindow::check_drafts(bool startup) try {
       else if (!origin.disk.matches(now)) prompt += L"\n原文件已变化。";
     }
     prompt += L"\n可恢复 " + std::to_wstring(draft->source->size()) + L" 字节，草稿 " + to_wide(id.substr(0, 8));
+    if (file->has_unpublished_replacement())
+      prompt += L"\n另有未完成的草稿更新。当前恢复的是上次保存的草稿，可能缺少最近的修改。";
     if (draft->tail == DraftTail::Truncated) prompt += L"\n记录尾部被截断，只能恢复到最后一次完整记录。";
     if (draft->tail == DraftTail::Damaged) prompt += L"\n记录尾部损坏，只能恢复到最后一次完整记录。";
     prompt += L"\n\n是否恢复为未保存副本？原文件将保持不变。\n选择“否”可放弃草稿，选择“取消”稍后处理。";
