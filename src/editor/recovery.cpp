@@ -101,17 +101,19 @@ JournalResult RecoveryJournal::sync(const DraftOrigin& origin, const Store& stor
   const bool full = !revision_ || revision_ + 1 != rev || !change || origin != origin_ ||
                     count_ >= kMaxEdits || change->inserted > kMaxAdded - added_;
   const auto span = full ? Editor::EditSpan{0, 0, editor_.buffer().size()} : *change;
-  const std::string header = full ? checkpoint_header(editor_, origin) : edit_header(rev, span);
+  DraftOrigin pending;
+  if (full) pending = origin;
+  const std::string header = full ? checkpoint_header(editor_, pending) : edit_header(rev, span);
   auto sum = full ? kFnvOffset : hash_;
   bool emitted = false;
   const bool committed = store(full, [&](const Write& write) {
     const auto send = [&](std::string_view bytes) {
       sum = fnv1a64(bytes, sum);
-      return write(bytes);
+      return write(bytes) && editor_.revision() == rev;
     };
     if (!send(header)) return false;
     if (full) {
-      std::string_view path = origin.path;
+      std::string_view path = pending.path;
       while (!path.empty()) {
         const auto n = std::min<uint64_t>(path.size(), kBlock);
         if (!send(path.substr(0, n))) return false;
@@ -131,11 +133,11 @@ JournalResult RecoveryJournal::sync(const DraftOrigin& origin, const Store& stor
     emitted = write(footer);
     return emitted;
   });
-  if (!committed || !emitted) {
+  if (!committed || !emitted || editor_.revision() != rev) {
     reset();  // An unconfirmed tail may be partial. Never append after it.
     return JournalResult::Failed;
   }
-  if (full) origin_ = origin;
+  if (full) origin_ = std::move(pending);
   revision_ = rev;
   hash_ = sum;
   count_ = full ? 0 : count_ + 1;

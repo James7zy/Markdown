@@ -36,6 +36,7 @@ enum class JournalResult { Unchanged, Checkpoint, Delta, Failed };
 class RecoveryJournal {
  public:
   // The store calls emit synchronously once, then acknowledges only after commit.
+  // Single-threaded. Callbacks must not reenter sync or reset on this journal.
   // A checkpoint replaces the previous log atomically. Deltas append to it.
   using Write = std::function<bool(std::string_view)>;
   using Emit = std::function<bool(const Write&)>;
