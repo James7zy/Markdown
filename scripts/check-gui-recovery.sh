@@ -75,6 +75,9 @@ expect-save-fails $win/original.md
 expect-message 其他位置
 type 新
 expect-dirty 1
+answer cancel
+cmd recover
+expect-message 没有待恢复
 CASE
 count 1
 run_case save <<CASE
@@ -83,6 +86,9 @@ start-recovery
 expect-text ﻿新base\r\n甲🙂
 saveas $win/copy.md
 expect-dirty 0
+answer cancel
+cmd recover
+expect-message 没有待恢复
 CASE
 count 0
 printf 'external' | cmp - "$work/original.md"

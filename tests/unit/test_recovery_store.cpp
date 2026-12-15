@@ -339,3 +339,28 @@ TEST(draft_source_keeps_uncached_bytes_after_discard) {
     CHECK(view->bytes().source->read_at(0, out) && out == body);
   }
 }
+
+TEST(draft_source_keeps_claim_until_discarded_bytes_are_released) {
+  auto root = local("pending-delete");
+  auto writer = DraftFile::create(root);
+  CHECK(writer);
+  if (!writer) return;
+  const auto id = writer->id();
+  CHECK(put(*writer, true, "prior"));
+  writer.reset();
+  auto claimed = DraftFile::claim(root, id);
+  CHECK(claimed);
+  if (!claimed) return;
+  auto a = (*claimed)->open_source(), b = (*claimed)->open_source();
+  CHECK(a && b);
+  CHECK((*claimed)->discard());
+  claimed->reset();
+  a.reset();
+  {
+    auto stale = DraftFile::claim(root, id);
+    CHECK(!stale && stale.error() == DraftAccess::Busy);
+  }
+  b.reset();
+  auto gone = DraftFile::claim(root, id);
+  CHECK(!gone && gone.error() == DraftAccess::Missing);
+}
