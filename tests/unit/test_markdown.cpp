@@ -1,6 +1,7 @@
 #include "markdown/parser.hpp"
 
 #include <algorithm>
+#include <new>
 #include <random>
 
 #include "test.hpp"
@@ -278,4 +279,20 @@ TEST(markdown_ranges_limit_guards) {
   }
   CHECK(read(header + "\n" + delimiter));
   failed(read(header + "|b\n" + delimiter + "|-", {.columns = 300}), Error::Limit);
+}
+
+TEST(markdown_allocation_failure_discards_partial_input) {
+  struct Exhausted final : ByteSource {
+    mutable int reads = 0;
+    uint64_t size() const override { return 65537; }
+    bool read_at(uint64_t offset, std::span<char> bytes) const override {
+      ++reads;
+      if (offset != 0) throw std::bad_alloc{};
+      std::fill(bytes.begin(), bytes.end(), 'a');
+      return true;
+    }
+  } source;
+  failed(parse(source, running), Error::NoMemory);
+  CHECK_EQ(source.reads, 2);
+  expect("# 恢复", {K::Heading, K::Text}, {"恢复"});
 }
