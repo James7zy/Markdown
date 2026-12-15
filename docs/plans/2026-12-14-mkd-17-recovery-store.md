@@ -1,0 +1,22 @@
+# MKD-17 Windows 草稿文件 Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
+
+**Goal:** 让每个窗口可以独立提交草稿，下一次启动能安全认领遗留记录。
+**Architecture:** L1 适配现有同步写出接口。会话持有独占句柄。格式解析仍在 L3。
+**Tech Stack:** C++23、Win32、MinGW、Wine。
+**Spec:** [Windows 草稿文件](../specs/mkd-17-recovery-store.md)
+
+## Global Constraints
+
+零外部依赖。只触及应用专属目录。不自动删除未确认的记录。测试与真实用户目录隔离。
+
+## Review Focus
+
+检查失去写入能力后的旧文件、独立进程的独占权、枚举与认领之间的变化、任意名字被当成记录的风险。
+
+### Task 1: 文件提交、隔离与认领
+
+- [ ] CMakeLists.txt、src/platform/platform.hpp 和 src/platform/win32/recovery_store.cpp 提供 Windows 可编译接口。在 tests/unit/test_recovery_store.cpp 验证 S1 至 S4，先运行 scripts/build-windows.sh 和 Wine 的 markdow-unit.exe draft_store。
+- [ ] src/platform/win32/platform_win32.cpp 获取用户目录并复用现有文件版本。src/platform/win32/recovery_store.cpp 管理独占、枚举、提交、追加、认领和显式删除。重跑相同测试。
+- [ ] scripts/test.sh 与 scripts/test-windows.sh、额外进程终止实验、独立复验和整片审查。文档记录实机与窗口缺口。
