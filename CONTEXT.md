@@ -53,7 +53,7 @@
 | 16 | Windows 本地草稿文件与进程间隔离 | MKD-17 | [验收报告](docs/reports/mkd-17-recovery-store.md)，Wine 进程终止已验，窗口见第 19 项，实机待验 |
 | 17 | 可编辑的未保存恢复副本 | MKD-17 | [验收报告](docs/reports/mkd-17-recovered-copy.md)，核心已支持，用户确认见第 19 项 |
 | 18 | Windows 已认领草稿稳定读取 | MKD-17 | [验收报告](docs/reports/mkd-17-draft-source.md)，窗口见第 19 项，实机待验 |
-| 19 | Windows 编辑写入及重启恢复 | MKD-17 | [验收报告](docs/reports/mkd-17-window-recovery.md)，五秒目标和实机待验 |
+| 19 | Windows 编辑写入及重启恢复 | MKD-17 | [验收报告](docs/reports/mkd-17-window-recovery.md)与[中断抽测](docs/reports/mkd-17-preview-interruptions.md)，五秒目标和实机待验 |
 | 20 | 草稿会话不可复制 | MKD-82 | [验收报告](docs/reports/mkd-82-draft-ownership.md)，可移动句柄和最后读者已复验 |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包验收 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 基线与原生构建待开始，打包已实现、待实机 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
