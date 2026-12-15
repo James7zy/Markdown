@@ -26,8 +26,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
   }
   if (self_test) {
     win.run_self_test(args[1], args[2]);
-  } else if (!args.empty()) {
-    win.open_path(args[0]);
+  } else {
+    if (!args.empty()) win.open_path(args[0]);
+    win.start_recovery(markdow::platform::local_data_directory());
   }
   MSG msg;
   while (::GetMessageW(&msg, nullptr, 0, 0) > 0) {

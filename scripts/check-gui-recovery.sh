@@ -3,8 +3,8 @@
 set -euo pipefail
 work=$1/restart
 win=$2/restart
-mkdir "$work"
-dir=$work/markdow/recovery
+mkdir -p "$work/test-local"
+dir=$work/test-local/markdow/recovery
 app=
 trap 'if [[ -n $app ]]; then kill -KILL "$app" 2>/dev/null || true; fi' EXIT
 fail() { echo "FAIL recovery $*"; exit 1; }
@@ -123,6 +123,31 @@ start-recovery
 expect-dirty 0
 CASE
 count 0
+run_case leave <<CASE
+start-recovery
+type draft
+answer cancel
+expect-close 0
+expect-dirty 1
+answer no
+expect-close 1
+CASE
+count 0
+mv "$work/test-local" "$work/data"
+printf blocked > "$work/test-local"
+run_case failure <<CASE
+start-recovery
+expect-message 无法访问
+type rescue
+expect-message 草稿写入失败
+expect-dirty 1
+expect-text rescue
+saveas $win/rescue.md
+expect-dirty 0
+CASE
+printf rescue | cmp - "$work/rescue.md"
+rm "$work/test-local"
+mv "$work/data" "$work/test-local"
 printf damaged > "$dir/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mkdr"
 run_case bad <<CASE
 start-recovery

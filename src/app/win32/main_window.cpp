@@ -52,6 +52,7 @@ HMENU build_menu() {
   HMENU file = ::CreatePopupMenu();
   ::AppendMenuW(file, MF_STRING, ID_FILE_NEW, L"新建(&N)\tCtrl+N");
   ::AppendMenuW(file, MF_STRING, ID_FILE_OPEN, L"打开(&O)…\tCtrl+O");
+  ::AppendMenuW(file, MF_STRING, ID_FILE_RECOVER, L"恢复本地草稿(&R)…");
   ::AppendMenuW(file, MF_STRING, ID_FILE_SAVE, L"保存(&S)\tCtrl+S");
   ::AppendMenuW(file, MF_STRING, ID_FILE_SAVE_AS, L"另存为(&A)…\tCtrl+Shift+S");
   ::AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
@@ -216,6 +217,10 @@ int MainWindow::message(const std::wstring& text, UINT flags) {
   last_message_ = text;
   if (quiet_) {
     const auto type = flags & MB_TYPEMASK;
+    if (quiet_confirm_delete_ && type == MB_YESNO) {
+      quiet_confirm_delete_ = false;
+      return IDYES;
+    }
     return type == MB_YESNOCANCEL || type == MB_YESNO ? quiet_answer_ : IDOK;
   }
   return ::MessageBoxW(hwnd_, text.c_str(), kAppName, flags);
@@ -375,10 +380,20 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       on_command(LOWORD(w));
       return 0;
     case WM_CLOSE:
-      if (confirm_discard()) ::DestroyWindow(hwnd_);
+      if (confirm_discard()) {
+        clear_drafts();
+        ::DestroyWindow(hwnd_);
+      }
       return 0;
     case WM_QUERYENDSESSION:  // logoff, restart, Windows Update: ask like closing does (gate-2 M1)
-      return confirm_discard() ? TRUE : FALSE;
+      end_session_revision_.reset();
+      if (!confirm_discard()) return FALSE;
+      end_session_revision_ = editor_->revision();
+      return TRUE;
+    case WM_ENDSESSION:
+      if (w && end_session_revision_ == editor_->revision()) clear_drafts();
+      end_session_revision_.reset();
+      return 0;
     case WM_DESTROY:
       ::PostQuitMessage(exit_code_);
       return 0;
@@ -387,15 +402,20 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
 }
 
 void MainWindow::after_edit(bool scroll) {
+  sync_draft();
   if (scroll) view_.ensure_caret_visible();
   update_title();
   update_scrollbar();
   ::InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
+std::wstring MainWindow::document_name() const {
+  if (!path_.empty()) return file_name(path_);
+  return recovered_from_ ? L"恢复副本" : L"未命名";
+}
+
 void MainWindow::update_title() {
-  std::wstring t = (editor_->dirty() ? L"*" : L"") + (path_.empty() ? std::wstring(L"未命名") : file_name(path_)) +
-                   L" - " + kAppName;
+  std::wstring t = (editor_->dirty() ? L"*" : L"") + document_name() + L" - " + kAppName;
   ::SetWindowTextW(hwnd_, t.c_str());
 }
 
@@ -506,6 +526,7 @@ void MainWindow::on_command(int id) {
   switch (id) {
     case ID_FILE_NEW: cmd_new(); break;
     case ID_FILE_OPEN: cmd_open(); break;
+    case ID_FILE_RECOVER: check_drafts(false); return;
     case ID_FILE_SAVE: save(); break;
     case ID_FILE_SAVE_AS: save_as(); break;
     case ID_FILE_EXIT: ::SendMessageW(hwnd_, WM_CLOSE, 0, 0); return;
@@ -528,7 +549,7 @@ void MainWindow::on_command(int id) {
     case ID_VIEW_ZOOM_OUT: view_.zoom(-1); break;
     case ID_VIEW_ZOOM_RESET: view_.zoom(0); break;
     case ID_HELP_ABOUT: {
-      message(L"markdow " MARKDOW_VERSION_W L"（" MARKDOW_COMMIT_W L"）\n\n面向超大文档的原生 Markdown 编辑器。\n首版内测：源码编辑。",
+      message(L"markdow " MARKDOW_VERSION_W L"（" MARKDOW_COMMIT_W L"）\n\n面向超大文档的原生 Markdown 编辑器。\n首版内测：源码编辑。\n\n本地草稿以明文保存在 %LOCALAPPDATA%\\markdow\\recovery。\n原文件仍需手动保存。",
               MB_ICONINFORMATION);
       return;
     }
@@ -538,11 +559,148 @@ void MainWindow::on_command(int id) {
   after_edit();
 }
 
+// ---- local drafts ------------------------------------------------------------------------------
+
+void MainWindow::start_recovery(std::string local) {
+  if (journal_) return;
+  draft_root_ = std::move(local);
+  journal_.emplace(*editor_);
+  check_drafts(true);
+}
+
+void MainWindow::forget(platform::DraftFile::Handle& file) {
+  if (!file) return;
+  const bool removed = file->discard();
+  file.reset();
+  if (!removed) message(L"无法清理本地草稿。记录可能仍保留在本机，请检查文件权限。");
+}
+
+void MainWindow::clear_drafts() {
+  if (journal_) journal_->reset();
+  draft_revision_ = editor_->revision();
+  recovered_from_.reset();
+  draft_failed_ = false;
+  forget(writer_);
+  forget(recovery_);
+}
+
+void MainWindow::sync_draft() {
+  if (!journal_ || !editor_->last_edit() || draft_revision_ == editor_->revision()) return;
+  draft_revision_ = editor_->revision();
+  if (!editor_->dirty() && !writer_) return;
+  bool ok = false;
+  try {
+    if (!writer_) writer_ = platform::DraftFile::create(draft_root_);
+    if (writer_) {
+      DraftOrigin origin;
+      if (recovered_from_) {
+        origin = *recovered_from_;
+      } else if (!path_.empty()) {
+        origin.path = platform::win32::from_utf16(platform::win32::to_win_path(to_utf8(path_)));
+        origin.disk = saved_disk_;
+      }
+      const auto result = journal_->sync(origin, [&](bool full, const RecoveryJournal::Emit& emit) {
+        return writer_->commit(full, emit);
+      });
+      ok = result == JournalResult::Checkpoint || result == JournalResult::Delta;
+    }
+  } catch (const std::bad_alloc&) {
+    journal_->reset();
+  }
+  if (ok) {
+    draft_failed_ = false;
+    forget(recovery_);  // The replacement has been committed, even if the original no longer exists.
+  } else if (!draft_failed_) {
+    draft_failed_ = true;
+    message(L"本地草稿写入失败，最新修改可能无法恢复。请手动保存，并检查可用空间和权限。");
+  }
+}
+
+void MainWindow::check_drafts(bool startup) try {
+  if (!journal_) return;
+  auto ids = platform::DraftFile::list(draft_root_);
+  if (!ids) {
+    message(L"无法访问本地草稿目录。请检查权限并及时手动保存。");
+    return;
+  }
+  bool found = false;
+  for (const auto& id : *ids) {
+    if ((writer_ && writer_->id() == id) || (recovery_ && recovery_->id() == id)) continue;
+    auto claimed = platform::DraftFile::claim(draft_root_, id);
+    if (!claimed) {
+      if (claimed.error() == platform::DraftAccess::Unavailable) {
+        found = true;
+        message(L"无法访问一份本地草稿，已保留记录。请稍后重试。");
+      }
+      continue;
+    }
+    found = true;
+    auto& file = *claimed;
+    auto source = file->open_source();
+    if (!source) {
+      message(L"无法读取本地草稿，记录可能已变化或正在使用。请稍后重试。");
+      continue;
+    }
+    auto draft = recover_draft(std::move(source));
+    if (!draft && draft.error() != DraftError::Invalid) {
+      message(L"读取草稿失败或可用内存不足，已保留记录。请稍后重试。");
+      continue;
+    }
+    const auto discard = [&] {
+      if (message(L"永久删除这份本地草稿？删除后将无法再从它恢复。",
+                  MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) == IDYES) forget(file);
+    };
+    if (!draft) {
+      if (message(L"这份草稿没有完整的底本，无法恢复。\n" + to_wide(file->path()) +
+                  L"\n是否放弃这份记录？", MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) == IDYES)
+        discard();
+      continue;
+    }
+
+    const auto& origin = draft->origin;
+    std::wstring prompt = L"发现未保存的本地草稿。\n";
+    if (origin.path.empty()) {
+      prompt += L"未命名文档";
+    } else {
+      const auto now = platform::file_version(origin.path);
+      prompt += to_wide(origin.path);
+      if (now.state == platform::FileState::Missing) prompt += L"\n原文件已删除或移走。";
+      else if (now.state != platform::FileState::Present) prompt += L"\n无法核对原文件。";
+      else if (!origin.disk.matches(now)) prompt += L"\n原文件已变化。";
+    }
+    prompt += L"\n可恢复 " + std::to_wstring(draft->source->size()) + L" 字节，草稿 " + to_wide(id.substr(0, 8));
+    if (draft->tail == DraftTail::Truncated) prompt += L"\n记录尾部被截断，只能恢复到最后一次完整记录。";
+    if (draft->tail == DraftTail::Damaged) prompt += L"\n记录尾部损坏，只能恢复到最后一次完整记录。";
+    prompt += L"\n\n是否恢复为未保存副本？原文件将保持不变。\n选择“否”可放弃草稿，选择“取消”稍后处理。";
+    int answer = message(prompt, MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON3);
+    if (answer == IDNO) discard();
+    if (answer != IDYES) continue;
+    if (!confirm_discard()) return;
+    if (!editor_->restore(*draft)) {
+      message(L"无法载入草稿。原文档和草稿均已保留。");
+      return;
+    }
+    path_.clear();
+    saved_disk_ = {};
+    notified_disk_.reset();
+    clear_drafts();
+    recovered_from_ = std::move(draft->origin);
+    recovery_ = std::move(file);
+    view_.scroll_to_line(0);
+    view_.reset_preferred_x();
+    after_edit();
+    return;
+  }
+  if (!startup && !found) message(L"没有待恢复的本地草稿。", MB_ICONINFORMATION);
+} catch (const std::bad_alloc&) {
+  message(L"可用内存不足，无法完成草稿检查。请稍后重试。");
+}
+
 // ---- files -------------------------------------------------------------------------------------
 
 bool MainWindow::confirm_discard() {
   if (!editor_->dirty() && !notified_disk_) return true;
-  const std::wstring q = L"是否保存对“" + (path_.empty() ? std::wstring(L"未命名") : file_name(path_)) + L"”的更改？";
+  const std::wstring q = L"是否保存对“" + document_name() + L"”的更改？";
   switch (message(q, MB_YESNOCANCEL | MB_ICONQUESTION)) {
     case IDYES: return save();
     case IDNO: return true;
@@ -553,6 +711,7 @@ bool MainWindow::confirm_discard() {
 void MainWindow::cmd_new() {
   if (!confirm_discard()) return;
   editor_->new_document();
+  clear_drafts();
   path_.clear();
   saved_disk_ = {};
   notified_disk_.reset();
@@ -615,6 +774,7 @@ bool MainWindow::load(const std::wstring& path) {
   }
   path_ = path;
   saved_disk_ = input.version;
+  clear_drafts();
   notified_disk_.reset();
   view_.scroll_to_line(0);
   view_.reset_preferred_x();
@@ -666,6 +826,12 @@ bool MainWindow::save_as() {
 bool MainWindow::save_to(const std::wstring& path) {
   const auto target = to_utf8(path);
   const auto disk = platform::file_version(target);
+  if (recovered_from_ && !recovered_from_->path.empty() &&
+      (same_path(path, to_wide(recovered_from_->path)) || disk.same_file(recovered_from_->disk) ||
+       disk.same_file(platform::file_version(recovered_from_->path)))) {
+    message(L"为保留原件，请把恢复副本保存到其他位置。");
+    return false;
+  }
   const bool bound = !path_.empty() && (same_path(path, path_) || disk.same_file(saved_disk_) ||
                                          disk.same_file(platform::file_version(to_utf8(path_))));
   if (bound && !saved_disk_.matches(disk)) return resolve_change(disk, true);
@@ -698,6 +864,7 @@ bool MainWindow::save_to(const std::wstring& path) {
   saved_disk_ = written;
   notified_disk_.reset();
   editor_->mark_saved();
+  clear_drafts();
   update_title();
   ::InvalidateRect(hwnd_, nullptr, FALSE);
   return true;
@@ -871,7 +1038,10 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     const std::string arg = sp == std::string::npos ? "" : unescape(line.substr(sp + 1));
     ++steps;
     const size_t failures_before = static_cast<size_t>(failures);
-    if (cmd == "open") {
+    if (cmd == "start-recovery") {
+      const auto root = std::filesystem::path(script).parent_path() / L"test-local";
+      start_recovery(to_utf8(root.wstring()));
+    } else if (cmd == "open") {
       if (!open_path(to_wide(arg))) fail("open failed: " + to_utf8(last_message_));
     } else if (cmd == "expect-open-fails") {  // refused files keep the current document
       if (open_path(to_wide(arg))) fail("open unexpectedly succeeded");
@@ -883,10 +1053,16 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       const float w = view_.max_visible_layout_width();
       if (w > std::stof(arg)) fail("widest layout is " + std::to_string(w));
     } else if (cmd == "answer") {  // reply to later save prompts
+      quiet_confirm_delete_ = arg == "no-yes";
       quiet_answer_ = arg == "yes" ? IDYES : arg == "cancel" ? IDCANCEL : IDNO;
     } else if (cmd == "expect-endsession") {  // "1": the session may end; "0": blocked by the user
       const LRESULT r = ::SendMessageW(hwnd_, WM_QUERYENDSESSION, 0, ENDSESSION_LOGOFF);
       if ((r != 0) != (arg == "1")) fail("WM_QUERYENDSESSION returned " + std::to_string(r));
+    } else if (cmd == "expect-close") {
+      ::SendMessageW(hwnd_, WM_CLOSE, 0, 0);
+      const bool closed = !::IsWindow(hwnd_);
+      if (closed != (arg == "1")) fail("unexpected close result");
+      if (closed) break;  // Leave WM_QUIT for the main message loop.
     } else if (cmd == "type") {
       const std::wstring w = to_wide(arg);
       for (wchar_t c : w) ::SendMessageW(hwnd_, WM_CHAR, c == L'\n' ? L'\r' : c, 0);
@@ -912,7 +1088,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
           {"copy", ID_EDIT_COPY},       {"paste", ID_EDIT_PASTE},       {"selectall", ID_EDIT_SELECT_ALL},
           {"save", ID_FILE_SAVE},       {"findnext", ID_EDIT_FIND_NEXT}, {"findprev", ID_EDIT_FIND_PREV},
           {"wrap", ID_VIEW_WRAP},       {"zoomin", ID_VIEW_ZOOM_IN},    {"zoomreset", ID_VIEW_ZOOM_RESET},
-          {"new", ID_FILE_NEW}};
+          {"new", ID_FILE_NEW}, {"recover", ID_FILE_RECOVER}};
       bool found = false;
       for (const auto& [name, id] : cmds)
         if (arg == name) ::SendMessageW(hwnd_, WM_COMMAND, id, 0), found = true;
@@ -1024,7 +1200,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
   log.close();
   exit_code_ = failures ? 1 : 0;
   editor_->mark_saved();  // never prompt at the end of a test
-  ::DestroyWindow(hwnd_);
+  if (::IsWindow(hwnd_)) ::DestroyWindow(hwnd_);
 }
 
 }  // namespace markdow::app

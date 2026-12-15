@@ -8,6 +8,7 @@
 #include <string>
 
 #include "editor/editor.hpp"
+#include "editor/recovery.hpp"
 #include "platform/platform.hpp"
 
 namespace markdow::app {
@@ -19,6 +20,7 @@ class MainWindow {
   HACCEL accelerators() const { return accel_; }
   HWND find_dialog() const { return find_dlg_; }
   bool open_path(const std::wstring& path);     // asks to save unsaved changes first
+  void start_recovery(std::string local);
   void run_self_test(const std::wstring& script, const std::wstring& log);  // ADR-0005 §7
   int exit_code() const { return exit_code_; }
 
@@ -29,10 +31,15 @@ class MainWindow {
   void on_key(WPARAM vk);
   void on_char(wchar_t ch);
   void after_edit(bool scroll = true);
+  std::wstring document_name() const;
   void update_title();
   void update_scrollbar();
   void update_ime();
 
+  void check_drafts(bool startup);
+  void sync_draft();
+  void clear_drafts();
+  void forget(platform::DraftFile::Handle& file);
   bool confirm_discard();  // true when it is fine to drop the current document
   bool resolve_change(const platform::FileVersion& disk, bool saving);
   bool save();
@@ -53,6 +60,13 @@ class MainWindow {
   HWND hwnd_ = nullptr;
   HACCEL accel_ = nullptr;
   std::unique_ptr<Editor> editor_;
+  std::string draft_root_;
+  std::optional<RecoveryJournal> journal_;
+  platform::DraftFile::Handle writer_, recovery_;
+  std::optional<DraftOrigin> recovered_from_;
+  std::optional<uint64_t> end_session_revision_;
+  uint64_t draft_revision_ = 0;
+  bool draft_failed_ = false;
   TextView view_;
   std::wstring path_;  // empty: untitled
   platform::FileVersion saved_disk_;
@@ -68,6 +82,7 @@ class MainWindow {
   bool find_match_case_ = false;
   int exit_code_ = 0;
   bool quiet_ = false;  // self-test: message boxes are logged instead of shown
+  bool quiet_confirm_delete_ = false;
   int quiet_answer_ = IDNO;  // self-test: the reply to a save prompt ("answer yes|no|cancel")
   int wheel_rest_ = 0;  // wheel delta not yet turned into rows (precision touchpads send small steps)
   std::wstring last_message_;
