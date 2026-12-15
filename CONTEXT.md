@@ -48,6 +48,7 @@
 | 11 | 文档切换与编辑历史容量 | MKD-38 | [验收报告](docs/reports/mkd-38-history-release.md)，活跃快照和实机预算待验 |
 | 12 | 有界字节快照 | MKD-56、MKD-38 | [验收报告](docs/reports/mkd-56-snapshot-bytes.md)，编辑器版本校验见第 13 项 |
 | 13 | 版本与过期结果拒收 | MKD-56、MKD-38 | [验收报告](docs/reports/mkd-56-editor-snapshot.md)，后台任务调用和实机复核待验 |
+| 14 | 并行单测临时文件隔离 | MKD-81 | [质量报告](docs/reports/mkd-81-unit-isolation.md)，两平台回归通过 |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包验收 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 基线与原生构建待开始，打包已实现、待实机 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
@@ -55,7 +56,7 @@
 
 ## 当前切片
 
-MKD-44 的 1a963e0 通过关卡②，平台条件保存核对文件身份及版本。MKD-55 的 cb94522 已修复另存时源读取失败仍写出占位字节的问题。3d81da0 已通过关卡②，外部改写后可另存本地原文及修改。05a7585 已接入保存前后核对和窗口冲突决策。c6eef62 已保护原始 UTF-8 BOM。0.1.1 可在本地 dist 试用，保留 0.1.0 供回退。Windows 11 x86-64 实机反馈按验收矩阵记录。0.1.2 开发中，5aeda9e 已释放被替换文档的历史容量。2c4049f 已支持有界只读字节快照。e6c1be6 已加入编辑器版本和过期结果检查。先按 MKD-81 隔离测试文件，继续推进 MKD-17 本地草稿恢复。校验与建树仍同步，后台任务归 MKD-57。必需门禁：`scripts/test.sh`、`scripts/test-windows.sh`（ADR-0002 §3）；动到 `src/app/win32/` 时加 `scripts/test-gui.sh`（Wine + Xvfb，ADR-0005），动到 `packaging/` 时加 `scripts/package-windows.sh`。环境：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
+MKD-44 的 1a963e0 通过关卡②，平台条件保存核对文件身份及版本。MKD-55 的 cb94522 已修复另存时源读取失败仍写出占位字节的问题。3d81da0 已通过关卡②，外部改写后可另存本地原文及修改。05a7585 已接入保存前后核对和窗口冲突决策。c6eef62 已保护原始 UTF-8 BOM。0.1.1 可在本地 dist 试用，保留 0.1.0 供回退。Windows 11 x86-64 实机反馈按验收矩阵记录。0.1.2 开发中，5aeda9e 已释放被替换文档的历史容量。2c4049f 已支持有界只读字节快照。e6c1be6 已加入编辑器版本和过期结果检查。781f894 已隔离并行单测文件。下一步为 MKD-17 本地草稿恢复，MKD-72 独立记录诊断。校验与建树仍同步，后台任务归 MKD-57。必需门禁：`scripts/test.sh`、`scripts/test-windows.sh`（ADR-0002 §3）；动到 `src/app/win32/` 时加 `scripts/test-gui.sh`（Wine + Xvfb，ADR-0005），动到 `packaging/` 时加 `scripts/package-windows.sh`。环境：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
 
 ## 关键决策
 
