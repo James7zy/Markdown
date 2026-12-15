@@ -70,7 +70,7 @@ class Editor {
   struct HistoryStorage {
     uint64_t undo, redo;
   };
-  HistoryStorage history_bytes() const { return {}; }
+  HistoryStorage history_bytes() const;
 
   bool dirty() const { return version_ != saved_version_; }
   void mark_saved() { saved_version_ = version_; }

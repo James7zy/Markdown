@@ -121,13 +121,11 @@ PieceTree::Tree PieceTree::merge(Tree a, Tree b) {
 
 void PieceTree::reset() {
   root_.reset();
-  undo_.clear();
-  redo_.clear();
-  add_.clear();
-  add_.shrink_to_fit();
+  std::vector<UndoRecord>().swap(undo_);
+  std::vector<UndoRecord>().swap(redo_);
+  std::string().swap(add_);
   src_.reset();
-  cache_.clear();
-  cache_.shrink_to_fit();
+  std::string().swap(cache_);
   cache_block_ = UINT64_MAX;
   nodes_ = 0;
 }
@@ -295,8 +293,11 @@ bool PieceTree::read_exact(uint64_t start, std::span<char> out) const {
   return ok;
 }
 
-uint64_t PieceTree::resident_bytes() const {
-  return nodes_ * sizeof(Node) + add_.capacity() + cache_.capacity() + (undo_.capacity() + redo_.capacity()) * sizeof(UndoRecord);
+PieceTree::Storage PieceTree::storage_bytes() const {
+  return {nodes_ * sizeof(Node), add_.capacity(), cache_.capacity(),
+          undo_.capacity() * sizeof(UndoRecord), redo_.capacity() * sizeof(UndoRecord)};
 }
+
+uint64_t PieceTree::resident_bytes() const { return storage_bytes().total(); }
 
 }  // namespace markdow

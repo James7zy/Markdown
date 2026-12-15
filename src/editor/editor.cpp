@@ -52,9 +52,13 @@ void Editor::reset_state(LineEnding eol) {
   caret_ = anchor_ = content_start_;
   preferred_column_ = 0;
   column_valid_ = false;
-  undo_.clear();
-  redo_.clear();
+  std::vector<Change>().swap(undo_);
+  std::vector<Change>().swap(redo_);
   version_ = saved_version_ = 0;
+}
+
+Editor::HistoryStorage Editor::history_bytes() const {
+  return {undo_.capacity() * sizeof(Change), redo_.capacity() * sizeof(Change)};
 }
 
 bool Editor::open(std::shared_ptr<const ByteSource> src) {

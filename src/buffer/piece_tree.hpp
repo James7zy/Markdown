@@ -32,7 +32,7 @@ class PieceTree final : public TextBuffer {
     uint64_t nodes, additions, cache, undo, redo;
     uint64_t total() const { return nodes + additions + cache + undo + redo; }
   };
-  Storage storage_bytes() const { return {}; }
+  Storage storage_bytes() const;
   uint64_t resident_bytes() const override;
 
  public:
