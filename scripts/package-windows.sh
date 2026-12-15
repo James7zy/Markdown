@@ -86,6 +86,26 @@ reg_has 'HKCU\Software\Classes\.markdown\OpenWithProgids' markdow.md || fail ".m
 [[ -z "$(reg_default 'HKCU\Software\Classes\.markdown')" ]] || fail "installer set a default program for .markdown"
 [[ -n "$(find "${user_dir}" -path '*Start Menu/Programs/markdow.lnk' -print -quit)" ]] || fail "Start menu shortcut missing"
 
+# Read back only the two expected files from the actual ZIP before exercising it.
+python3 - "$VERSION" "$portable" "$stage" "$work" <<'PY'
+from pathlib import Path
+import sys, zipfile
+version, archive, stage, work = sys.argv[1:]
+names = ["markdow/markdow.exe", "markdow/内测说明.txt"]
+with zipfile.ZipFile(archive) as z:
+    if sorted(z.namelist()) != names:
+        sys.exit("FAIL: unexpected portable ZIP entries")
+    for name in names:
+        if z.read(name) != (Path(stage) / Path(name).name).read_bytes():
+            sys.exit(f"FAIL: portable contents differ for {name}")
+    notes = z.read(names[1])
+    if not notes.startswith(f"\ufeffmarkdow {version} 内测".encode()) or b"\n" in notes.replace(b"\r\n", b""):
+        sys.exit("FAIL: portable instructions version, BOM or line endings")
+    z.extractall(work)
+PY
+cmp "$inst/内测说明.txt" "$stage/内测说明.txt"
+echo "PASS: portable ZIP and installed notes match staged version $VERSION"
+
 # The installed program runs: new document, Chinese text, Save As, byte-exact check.
 wdir=$(winpath "$work" | tr '\\' '/')
 : > "$work/log.txt"  # the self-test appends to an existing log
@@ -94,6 +114,9 @@ printf 'new\ntype 安装后试用\\n第二行\nsaveas %s/try.md\nexpect-dirty 0\
 summary=$(tr -d '\r' < "$work/log.txt" | tail -n1)
 [[ "$summary" == PASS:* ]] || { tr -d '\r' < "$work/log.txt" | grep -v '^ok ' >&2; fail "installed program self-test: $summary"; }
 [[ "$(cat "$work/try.md")" == $'安装后试用\n第二行' ]] || fail "installed program saved wrong bytes"
+
+EXE="$inst/markdow.exe" bash scripts/check-gui-crash.sh "$work" "$wdir"
+EXE="$work/markdow/markdow.exe" bash scripts/check-gui-recovery.sh "$work" "$wdir"
 
 # While markdow runs, a silent uninstall or reinstall refuses (exit code 3) and changes nothing (gate-2 M1).
 : > "$work/run.txt"
@@ -128,5 +151,6 @@ if reg_has 'HKCU\Software\Classes\.markdown'; then fail "uninstall left the .mar
 reg_has 'HKCU\Software\Classes\.md\OpenWithProgids' other.md || fail "uninstall removed another program's .md entry"
 [[ "$(reg_default 'HKCU\Software\Classes\.md')" == other.md ]] || fail "uninstall changed the default program for .md"
 
+(cd dist && sha256sum "markdow-$VERSION-portable.zip" "markdow-$VERSION-setup.exe" >"markdow-$VERSION-SHA256SUMS.txt")
 ls -l "$setup" "$portable" | awk '{print $5, $9}'
 echo "PASS: Windows packages built and install/uninstall checked under Wine"
