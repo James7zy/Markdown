@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <new>
 
 #include "buffer/hash.hpp"
 #include "buffer/piece_tree.hpp"
@@ -392,4 +393,29 @@ TEST(recovery_restore_rejects_invalid_candidates_without_changing_session) {
   CHECK(e.redo());
   CHECK_EQ(text(e), "\xef\xbb\xbfxy保存\r\n");
   CHECK(e.undo() && e.undo() && !e.dirty());
+}
+
+TEST(recovery_restore_reports_allocation_failure_and_can_retry) {
+  bool fail = false;
+  Editor e([&] {
+    if (fail) throw std::bad_alloc();
+    return std::make_unique<PieceTree>();
+  });
+  CHECK_EQ(e.insert("prior"), EditResult::Ok);
+  e.select_all();
+  auto view = e.snapshot(1 << 20, {});
+  RecoveredDraft draft{{}, memory_source("draft"), LineEnding::Lf, false, 1, 85, DraftTail::Complete};
+  fail = true;
+  try {
+    CHECK(!e.restore(draft));
+  } catch (const std::bad_alloc&) {
+    CHECK(false);
+  }
+  fail = false;
+  CHECK(view && e.is_current(*view, {}));
+  CHECK_EQ(e.selected_text(), "prior");
+  CHECK(e.dirty() && e.undo() && !e.dirty());
+  CHECK(e.restore(draft));
+  CHECK_EQ(text(e), "draft");
+  CHECK(e.dirty());
 }
