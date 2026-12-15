@@ -82,6 +82,7 @@ target_compile_definitions(markdow-bench PRIVATE
 
 add_executable(markdow-unit
   tests/unit/test_main.cpp
+  tests/unit/test_crash_stamp.cpp
   tests/unit/test_utf8.cpp
   tests/unit/test_flat_buffer.cpp
   tests/unit/test_docgen.cpp
