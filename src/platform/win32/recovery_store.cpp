@@ -118,7 +118,7 @@ struct DraftFile::State {
     if (!valid_id(id)) return failed;
     const auto root = root_for(local);
     if (root.empty()) return failed;
-    auto s = std::make_unique<State>();
+    auto s = std::make_shared<State>();
     if (!s->hold(s->app, local + "/markdow") || !s->hold(s->folder, local + "/markdow/recovery")) return failed;
     s->id = id;
     s->data = root + id + ".mkdr";
@@ -145,7 +145,7 @@ struct DraftFile::State {
   }
 };
 
-DraftFile::DraftFile(std::unique_ptr<State> state) : state_(std::move(state)) {}
+DraftFile::DraftFile(std::shared_ptr<State> state) : state_(std::move(state)) {}
 DraftFile::~DraftFile() = default;
 const std::string& DraftFile::id() const { return state_->id; }
 const std::string& DraftFile::path() const {
@@ -161,7 +161,14 @@ std::shared_ptr<const ByteSource> DraftFile::open_source() const try {
   const auto& expected = s.saved.state == FileState::Present ? s.saved : s.pending;
   auto source = open_record(path(), expected);
   if (!source || !unchanged()) return nullptr;
-  return source;
+  // A pending deletion can remain discoverable until the file handle closes.
+  // Destroy the byte source before releasing the claim, even across editor snapshots.
+  struct Reader {
+    std::shared_ptr<State> claim;
+    std::shared_ptr<const ByteSource> bytes;
+  };
+  auto reader = std::make_shared<Reader>(state_, source);
+  return std::shared_ptr<const ByteSource>(std::move(reader), source.get());
 } catch (const std::bad_alloc&) {
   return nullptr;
 }

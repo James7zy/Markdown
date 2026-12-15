@@ -47,7 +47,7 @@ class DraftFile {
   static Handle create(const std::string& local);
   static std::optional<std::vector<std::string>> list(const std::string& local);
   static std::expected<Handle, DraftAccess> claim(const std::string& local, const std::string& id);
-  ~DraftFile();  // Release the lock without discarding recovery data.
+  ~DraftFile();  // Release our claim. Open views keep it until the last reader exits.
   const std::string& id() const;
   const std::string& path() const;
   // Claimed records only. Readers deny in-place writes and can outlive discard().
@@ -59,8 +59,8 @@ class DraftFile {
  private:
   static std::shared_ptr<const ByteSource> open_record(const std::string& path, const FileVersion& version);
   struct State;
-  explicit DraftFile(std::unique_ptr<State> state);
-  std::unique_ptr<State> state_;
+  explicit DraftFile(std::shared_ptr<State> state);
+  std::shared_ptr<State> state_;
 };
 
 // Atomic save (spec MKD-44 part 1): writes size bytes, produced chunk by chunk by read(offset, out), to a
