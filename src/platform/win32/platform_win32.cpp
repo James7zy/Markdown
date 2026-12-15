@@ -172,6 +172,33 @@ std::wstring parent_of(const std::wstring& target) {
   return target.substr(0, target.find_last_of(L'\\') + 1);
 }
 
+// Classic replacement and cleanup use sibling names. A lock on just the parent
+// cannot prevent a higher directory being moved while we stream document bytes.
+struct SaveDirectories {
+  std::vector<HANDLE> handles;
+  ~SaveDirectories() {
+    for (HANDLE h : handles) ::CloseHandle(h);
+  }
+
+  bool hold(const std::wstring& target) {
+    // Skip the volume root or the server and share of a UNC path.
+    const bool extended = target.starts_with(L"\\\\?\\");
+    const bool extended_unc = extended && ::_wcsnicmp(target.c_str() + 4, L"UNC\\", 4) == 0;
+    const bool unc = extended_unc || (!extended && target.starts_with(L"\\\\"));
+    const size_t start = extended_unc ? 8 : extended ? 4 : unc ? 2 : 0;
+    size_t pos = target.find(L'\\', start);
+    if (unc && pos != std::wstring::npos) pos = target.find(L'\\', pos + 1);
+    if (pos == std::wstring::npos) return false;
+    while ((pos = target.find(L'\\', pos + 1)) != std::wstring::npos) {
+      HANDLE h = ::CreateFileW(target.substr(0, pos).c_str(), FILE_TRAVERSE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                               nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+      if (h == INVALID_HANDLE_VALUE) return false;
+      handles.push_back(h);
+    }
+    return true;
+  }
+};
+
 FileVersion probe_version(const std::wstring& target, bool for_save) {
   if (target.empty() || target.back() == L'\\') return {};
   const DWORD attrs = ::GetFileAttributesW(target.c_str());
@@ -226,16 +253,8 @@ SaveResult save_file(const std::string& path, uint64_t size,
     if (attrs & FILE_ATTRIBUTE_DIRECTORY) return {SaveError::Replace, "目标是一个文件夹"};
     if (attrs & FILE_ATTRIBUTE_READONLY) return {SaveError::Replace, "目标文件是只读的"};
   }
-  // Keep our sibling names valid until all replacement attempts and cleanup are done.
-  struct Directory {
-    HANDLE handle = INVALID_HANDLE_VALUE;
-    ~Directory() { if (handle != INVALID_HANDLE_VALUE) ::CloseHandle(handle); }
-  } dir;
-  if (expected) {
-    dir.handle = ::CreateFileW(parent_of(target).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                               nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
-    if (dir.handle == INVALID_HANDLE_VALUE) return save_conflict();
-  }
+  SaveDirectories dirs;
+  if (expected && !dirs.hold(target)) return save_conflict();
   // Unique sibling names: stale temp files from a crashed run, or set-aside files still pending deletion,
   // never block a save.
   static std::atomic<unsigned> counter{0};

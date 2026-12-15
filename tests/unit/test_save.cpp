@@ -7,6 +7,7 @@
 #include "platform/platform.hpp"
 #ifdef _WIN32
 #include <windows.h>
+#include "platform/win32/win_path.hpp"
 #else
 #include <unistd.h>
 #endif
@@ -433,10 +434,23 @@ TEST(save_version_moved_ancestor_does_not_leave_private_bytes) {
 }
 
 TEST(save_version_conditional_long_chinese_path) {
-  auto d = fresh_dir("version-long");
+  const auto root = fs::temp_directory_path() / "markdow-save-version-long";
+  auto d = root;
   for (int i = 0; i < 6; ++i) d /= std::string(45, 'a');
-  CHECK(platform::make_dirs(utf8(d)));
   const auto target = utf8(d / u8"中文.md");
+  const auto cleanup = [&] {
+#ifdef _WIN32
+    // MinGW's recursive iterator fails at MAX_PATH. Remove this known fixture bottom-up.
+    ::DeleteFileW(platform::win32::to_win_path(target).c_str());
+    for (auto path = d; path != root; path = path.parent_path())
+      ::RemoveDirectoryW(platform::win32::to_win_path(utf8(path)).c_str());
+    fs::remove(root);
+#else
+    fs::remove_all(root);
+#endif
+  };
+  cleanup();
+  CHECK(platform::make_dirs(utf8(d)));
   const std::string first = "v1", second = "v2";
   const auto v = platform::file_version(target);
   CHECK_EQ(v.state, platform::FileState::Missing);
@@ -448,4 +462,6 @@ TEST(save_version_conditional_long_chinese_path) {
   std::string data(2, ' ');
   CHECK(src && src->read_at(0, data));
   CHECK_EQ(data, second);
+  src.reset();
+  cleanup();
 }
