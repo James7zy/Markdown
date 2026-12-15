@@ -327,3 +327,15 @@ TEST(resources_seeded_remote_rejection_and_determinism) {
   CHECK(picture(f, "example.org/x.png"));
   CHECK_EQ(f.opens, 1);
 }
+
+TEST(resources_web_unicode_separators_and_encoded_controls) {
+  for (auto separator : {" ", "\u00a0", "\u1680", "\u2000", "\u2002", "\u200a", "\u2028", "\u2029", "\u202f",
+                         "\u205f", "\u3000", "\u0080", "\u0085", "\u009f", "%C2%85", "%5C"}) {
+    CHECK(!activated(std::string("https://a.example/中") + separator + "文"));
+  }
+  for (auto raw : {"https://a.example/中文", "https://a.example/%20", "https://a.example/%E3%80%80",
+                   "https://a.example/%2F", "https://a.example/📝"}) {
+    auto web = activated(raw);
+    CHECK(web && web->kind == LinkKind::Web && web->destination == raw);
+  }
+}
