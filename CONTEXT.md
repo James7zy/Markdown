@@ -21,7 +21,7 @@
 
 - 按 [ADR-0007](docs/adr/0007-windows-daily-scope.md) 和 [执行计划](docs/plans/execution-plan-windows-first.md) 推进 0.1.1 至 0.1.9，每版打 Windows 包并记录实机反馈。0.2.0 由 MKD-49 验收，0.3.x 做后续增强，1.0.0 另验公开发布条件。只允许数据安全缺陷、严重性能问题和日用阻断进入冻结范围。
 - MD-054 至 057 分别对应 MKD-70、71、72、69。MD-058 至 065 对应 MKD-73 至 80，涵盖紧凑 UI、源码样式、写作辅助、图片插入、统计、偏好、多窗口、位置记忆。先交付普通替换、基础大纲和语法子集，后续增强的整票依赖不阻塞首版。
-- 当前仍为 0.1.0 源码内测。0.1.1 已完成 MKD-64 文本校验与失败保护，MKD-44/55 已有平台条件保存，源读取失败时已中止写出，下一步保留稳定底本与接入外部冲突提示，同时继续 Windows 试用。0.1.2 的 MKD-17 负责草稿恢复，MKD-72 只写本地诊断。原文件仍手动保存。
+- 当前仍为 0.1.0 源码内测。0.1.1 已完成 MKD-64 文本校验与失败保护，MKD-44/55 已有平台条件保存，源读取失败时已中止写出，已保留稳定底本，下一步接入外部冲突提示，同时继续 Windows 试用。0.1.2 的 MKD-17 负责草稿恢复，MKD-72 只写本地诊断。原文件仍手动保存。
 
 ## 北极星
 
@@ -42,6 +42,7 @@
 | 5 | 首版 GUI 路径：5a redo（MKD-56）→ 5b 中立编辑器核心（MKD-50 第 1 部分）→ 5c Win32 外壳与保存（MKD-52、MKD-27、MKD-50、MKD-44 部分）→ 打包（MKD-46） | MD-009、MD-013、MD-015、MD-021、MD-039、MD-019 | 5a 已合入 `develop`（报告 [docs/reports/mkd-56-redo.md](docs/reports/mkd-56-redo.md)）；5b 已合入（报告 [docs/reports/mkd-50-editor-core.md](docs/reports/mkd-50-editor-core.md)）；5c 已合入：原子保存（报告 [docs/reports/mkd-44-save.md](docs/reports/mkd-44-save.md)）与 Win32 外壳（报告 [docs/reports/mkd-52-win32-shell.md](docs/reports/mkd-52-win32-shell.md)）；打包已合入（报告 [docs/reports/mkd-46-windows-package.md](docs/reports/mkd-46-windows-package.md)）：首个 Windows 内测包 0.1.0 交付用户实机验证 |
 | 6 | 文件身份与条件保存 | MKD-44、MKD-55 | 平台层已合入，见 [验收报告](docs/reports/mkd-44-file-version.md)，窗口接入待做 |
 | 7 | 保存时源读取失败保护 | MKD-55、MKD-50 | 已合入，见 [验收报告](docs/reports/mkd-55-read-exact.md) |
+| 8 | 外部改写后的稳定底本 | MKD-44、MKD-55 | 已合入，见 [验收报告](docs/reports/mkd-44-stable-document-source.md) |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包验收 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 基线与原生构建待开始，打包已实现、待实机 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
@@ -49,10 +50,11 @@
 
 ## 当前切片
 
-MKD-44 的 1a963e0 通过关卡②，平台条件保存核对文件身份及版本。MKD-55 的 cb94522 已修复另存时源读取失败仍写出占位字节的问题。接下来保留稳定底本，接入窗口冲突决策。校验与建树仍同步，后台任务归 MKD-57。继续在 Windows 10/11 实机试用内测包 0.1.0（`scripts/package-windows.sh` → `dist/`），按 `packaging/windows/内测说明.txt` 的验证清单反馈；反馈进入 MKD-27、MKD-44、MD-019。必需门禁：`scripts/test.sh`、`scripts/test-windows.sh`（ADR-0002 §3）；动到 `src/app/win32/` 时加 `scripts/test-gui.sh`（Wine + Xvfb，ADR-0005），动到 `packaging/` 时加 `scripts/package-windows.sh`。环境：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
+MKD-44 的 1a963e0 通过关卡②，平台条件保存核对文件身份及版本。MKD-55 的 cb94522 已修复另存时源读取失败仍写出占位字节的问题。3d81da0 已通过关卡②，外部改写后可另存本地原文及修改。接下来接入窗口冲突决策。校验与建树仍同步，后台任务归 MKD-57。继续在 Windows 10/11 实机试用内测包 0.1.0（`scripts/package-windows.sh` → `dist/`），按 `packaging/windows/内测说明.txt` 的验证清单反馈；反馈进入 MKD-27、MKD-44、MD-019。必需门禁：`scripts/test.sh`、`scripts/test-windows.sh`（ADR-0002 §3）；动到 `src/app/win32/` 时加 `scripts/test-gui.sh`（Wine + Xvfb，ADR-0005），动到 `packaging/` 时加 `scripts/package-windows.sh`。环境：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
 
 ## 关键决策
 
+- [ADR-0008](docs/adr/0008-stable-document-source.md) 保护编辑会话原文，大文件将底本放入临时目录。
 - [ADR-0007](docs/adr/0007-windows-daily-scope.md)：0.2.0 范围与日用证据，核心和测试保持零第三方依赖，扩展模块可经独立审查引入依赖。
 - [ADR-0001](docs/adr/0001-core-cpp23-zero-deps.md)：C++23、CMake + Ninja、MinGW-w64 交叉编译 Windows、核心和测试零第三方依赖。
 - [ADR-0002](docs/adr/0002-platform-arch-layering.md)：L2/L3 OS 与 ISA 中立；平台与架构差异只进后端目录。
