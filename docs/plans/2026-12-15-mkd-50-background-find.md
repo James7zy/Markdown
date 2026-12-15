@@ -20,3 +20,9 @@
 - [ ] 在 src/app/win32/main_window.cpp 的自测解释器加入同步点，scripts/gui-selftest.txt 加入能在旧同步实现中失败的窗口用例。scripts/build-windows.sh 后在 Xvfb 和 Wine 中运行窗口专项观察失败。
 - [ ] src/app/win32/main_window.hpp 和 src/app/win32/main_window.cpp 接入 request_find、定时取回、输入取消、磁盘检查、提示与退出。复跑专项。
 - [ ] scripts/test.sh、scripts/test-windows.sh、scripts/test-gui.sh，独立复验与关卡②，通过后交付说明、报告、CONTEXT 与 Jira。
+
+### Task 2: 输入首段和系统查找对话框
+
+- [ ] src/app/win32/main_window.cpp 的自测解释器增加分段 WM_CHAR 和系统对话框提交，scripts/gui-selftest.txt 复现 W5、W6。scripts/build-windows.sh 后跑专项，确认两个反例均失败。
+- [ ] 在 src/app/win32/main_window.cpp 处理高代理项时取消，查找通知从编辑控件读取 UTF-16。重跑窗口专项、外部键盘探针及原始反例。
+- [ ] scripts/test.sh、scripts/test-windows.sh、scripts/test-gui.sh，原测试专家复验。记录首次退回、最终证据与未覆盖项。
