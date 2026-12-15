@@ -57,8 +57,9 @@
 | 20 | 草稿会话不可复制 | MKD-82 | [验收报告](docs/reports/mkd-82-draft-ownership.md)，可移动句柄和最后读者已复验 |
 | 21 | Windows 本地崩溃诊断 | MKD-72 | [验收报告](docs/reports/mkd-72-local-crash-log.md)，按进程记录四个字段，独立于草稿 |
 | 22 | Windows 0.1.2 内测与未完成更新提示 | MKD-46、MKD-17 | [交付报告](docs/reports/mkd-46-beta-012.md) 与[试用说明](docs/devlog/mkd-46-beta-012.md)，实机待验 |
-| 23 | 单文档后台任务与取消 | MKD-39 | [调度验收](docs/reports/mkd-39-document-tasks.md) 与[用法](docs/devlog/mkd-39-document-tasks.md)，窗口待接入 |
-| 24 | 可取消的双向普通查找 | MKD-55 | [验收](docs/reports/mkd-55-literal-search.md) 与[接口](docs/devlog/mkd-55-literal-search.md)，窗口待接入 |
+| 23 | 单文档后台任务与取消 | MKD-39 | [调度验收](docs/reports/mkd-39-document-tasks.md) 与[用法](docs/devlog/mkd-39-document-tasks.md)，查找窗口见第 25 项 |
+| 24 | 可取消的双向普通查找 | MKD-55 | [验收](docs/reports/mkd-55-literal-search.md) 与[接口](docs/devlog/mkd-55-literal-search.md)，查找窗口见第 25 项 |
+| 25 | Windows 后台查找与输入保护 | MKD-50、MKD-55 | [验收](docs/reports/mkd-50-background-find.md) 与[预览试用](docs/devlog/mkd-50-background-find.md)，原生 Windows 待验 |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包验收 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 基线与原生构建待开始，打包已实现、待实机 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
@@ -66,7 +67,7 @@
 
 ## 当前切片
 
-MKD-44 的 1a963e0 通过关卡②，平台条件保存核对文件身份及版本。MKD-55 的 cb94522 已修复另存时源读取失败仍写出占位字节的问题。3d81da0 已通过关卡②，外部改写后可另存本地原文及修改。05a7585 已接入保存前后核对和窗口冲突决策。c6eef62 已保护原始 UTF-8 BOM。0.1.2 可在本地 dist 试用，保留 0.1.1 和 0.1.0 供回退。Windows 11 x86-64 实机反馈按验收矩阵记录。5aeda9e 已释放被替换文档的历史容量。2c4049f 已支持有界只读字节快照。e6c1be6 已加入编辑器版本和过期结果检查。781f894 已隔离并行单测文件。94aa213 已支持草稿记录与重放。b925cdf 已支持 Windows 草稿存储和进程间隔离。140b964 可将已确认的恢复结果载入为未保存副本。4fab7b9 支持直接读取已认领的本地草稿。8dda74d 已接入窗口写入和重启恢复。b00ff3c 已限制草稿会话复制。9acd487 已接入本地诊断。d915197 修复重建中断提示，已打包 0.1.2。0.1.3 的 26eff45 已验证 MKD-39 无窗口调度和取消，59ea4a3 已在快照上支持 MKD-55 双向查找。下一步接入 MKD-50 查找窗口与 MKD-57 索引。校验与建树仍同步，后台任务归 MKD-57。必需门禁：`scripts/test.sh`、`scripts/test-windows.sh`（ADR-0002 §3）；动到 `src/app/win32/` 时加 `scripts/test-gui.sh`（Wine + Xvfb，ADR-0005），动到 `packaging/` 时加 `scripts/package-windows.sh`。环境：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
+MKD-44 的 1a963e0 通过关卡②，平台条件保存核对文件身份及版本。MKD-55 的 cb94522 已修复另存时源读取失败仍写出占位字节的问题。3d81da0 已通过关卡②，外部改写后可另存本地原文及修改。05a7585 已接入保存前后核对和窗口冲突决策。c6eef62 已保护原始 UTF-8 BOM。0.1.2 可在本地 dist 试用，保留 0.1.1 和 0.1.0 供回退。Windows 11 x86-64 实机反馈按验收矩阵记录。5aeda9e 已释放被替换文档的历史容量。2c4049f 已支持有界只读字节快照。e6c1be6 已加入编辑器版本和过期结果检查。781f894 已隔离并行单测文件。94aa213 已支持草稿记录与重放。b925cdf 已支持 Windows 草稿存储和进程间隔离。140b964 可将已确认的恢复结果载入为未保存副本。4fab7b9 支持直接读取已认领的本地草稿。8dda74d 已接入窗口写入和重启恢复。b00ff3c 已限制草稿会话复制。9acd487 已接入本地诊断。d915197 修复重建中断提示，已打包 0.1.2。0.1.3 的 26eff45 已验证 MKD-39 无窗口调度和取消，59ea4a3 已在快照上支持 MKD-55 双向查找。c77bd3c 已在 Windows 窗口接入可取消普通查找，本地 dist 有独立预览包。MKD-83 跟进首字节密集样本。校验与建树仍同步，下一步处理 MKD-57 大文件索引。普通替换和事务撤销尚待交付。必需门禁：`scripts/test.sh`、`scripts/test-windows.sh`（ADR-0002 §3）；动到 `src/app/win32/` 时加 `scripts/test-gui.sh`（Wine + Xvfb，ADR-0005），动到 `packaging/` 时加 `scripts/package-windows.sh`。环境：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
 
 ## 关键决策
 - [ADR-0010](docs/adr/0010-document-tasks.md) 确定编辑线程、后台读者与发布时机。
