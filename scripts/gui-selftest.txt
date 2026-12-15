@@ -307,9 +307,22 @@ new
 type Abc 猫🙂 abc 猫🙂
 saveas @DIR@/out/sub.md
 key ctrl+home
+find 猫🙂
+expect-replace-fields 猫🙂|
+key ctrl+home
 replace-next 猫🙂|不使用
 expect-selection 猫🙂
 replace-one 猫🙂|鲸🌊
+expect-replace-fields 猫🙂|鲸🌊
+replace-invalid 猫🙂|
+expect-message 511
+expect-replace-fields 猫🙂|鲸🌊
+replace-oversize 猫🙂|
+expect-message 511
+expect-replace-fields 猫🙂|鲸🌊
+replace-all 猫🙂|x\r\ny
+expect-message 511
+expect-replace-fields 猫🙂|鲸🌊
 expect-text Abc 鲸🌊 abc 猫🙂
 expect-title *sub.md - markdow
 cmd undo
@@ -388,6 +401,14 @@ await-find
 expect-text
 expect-no-message
 close-dialog
+type ??? 猫🙂
+key ctrl+home
+find 猫🙂
+replace-prefilled Z
+expect-text ??? Z
+cmd undo
+expect-text ??? 猫🙂
+new
 # End MKD-50 replace dialog
 # MKD-50 background find
 new

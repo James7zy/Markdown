@@ -1461,8 +1461,28 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         ::CloseClipboard();
       }
       if (got != arg) fail("clipboard is '" + got + "'");
+    } else if (cmd == "replace-prefilled") {
+      ::SendMessageW(hwnd_, WM_COMMAND, ID_EDIT_REPLACE, 0);
+      if (!find_dlg_ || !::SetDlgItemTextW(find_dlg_, edt2, to_wide(arg).c_str())) {
+        fail("cannot set replacement");
+      } else {
+        ::SendDlgItemMessageW(find_dlg_, psh2, BM_CLICK, 0, 0);
+        await_find();
+        ::SendDlgItemMessageW(find_dlg_, IDCANCEL, BM_CLICK, 0, 0);
+      }
+    } else if (cmd == "expect-replace-fields") {
+      ::SendMessageW(hwnd_, WM_COMMAND, ID_EDIT_REPLACE, 0);
+      wchar_t query[1024]{}, replacement[1024]{};
+      if (find_dlg_) {
+        if (!::IsWindowVisible(find_dlg_)) fail("replacement dialog not visible");
+        ::GetDlgItemTextW(find_dlg_, edt1, query, 1024);
+        ::GetDlgItemTextW(find_dlg_, edt2, replacement, 1024);
+        ::SendDlgItemMessageW(find_dlg_, IDCANCEL, BM_CLICK, 0, 0);
+      }
+      if (to_utf8(query) + "|" + to_utf8(replacement) != arg) fail("unexpected Unicode dialog fields");
     } else if (cmd == "replace-all" || cmd == "replace-case" || cmd == "replace-one" ||
-               cmd == "begin-replace" || cmd == "replace-next" || cmd == "replace-oversize") {
+               cmd == "begin-replace" || cmd == "replace-next" || cmd == "replace-oversize" ||
+               cmd == "replace-invalid") {
       last_message_.clear();
       BYTE keys[256]{};
       ::GetKeyboardState(keys);
@@ -1479,7 +1499,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         break;
       }
       ::CheckDlgButton(find_dlg_, chx2, cmd == "replace-case" ? BST_CHECKED : BST_UNCHECKED);
-      const auto to = cmd == "replace-oversize" ? std::wstring(512, L'x') : to_wide(arg.substr(bar + 1));
+      const auto to = cmd == "replace-oversize" ? std::wstring(512, L'x')
+                      : cmd == "replace-invalid" ? std::wstring(1, 0xd83d) : to_wide(arg.substr(bar + 1));
       if (!::SetDlgItemTextW(find_dlg_, edt1, to_wide(arg.substr(0, bar)).c_str()) ||
           !::SetDlgItemTextW(find_dlg_, edt2, to.c_str())) fail("cannot set fields");
       const int button = cmd == "replace-one" ? psh1 : cmd == "replace-next" ? IDOK : psh2;
