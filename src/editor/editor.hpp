@@ -30,6 +30,8 @@ class Editor {
   void new_document();
   const TextBuffer& buffer() const { return *buf_; }
 
+  // Byte offsets include the original UTF-8 signature. User operations start after it.
+  uint64_t content_start() const { return content_start_; }
   uint64_t caret() const { return caret_; }
   uint64_t anchor() const { return anchor_; }
   uint64_t sel_start() const { return caret_ < anchor_ ? caret_ : anchor_; }
@@ -89,6 +91,7 @@ class Editor {
   BufferFactory make_buffer_;
   std::unique_ptr<TextBuffer> buf_;
   TextInputResult last_open_;
+  uint64_t content_start_ = 0;
   uint64_t caret_ = 0;
   uint64_t anchor_ = 0;
   uint64_t preferred_column_ = 0;  // characters; computed lazily on the first vertical move

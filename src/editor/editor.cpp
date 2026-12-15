@@ -48,7 +48,9 @@ void Editor::new_document() {
 
 void Editor::reset_state(LineEnding eol) {
   eol_ = eol;
-  caret_ = anchor_ = preferred_column_ = 0;
+  content_start_ = last_open_.utf8_bom ? 3 : 0;
+  caret_ = anchor_ = content_start_;
+  preferred_column_ = 0;
   column_valid_ = false;
   undo_.clear();
   redo_.clear();
@@ -71,7 +73,7 @@ bool Editor::open(std::shared_ptr<const ByteSource> src) {
 // ---- positions -------------------------------------------------------------------------------
 
 uint64_t Editor::prev_char(uint64_t pos) const {
-  if (pos == 0) return 0;
+  if (pos <= content_start_) return content_start_;
   const uint64_t from = pos >= 4 ? pos - 4 : 0;
   const std::string s = buf_->read(from, pos);
   uint64_t i = s.size() - 1;
@@ -102,7 +104,7 @@ uint64_t Editor::line_content_end(uint64_t line) const {
 
 uint64_t Editor::column_of(uint64_t offset) const {
   const uint64_t line = *buf_->line_of(offset);
-  const uint64_t start = *buf_->line_start(line);
+  const uint64_t start = std::max(content_start_, *buf_->line_start(line));
   uint64_t col = 0;
   for (uint64_t at = start; at < offset; at += kScanChunk) {
     const std::string s = buf_->read(at, std::min(offset, at + kScanChunk));
@@ -112,7 +114,7 @@ uint64_t Editor::column_of(uint64_t offset) const {
 }
 
 uint64_t Editor::offset_at_column(uint64_t line, uint64_t column) const {
-  const uint64_t start = *buf_->line_start(line);
+  const uint64_t start = std::max(content_start_, *buf_->line_start(line));
   const uint64_t end = line_content_end(line);
   uint64_t col = 0;
   for (uint64_t at = start; at < end; at += kScanChunk) {
@@ -134,15 +136,15 @@ uint64_t Editor::caret_line() const { return *buf_->line_of(caret_); }
 uint64_t Editor::caret_column() const { return column_of(caret_); }
 
 void Editor::place(uint64_t offset, bool select, bool keep_column) {
-  caret_ = offset;
-  if (!select) anchor_ = offset;
+  caret_ = std::max(content_start_, offset);
+  if (!select) anchor_ = caret_;
   if (!keep_column) column_valid_ = false;
 }
 
 void Editor::set_caret(uint64_t offset, bool select) {
   offset = std::min(offset, buf_->size());
   // Snap back to a character boundary, and off the middle of "\r\n".
-  while (offset > 0 && offset < buf_->size() && is_continuation(buf_->read(offset, offset + 1)[0])) --offset;
+  while (offset > content_start_ && offset < buf_->size() && is_continuation(buf_->read(offset, offset + 1)[0])) --offset;
   if (inside_crlf(offset)) --offset;
   place(offset, select);
 }
@@ -159,12 +161,12 @@ void Editor::move_right(bool select) {
 
 void Editor::move_word_left(bool select) {
   uint64_t p = caret_;
-  while (p > 0) {  // skip separators, then the word
+  while (p > content_start_) {  // skip separators, then the word
     const uint64_t q = prev_char(p);
     if (is_word(buf_->read(q, q + 1)[0])) break;
     p = q;
   }
-  while (p > 0) {
+  while (p > content_start_) {
     const uint64_t q = prev_char(p);
     if (!is_word(buf_->read(q, q + 1)[0])) break;
     p = q;
@@ -201,7 +203,7 @@ void Editor::move_line_start(bool select) { place(*buf_->line_start(caret_line()
 void Editor::move_line_end(bool select) { place(line_content_end(caret_line()), select); }
 
 void Editor::select_all() {
-  anchor_ = 0;
+  anchor_ = content_start_;
   caret_ = buf_->size();
   column_valid_ = false;
 }
@@ -209,6 +211,7 @@ void Editor::select_all() {
 // ---- editing ---------------------------------------------------------------------------------
 
 EditResult Editor::replace(uint64_t start, uint64_t end, std::string_view text) {
+  if (start < content_start_) return EditResult::Rejected;
   if (start == end && text.empty()) return EditResult::NoChange;
   if (buf_->replace(start, end, text) != EditStatus::Ok) return EditResult::Rejected;
   undo_.push_back({start, end - start, text.size(), version_});
@@ -230,7 +233,7 @@ EditResult Editor::newline() { return replace(sel_start(), sel_end(), eol_ == Li
 
 EditResult Editor::backspace() {
   if (has_selection()) return replace(sel_start(), sel_end(), "");
-  if (caret_ == 0) return EditResult::NoChange;
+  if (caret_ == content_start_) return EditResult::NoChange;
   return replace(prev_char(caret_), caret_, "");
 }
 
@@ -275,7 +278,7 @@ bool Editor::redo() {
 bool Editor::find(std::string_view needle, bool match_case, bool forward) {
   const uint64_t size = buf_->size();
   const uint64_t n = needle.size();
-  if (n == 0 || n > size || !is_valid_utf8(needle)) return false;
+  if (n == 0 || n > size - content_start_ || !is_valid_utf8(needle)) return false;
   const uint64_t last = size - n;  // last possible match start
   const auto eq = [match_case](char a, char b) { return match_case ? a == b : ascii_lower(a) == ascii_lower(b); };
   // "\r\n" is one character: a match may not start or end between its two bytes.
@@ -312,10 +315,10 @@ bool Editor::find(std::string_view needle, bool match_case, bool forward) {
   if (forward) {
     const uint64_t from = has_selection() ? sel_start() + 1 : caret_;
     if (from <= last) hit = scan(from, last);
-    if (!hit && from > 0) hit = scan(0, std::min(last, from - 1));  // wrap around once
+    if (!hit && from > content_start_) hit = scan(content_start_, std::min(last, from - 1));  // wrap around once
   } else {
     const uint64_t start = sel_start();
-    if (start > 0) hit = scan(0, std::min(last, start - 1));
+    if (start > content_start_) hit = scan(content_start_, std::min(last, start - 1));
     if (!hit && start <= last) hit = scan(start, last);  // wrap around once
   }
   if (!hit) return false;

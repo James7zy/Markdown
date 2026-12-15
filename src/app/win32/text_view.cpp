@@ -135,27 +135,28 @@ int TextView::page_rows() const {
 
 bool TextView::make_layout(uint64_t line, Layout* out) {
   const TextBuffer& b = ed_->buffer();
-  const auto start = b.line_start(line);
-  if (!start) return false;
+  const auto raw_start = b.line_start(line);
+  if (!raw_start) return false;
+  const auto start = std::max(*raw_start, ed_->content_start());
   uint64_t end = b.size();
   if (const auto next = b.line_start(line + 1)) {
     end = *next - 1;
-    if (end > *start && b.read(end - 1, end) == "\r") --end;
+    if (end > start && b.read(end - 1, end) == "\r") --end;
   }
   out->line = line;
-  out->start = *start;
+  out->start = start;
   // Without wrapping there is no horizontal scrolling, so about three window widths of text are enough; Wine
   // draws nothing for glyph runs wider than ~16k px, and the fallback hit test is quadratic in the line length.
   const bool want_wrap = wrap_ && hit_ok_;
   const uint64_t cells = static_cast<uint64_t>(layout_width() / std::max(1.0f, char_width_));
   const uint64_t cap = want_wrap ? kMaxRenderedLineBytes : std::clamp<uint64_t>(3 * cells + 64, 256, kMaxRenderedLineBytes);
-  out->truncated = end - *start > cap;
-  out->shown_end = out->truncated ? *start + cap : end;
-  std::string bytes = b.read(*start, out->shown_end);
+  out->truncated = end - start > cap;
+  out->shown_end = out->truncated ? start + cap : end;
+  std::string bytes = b.read(start, out->shown_end);
   if (out->truncated) {  // cut on a character boundary
     while (!bytes.empty() && (static_cast<unsigned char>(bytes.back()) & 0xC0) == 0x80) bytes.pop_back();
     if (!bytes.empty() && static_cast<unsigned char>(bytes.back()) >= 0xC0) bytes.pop_back();
-    out->shown_end = *start + bytes.size();
+    out->shown_end = start + bytes.size();
   }
   out->text = decode_line(bytes);
   std::u16string shown = out->text.text;
