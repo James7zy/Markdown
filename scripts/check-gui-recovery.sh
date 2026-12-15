@@ -56,16 +56,24 @@ expect-dirty 1
 CASE
 printf '\xef\xbb\xbfbase\r\n' | cmp - "$work/original.md"
 printf 'external' >"$work/original.md"
+records=("$dir"/*.mkdr)
+partial=${records[0]%.mkdr}.part
+printf incomplete >"$partial"
 run_case later <<CASE
 answer cancel
 start-recovery
 expect-message 已变化
+expect-message 可能缺少最近的修改
 expect-dirty 0
 CASE
-count 1
+count 2
+printf incomplete | cmp - "$partial"
 run_case recover <<CASE
-answer yes
+answer cancel
 start-recovery
+answer yes
+cmd recover
+expect-message 可能缺少最近的修改
 expect-text ﻿base\r\n甲🙂
 expect-dirty 1
 expect-title *恢复副本 - markdow

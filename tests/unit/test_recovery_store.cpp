@@ -138,6 +138,7 @@ TEST(draft_store_detects_uncommitted_files_and_directory_errors) {
   CHECK(f);
   if (!f) return;
   CHECK_EQ(get((*f)->path()), "partial");
+  CHECK(!(*f)->has_unpublished_replacement());
   CHECK((*f)->discard());
   f->reset();
   CHECK(write_file(dir + id + ".mkdr", "prior"));
@@ -148,6 +149,7 @@ TEST(draft_store_detects_uncommitted_files_and_directory_errors) {
   CHECK(f);
   if (!f) return;
   CHECK_EQ(get((*f)->path()), "prior");
+  CHECK((*f)->has_unpublished_replacement());
   CHECK((*f)->discard());
   CHECK_EQ(file_version(dir + id + ".part").state, FileState::Missing);
   root = local("bad-root");
@@ -240,6 +242,7 @@ TEST(draft_source_blocks_writes_until_last_reader) {
   auto reader = DraftFile::claim(root, id);
   CHECK(reader);
   if (!reader) return;
+  CHECK(!(*reader)->has_unpublished_replacement());
   auto native = win32::to_win_path(path);
   auto writer = [&] {
     return CreateFileW(native.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
