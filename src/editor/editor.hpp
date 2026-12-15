@@ -4,12 +4,15 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "buffer/text_buffer.hpp"
 #include "buffer/text_input.hpp"
+#include "platform/platform.hpp"
 
 namespace markdow {
 
@@ -18,6 +21,21 @@ enum class EditResult : uint8_t { Ok, NoChange, Rejected };
 
 // Single paste / insert limit (ADR-0004 §4); larger inputs are rejected explicitly.
 inline constexpr uint64_t kMaxPasteBytes = 64ull << 20;
+
+class DocumentSnapshot {
+ public:
+  const BufferSnapshot& bytes() const { return bytes_; }
+  uint64_t revision() const { return revision_; }
+  const std::optional<platform::FileVersion>& disk() const { return disk_; }
+
+ private:
+  friend class Editor;
+  DocumentSnapshot(BufferSnapshot bytes, uint64_t revision, std::optional<platform::FileVersion> disk)
+      : bytes_(std::move(bytes)), revision_(revision), disk_(disk) {}
+  BufferSnapshot bytes_;
+  uint64_t revision_;
+  std::optional<platform::FileVersion> disk_;
+};
 
 class Editor {
  public:
@@ -29,6 +47,13 @@ class Editor {
   TextInputResult last_open_result() const { return last_open_; }
   void new_document();
   const TextBuffer& buffer() const { return *buf_; }
+
+  // Editing thread only. Pass the saved version on capture, the freshly checked version
+  // before publishing, and nullopt only for an untitled document.
+  std::expected<DocumentSnapshot, SnapshotError> snapshot(uint64_t, std::optional<platform::FileVersion>) {
+    return std::unexpected(SnapshotError::Unsupported);
+  }
+  bool is_current(const DocumentSnapshot&, std::optional<platform::FileVersion>) const { return false; }
 
   // Byte offsets include the original UTF-8 signature. User operations start after it.
   uint64_t content_start() const { return content_start_; }

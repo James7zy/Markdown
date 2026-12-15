@@ -3,6 +3,7 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <expected>
 #include <span>
 #include <optional>
 #include <string>
@@ -16,6 +17,14 @@ enum class EditStatus : uint8_t { Ok, OutOfRange, NotCharBoundary, InvalidUtf8, 
 
 // Serialized form of "no value" for optional query results.
 inline constexpr uint64_t kNone = UINT64_MAX;
+
+enum class SnapshotError { BudgetExceeded, AllocationFailed, Unsupported, Busy };
+
+struct BufferSnapshot {
+  std::shared_ptr<const ByteSource> source;
+  uint64_t index_bytes;
+  uint64_t added_bytes;
+};
 
 class TextBuffer {
  public:
@@ -46,6 +55,10 @@ class TextBuffer {
     if (bytes.size() != out.size()) return false;
     std::copy(bytes.begin(), bytes.end(), out.begin());
     return true;
+  }
+  // Backends without a bounded snapshot must fail instead of copying the whole document.
+  virtual std::expected<BufferSnapshot, SnapshotError> snapshot(uint64_t) const {
+    return std::unexpected(SnapshotError::Unsupported);
   }
   // Bytes the buffer itself holds in memory (content copies, metadata, caches, undo records),
   // excluding bytes still left in the source. Used by the metadata gate (ADR-0003 §2).

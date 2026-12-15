@@ -193,3 +193,47 @@ TEST(snapshot_keeps_stable_disk_source_after_external_truncation) {
   CHECK(snap->source->read_at(0, bytes));
   CHECK_EQ(bytes, original.substr(0, 65535) + "xyz" + original.substr(65537));
 }
+
+TEST(editor_snapshot_requires_matching_disk_and_live_editor) {
+  const auto path = temp_file("editor-snapshot.md", "source");
+  auto doc = open_document_source(path);
+  CHECK(doc.source);
+  if (!doc.source) return;
+  Editor e([] { return std::make_unique<PieceTree>(); });
+  CHECK(e.open(std::move(doc.source)));
+  CHECK_EQ(e.insert("x"), EditResult::Ok);
+  auto snap = e.snapshot(512, doc.version);
+  CHECK(snap);
+  if (!snap) return;
+  CHECK_EQ(snap->disk(), doc.version);
+  CHECK(e.is_current(*snap, platform::file_version(path)));
+  CHECK(!e.is_current(*snap, std::nullopt));
+  CHECK(!e.is_current(*snap, platform::FileVersion{}));
+  auto other = doc.version;
+  ++other.modified;
+  CHECK(!e.is_current(*snap, other));
+  other = doc.version;
+  ++other.file;
+  CHECK(!e.is_current(*snap, other));
+  other = doc.version;
+  ++other.volume;
+  CHECK(!e.is_current(*snap, other));
+  CHECK(platform::write_file(path, "source\nmore"));
+  CHECK(!e.is_current(*snap, platform::file_version(path)));
+  CHECK(platform::write_file(path, "s"));
+  CHECK(!e.is_current(*snap, platform::file_version(path)));
+  const auto replacement = memory_source("source");
+  auto result = platform::save_file(path, 6, [&](uint64_t at, std::span<char> out) {
+    return replacement->read_at(at, out);
+  });
+  CHECK_EQ(result.error, platform::SaveError::None);
+  CHECK(!e.is_current(*snap, platform::file_version(path)));
+  CHECK(std::filesystem::remove(path));
+  CHECK(!e.is_current(*snap, platform::file_version(path)));
+  CHECK(e.undo());
+  CHECK(!e.is_current(*snap, doc.version));
+  std::string bytes(7, '?');
+  CHECK(snap->bytes().source->read_at(0, bytes));
+  CHECK_EQ(bytes, "xsource");
+  CHECK_EQ(e.buffer().read(0, 6), "source");
+}

@@ -1,5 +1,6 @@
 // Editor core (ADR-0005 §5, MD-015 editing chain): caret, selection, edits, undo/redo, find, line endings.
 #include "buffer/byte_source.hpp"
+#include "buffer/flat_buffer.hpp"
 #include "buffer/piece_tree.hpp"
 #include "editor/editor.hpp"
 #include "test.hpp"
@@ -418,5 +419,86 @@ TEST(editor_history_storage_released_only_on_successful_switch) {
     CHECK_EQ(e.buffer().resident_bytes(), blank);
     CHECK(!e.undo() && !e.redo() && !e.dirty());
     CHECK_EQ(all(e), "");
+  }
+}
+
+TEST(editor_snapshot_isolated_bounded_and_released) {
+  Editor a = open_text("same");
+  Editor b = open_text("same");
+  auto small = a.snapshot(0, std::nullopt);
+  CHECK(!small && small.error() == SnapshotError::BudgetExceeded);
+  auto first = a.snapshot(512, std::nullopt);
+  auto second = b.snapshot(512, std::nullopt);
+  CHECK(first && second);
+  if (!first || !second) return;
+  CHECK_EQ(first->revision(), second->revision());
+  CHECK(!first->disk());
+  CHECK(a.is_current(*first, std::nullopt));
+  CHECK(!a.is_current(*second, std::nullopt));
+  CHECK(!b.is_current(*first, std::nullopt));
+  CHECK(!a.is_current(*first, platform::FileVersion{}));
+  auto reader = first->bytes().source;
+  first = std::unexpected(SnapshotError::Busy);
+  a.new_document();
+  auto busy = a.snapshot(512, std::nullopt);
+  CHECK(!busy && busy.error() == SnapshotError::Busy);
+  std::string out(4, '?');
+  CHECK(reader->read_at(0, out));
+  CHECK_EQ(out, "same");
+  reader.reset();
+  auto next = a.snapshot(0, std::nullopt);
+  CHECK(next && next->bytes().source->size() == 0);
+  Editor oracle([] { return std::make_unique<FlatBuffer>(); });
+  auto unsupported = oracle.snapshot(512, std::nullopt);
+  CHECK(!unsupported && unsupported.error() == SnapshotError::Unsupported);
+}
+
+TEST(editor_snapshot_revision_is_independent_of_undo_save_point) {
+  Editor e = open_text("a");
+  uint64_t last = 0;
+  auto invalidated_by = [&](auto action) {
+    auto snap = e.snapshot(2048, std::nullopt);
+    CHECK(snap);
+    if (!snap) return;
+    CHECK(snap->revision() > last);
+    last = snap->revision();
+    CHECK(e.is_current(*snap, std::nullopt));
+    action();
+    CHECK(!e.is_current(*snap, std::nullopt));
+  };
+  {
+    auto snap = e.snapshot(512, std::nullopt);
+    CHECK(snap);
+    if (!snap) return;
+    e.move_doc_end(false);
+    CHECK_EQ(e.delete_forward(), EditResult::NoChange);
+    CHECK_EQ(e.insert("\xff"), EditResult::Rejected);
+    CHECK(!e.undo() && !e.redo());
+    CHECK(!e.open(memory_source("\xff")));
+    CHECK(!e.open(std::make_shared<FailsOnReload>()));
+    CHECK(e.is_current(*snap, std::nullopt));
+    CHECK_EQ(e.insert("b"), EditResult::Ok);
+    CHECK(!e.is_current(*snap, std::nullopt));
+    CHECK(e.undo());
+    CHECK(!e.dirty());
+    CHECK(!e.is_current(*snap, std::nullopt));
+  }
+  invalidated_by([&] { CHECK(e.redo()); });
+  invalidated_by([&] { CHECK(e.undo()); });
+  invalidated_by([&] { CHECK_EQ(e.insert("b"), EditResult::Ok); });
+  CHECK(e.dirty());
+  invalidated_by([&] { e.mark_saved(); });
+  CHECK(!e.dirty());
+  invalidated_by([&] { CHECK(e.open(memory_source("ab"))); });
+  invalidated_by([&] { e.new_document(); });
+  invalidated_by([&] { e.new_document(); });
+}
+
+TEST(editor_snapshot_unavailable_disk_cannot_confirm_a_result) {
+  Editor e = open_text("local");
+  for (auto state : {platform::FileState::Missing, platform::FileState::Unavailable}) {
+    const platform::FileVersion disk{state};
+    auto snap = e.snapshot(512, disk);
+    CHECK(snap && !e.is_current(*snap, disk));
   }
 }
