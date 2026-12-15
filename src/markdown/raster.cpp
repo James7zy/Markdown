@@ -33,11 +33,35 @@ Size png_size(View s) {
   return corrupt;
 }
 
+// Byte-stuffed FF and restart markers belong to this scan. Leave the next
+// segment marker for the outer parser, including between progressive scans.
+bool skip_scan(View& s) {
+  bool data = false;
+  while (!s.empty()) {
+    auto next = s.find('\xff');
+    if (next != 0) data = true;
+    if (next == View::npos) {
+      s = {};
+      break;
+    }
+    s.remove_prefix(next);
+    auto tag = s.find_first_not_of('\xff');
+    if (tag == View::npos) return false;
+    unsigned char marker = s[tag];
+    if (marker == 0)
+      data = true;
+    else if (marker < 0xd0 || marker > 0xd7)
+      break;
+    s.remove_prefix(tag + 1);
+  }
+  return data;
+}
+
 Size jpeg_size(View s) {
   if (!s.starts_with("\xff\xd8") || !s.ends_with("\xff\xd9") || s.size() < 4) return corrupt;
   s = s.substr(2, s.size() - 4);
   Extent size{};
-  // Only examine marker segments before the first scan. Never search inside compressed data.
+  bool scanned = false;
   while (s.starts_with('\xff')) {
     auto pos = s.find_first_not_of('\xff');
     if (pos == View::npos || s.size() - pos < 3) return corrupt;
@@ -54,14 +78,15 @@ Size jpeg_size(View s) {
       if (!size.width || !size.height) return corrupt;
     } else if (marker == 0xda) {
       if (!size.width || length < 8 || length != 6u + 2u * static_cast<unsigned char>(segment[2]) ||
-          s.empty())
+          !skip_scan(s))
         return corrupt;
-      return size;
+      scanned = true;
     } else if (marker != 0xc4 && marker != 0xdb && marker != 0xdd && marker != 0xfe &&
                !(marker >= 0xe0 && marker <= 0xef)) {
       return corrupt;
     }
   }
+  if (scanned && s.empty()) return size;
   return corrupt;
 }
 }  // namespace
