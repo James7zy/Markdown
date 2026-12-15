@@ -4,7 +4,7 @@ set -euo pipefail
 unit=$(realpath "$1")
 work=$(realpath "$(mktemp -d)")
 trap 'rm -rf -- "$work"' EXIT
-export TMPDIR="$work/shared"
+export TMPDIR="$work/共享临时目录"
 mkdir -p "$TMPDIR/markdow-save-replace"
 printf 'keep file' > "$TMPDIR/markdow-unit-match"
 printf 'keep directory' > "$TMPDIR/markdow-save-replace/keep"

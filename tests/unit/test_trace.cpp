@@ -205,3 +205,7 @@ TEST(validate_rejects_checkpoint_size_mismatch) {
 TEST(validate_rejects_missing_final_undo_all) {
   CHECK(rejected(Trace{TraceKind::Random, 0, 0, {checkpoint_op(kDocSize)}}));
 }
+
+TEST(trace_working_directory_is_private) {
+  CHECK(std::filesystem::equivalent(std::filesystem::current_path(), mt::fixtures.root()));
+}
