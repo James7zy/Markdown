@@ -20,3 +20,5 @@
 - [ ] CMakeLists.txt、src/platform/platform.hpp 和 src/platform/win32/recovery_store.cpp 提供 Windows 可编译接口。在 tests/unit/test_recovery_store.cpp 验证 S1 至 S4，先运行 scripts/build-windows.sh 和 Wine 的 markdow-unit.exe draft_store。
 - [ ] src/platform/win32/platform_win32.cpp 获取用户目录并复用现有文件版本。src/platform/win32/recovery_store.cpp 管理独占、枚举、提交、追加、认领和显式删除。重跑相同测试。
 - [ ] scripts/test.sh 与 scripts/test-windows.sh、额外进程终止实验、独立复验和整片审查。文档记录实机与窗口缺口。
+
+默认 Wine 首次加载 shell32 与 ole32 时因缺少 zlib1.dll 退出 53，独立前缀和设置 WINEPATH 的对照均为 4/4。接入 scripts/windows-env.sh 的解包工具链路径。把用户目录查找放进存储对象文件，通过 src/platform/win32/win_path.hpp 复用 UTF-16 转换，避免给命令行基准带入窗口库。验证默认前缀与命令行导入表。
