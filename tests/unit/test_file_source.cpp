@@ -1,6 +1,7 @@
 // Spec B2: posix file byte source (L1).
 #include <filesystem>
 #include <fstream>
+#include <type_traits>
 
 #include "buffer/docgen.hpp"
 #include "buffer/flat_buffer.hpp"
@@ -29,6 +30,14 @@ std::string read_str(const ByteSource& s, uint64_t off, size_t n, bool* ok) {
   return out;
 }
 }  // namespace
+
+TEST(draft_source_session_is_unique_and_handle_is_movable) {
+  using platform::DraftFile;
+  CHECK(!std::is_copy_constructible_v<DraftFile>);
+  CHECK(!std::is_copy_assignable_v<DraftFile>);
+  CHECK(std::is_move_constructible_v<DraftFile::Handle>);
+  CHECK(std::is_move_assignable_v<DraftFile::Handle>);
+}
 
 TEST(file_source_matches_bytes) {
   const std::string doc = bench::generate_document(65536, 3);
