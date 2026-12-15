@@ -13,6 +13,7 @@
 #include <fstream>
 #include <vector>
 
+#include "platform/copy_chunks.hpp"
 #include "platform/platform.hpp"
 
 namespace markdow::platform {
@@ -58,7 +59,27 @@ std::shared_ptr<const ByteSource> open_file_source(const std::string& path) {
   return std::make_shared<PosixFileSource>(fd, static_cast<uint64_t>(st.st_size));
 }
 
-std::shared_ptr<const ByteSource> temporary_copy(const ByteSource&) { return nullptr; }
+std::shared_ptr<const ByteSource> temporary_copy(const ByteSource& source) {
+  std::error_code ec;
+  auto dir = std::filesystem::temp_directory_path(ec);
+  if (ec) return nullptr;
+  auto path = (dir / "markdow-source-XXXXXX").string();
+  int fd = ::mkostemp(path.data(), O_CLOEXEC);
+  if (fd < 0) return nullptr;
+  auto result = std::make_shared<PosixFileSource>(fd, source.size());
+  if (::unlink(path.c_str()) != 0) return nullptr;
+  const auto write = [fd](std::span<const char> bytes) {
+    while (!bytes.empty()) {
+      const auto n = ::write(fd, bytes.data(), bytes.size());
+      if (n < 0 && errno == EINTR) continue;
+      if (n <= 0) return false;
+      bytes = bytes.subspan(static_cast<size_t>(n));
+    }
+    return true;
+  };
+  if (!copy_chunks(source, write) || ::fdatasync(fd) != 0) return nullptr;
+  return result;
+}
 
 bool write_file(const std::string& path, const std::string& bytes) {
   std::FILE* f = std::fopen(path.c_str(), "wb");

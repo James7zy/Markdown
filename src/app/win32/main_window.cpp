@@ -13,6 +13,7 @@
 #include "app/win32/resource.h"
 #include "app/win32/version.h"
 #include "buffer/piece_tree.hpp"
+#include "editor/document_source.hpp"
 #include "editor/line_text.hpp"
 #include "platform/platform.hpp"
 
@@ -555,13 +556,18 @@ bool MainWindow::open_path(const std::wstring& path) {
 
 bool MainWindow::load(const std::wstring& path) {
   const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
-  auto src = platform::open_file_source(to_utf8(path));
-  if (!src) {
+  auto input = open_document_source(to_utf8(path));
+  if (!input.source) {
     ::SetCursor(old);
-    message(L"无法打开文件：\n" + path);
+    if (input.error == SourceError::CopyFailed)
+      message(L"无法创建编辑副本，请检查文件读取权限和临时目录的可用空间。\n" + path);
+    else if (input.error == SourceError::Changed)
+      message(L"打开期间文件已变化，请重新打开。\n" + path);
+    else
+      message(L"无法打开文件：\n" + path);
     return false;
   }
-  const bool ok = editor_->open(std::move(src));
+  const bool ok = editor_->open(std::move(input.source));
   ::SetCursor(old);
   if (!ok) {
     const auto result = editor_->last_open_result();

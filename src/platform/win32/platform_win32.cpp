@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "platform/copy_chunks.hpp"
 #include "platform/platform.hpp"
 #include "platform/win32/win_path.hpp"
 
@@ -112,7 +113,32 @@ std::shared_ptr<const ByteSource> open_file_source(const std::string& path) {
   return std::make_shared<Win32FileSource>(h, static_cast<uint64_t>(size.QuadPart));
 }
 
-std::shared_ptr<const ByteSource> temporary_copy(const ByteSource&) { return nullptr; }
+std::shared_ptr<const ByteSource> temporary_copy(const ByteSource& source) {
+  std::wstring dir(32768, L'\0');
+  const DWORD n = ::GetTempPathW(static_cast<DWORD>(dir.size()), dir.data());
+  if (n == 0 || n >= dir.size()) return nullptr;
+  dir.resize(n);
+  static std::atomic<unsigned> counter{0};
+  HANDLE h = INVALID_HANDLE_VALUE;
+  for (int i = 0; i < 100; ++i) {
+    const auto name = L"markdow-source-" + std::to_wstring(::GetCurrentProcessId()) + L"-" +
+                      std::to_wstring(counter++) + L".tmp";
+    const auto path = win32::sibling_path(dir, name);
+    h = ::CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE | DELETE, 0, nullptr, CREATE_NEW,
+                      FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (h != INVALID_HANDLE_VALUE) break;
+    const DWORD err = ::GetLastError();
+    if (err != ERROR_FILE_EXISTS && err != ERROR_ALREADY_EXISTS) return nullptr;
+  }
+  if (h == INVALID_HANDLE_VALUE) return nullptr;
+  auto result = std::make_shared<Win32FileSource>(h, source.size());
+  const auto write = [h](std::span<const char> bytes) {
+    DWORD written = 0;
+    return ::WriteFile(h, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) && written == bytes.size();
+  };
+  if (!copy_chunks(source, write) || !::FlushFileBuffers(h)) return nullptr;
+  return result;
+}
 
 bool write_file(const std::string& path, const std::string& bytes) {
   HANDLE h = ::CreateFileW(win32::to_win_path(path).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
