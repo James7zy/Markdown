@@ -34,7 +34,55 @@ constexpr char jpeg_bytes[] =
     "\x00\x03\x11\x00\xff\xda\x00\x0c\x03\x01\x00\x02\x11\x03\x11\x00\x3f\x00\x8b\x00"
     "\x51\x7f\x7f\xff\xd9";
 const std::string jpeg(jpeg_bytes, sizeof(jpeg_bytes) - 1);
+// 32 x 16 progressive JPEG, cyan on the left and magenta on the right (Pillow 10.2).
+constexpr char progressive_bytes[] =
+    "\xff\xd8\xff\xe0\x00\x10\x4a\x46\x49\x46\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+    "\xff\xdb\x00\x43\x00\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01"
+    "\x02\x02\x01\x01\x01\x01\x03\x02\x02\x02\x02\x03\x03\x04\x04\x03\x03\x03\x03\x04"
+    "\x04\x06\x05\x04\x04\x05\x04\x03\x03\x05\x07\x05\x05\x06\x06\x06\x06\x06\x04\x05"
+    "\x07\x07\x07\x06\x07\x06\x06\x06\x06\xff\xdb\x00\x43\x01\x01\x01\x01\x01\x01\x01"
+    "\x03\x02\x02\x03\x06\x04\x03\x04\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06"
+    "\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06"
+    "\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\x06\xff\xc2"
+    "\x00\x11\x08\x00\x10\x00\x20\x03\x01\x11\x00\x02\x11\x01\x03\x11\x01\xff\xc4\x00"
+    "\x16\x00\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x09"
+    "\x08\xff\xc4\x00\x16\x01\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    "\x00\x00\x00\x08\x0a\xff\xda\x00\x0c\x03\x01\x00\x02\x10\x03\x10\x00\x00\x01\xd9"
+    "\x95\x66\x7f\xc4\xd7\xa9\x37\x58\x29\x44\xb7\x85\x31\x35\xea\x4d\xd6\x0f\xff\xc4"
+    "\x00\x14\x10\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x30"
+    "\xff\xda\x00\x08\x01\x01\x00\x01\x05\x02\x0f\xff\xc4\x00\x14\x11\x01\x00\x00\x00"
+    "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x30\xff\xda\x00\x08\x01\x03\x01"
+    "\x01\x3f\x01\x0f\xff\xc4\x00\x14\x11\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    "\x00\x00\x00\x00\x00\x30\xff\xda\x00\x08\x01\x02\x01\x01\x3f\x01\x0f\xff\xc4\x00"
+    "\x14\x10\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x30\xff"
+    "\xda\x00\x08\x01\x01\x00\x06\x3f\x02\x0f\xff\xc4\x00\x14\x10\x01\x00\x00\x00\x00"
+    "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x30\xff\xda\x00\x08\x01\x01\x00\x01"
+    "\x3f\x21\x0f\xff\xda\x00\x0c\x03\x01\x00\x02\x00\x03\x00\x00\x00\x10\x00\x00\x00"
+    "\xff\xc4\x00\x14\x11\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+    "\x00\x30\xff\xda\x00\x08\x01\x03\x01\x01\x3f\x10\x0f\xff\xc4\x00\x14\x11\x01\x00"
+    "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x30\xff\xda\x00\x08\x01"
+    "\x02\x01\x01\x3f\x10\x0f\xff\xc4\x00\x14\x10\x01\x00\x00\x00\x00\x00\x00\x00\x00"
+    "\x00\x00\x00\x00\x00\x00\x00\x30\xff\xda\x00\x08\x01\x01\x00\x01\x3f\x10\x0f\xff"
+    "\xd9";
+const std::string multi(progressive_bytes, sizeof(progressive_bytes) - 1);
 }  // namespace
+
+TEST(raster_progressive_scan_boundaries) {
+  auto dims = inspect_raster(Raster::Jpeg, multi);
+  CHECK(dims && dims->width == 32 && dims->height == 16);
+  size_t scans = 0;
+  for (auto i = multi.find("\xff\xda"); i != std::string::npos; i = multi.find("\xff\xda", i + 2)) {
+    ++scans;
+    auto partial = multi.substr(0, i + 4) + "\xff\xd9";
+    CHECK(!inspect_raster(Raster::Jpeg, partial));
+    auto broken = multi;
+    broken[i + 2] = broken[i + 3] = '\xff';
+    CHECK(!inspect_raster(Raster::Jpeg, broken));
+  }
+  CHECK(scans > 1);
+  auto repeated = jpeg + jpeg;
+  CHECK(!inspect_raster(Raster::Jpeg, repeated));
+}
 
 TEST(raster_sizes_and_truncated_inputs) {
   auto a = inspect_raster(Raster::Png, png);
@@ -69,6 +117,7 @@ TEST(raster_windows_real_document_and_pixels) {
   CHECK(platform::write_file(root + "/图 片.PNG", png));
   CHECK(platform::write_file(root + "/红.jpg", jpeg));
   CHECK(platform::write_file(root + "/wrong.jpg", png));
+  CHECK(platform::write_file(root + "/多次.jpeg", multi));
   auto corrupt = png;
   auto idat = corrupt.find("IDAT");
   CHECK(idat != std::string::npos);
@@ -81,7 +130,8 @@ TEST(raster_windows_real_document_and_pixels) {
   CHECK(platform::write_file(root + "/large.png", huge));
   const std::string raw =
       "![图](图%20片.PNG) ![红](红.jpg) ![缺](missing.png) ![损](bad.png) "
-      "![错](wrong.jpg) ![大](large.png) ![网](https://example.org/img.png) ![越界](../图.png)";
+      "![错](wrong.jpg) ![大](large.png) ![网](https://example.org/img.png) ![越界](../图.png) "
+      "![渐进](多次.jpeg)";
   CHECK(platform::write_file(path, raw));
   auto file = platform::open_file_source(path);
   CHECK(file);
@@ -93,8 +143,8 @@ TEST(raster_windows_real_document_and_pixels) {
   std::vector<size_t> indexes;
   for (size_t i = 0; i < nodes.size(); ++i)
     if (nodes[i].kind == Kind::Image) indexes.push_back(i);
-  CHECK_EQ(indexes.size(), 8);
-  if (indexes.size() != 8) return;
+  CHECK_EQ(indexes.size(), 9);
+  if (indexes.size() != 9) return;
   std::thread worker([&] {
     auto load = [&](size_t i, ImageLimits budget = {}) {
       return win32::load_local_image(d, indexes[i], path, stop, budget);
@@ -112,6 +162,16 @@ TEST(raster_windows_real_document_and_pixels) {
     auto a = load(0);
     CHECK(a && a->size.width == 2 && a->size.height == 2 &&
           a->bgra == std::vector<uint32_t>({0xffff0000, 0x80008000, 0, 0xff0000ff}));
+    auto progressive = load(8);
+    CHECK(progressive && progressive->size.width == 32 && progressive->size.height == 16 &&
+          progressive->bgra.size() == 512);
+    if (progressive)
+      for (size_t i = 0; i < progressive->bgra.size(); ++i) {
+        auto c = progressive->bgra[i];
+        auto red = (c >> 16) & 255, green = (c >> 8) & 255;
+        CHECK((c >> 24) == 255 && (c & 255) >= 245);
+        CHECK(i % 32 < 16 ? red <= 10 && green >= 245 : red >= 245 && green <= 10);
+      }
     auto b = load(1);
     CHECK(b && b->size.width == 16 && b->size.height == 8 && b->bgra.size() == 128);
     if (b)
