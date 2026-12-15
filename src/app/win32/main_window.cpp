@@ -22,6 +22,8 @@ namespace markdow::app {
 
 namespace {
 
+constexpr UINT_PTR kFindTimer = 1;
+constexpr uint64_t kFindSnapshotBytes = 72ull << 20;
 constexpr wchar_t kClass[] = L"markdow.main";
 constexpr wchar_t kAppName[] = L"markdow";
 
@@ -230,6 +232,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
   if (m == find_msg_ && find_msg_ != 0) {
     const auto* fr = reinterpret_cast<FINDREPLACEW*>(l);
     if (fr->Flags & FR_DIALOGTERM) {
+      cancel_find();
       find_dlg_ = nullptr;
     } else if (fr->Flags & FR_FINDNEXT) {
       find_utf8_ = to_utf8(find_buf_);
@@ -284,6 +287,9 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
     case WM_KILLFOCUS:
       ::DestroyCaret();
       return 0;
+    case WM_TIMER:
+      if (w == kFindTimer) pump_find();
+      return 0;
     case WM_KEYDOWN:
       on_key(w);
       return 0;
@@ -291,6 +297,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       on_char(static_cast<wchar_t>(w));
       return 0;
     case WM_IME_STARTCOMPOSITION:
+      cancel_find();
       update_ime();
       break;  // default composition window, positioned at the caret
     case WM_LBUTTONDOWN:
@@ -380,12 +387,14 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       on_command(LOWORD(w));
       return 0;
     case WM_CLOSE:
+      cancel_find();
       if (confirm_discard()) {
         clear_drafts();
         ::DestroyWindow(hwnd_);
       }
       return 0;
     case WM_QUERYENDSESSION:  // logoff, restart, Windows Update: ask like closing does (gate-2 M1)
+      cancel_find();
       end_session_revision_.reset();
       if (!confirm_discard()) return FALSE;
       end_session_revision_ = editor_->revision();
@@ -395,6 +404,9 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       end_session_revision_.reset();
       return 0;
     case WM_DESTROY:
+      if (find_timer_) ::KillTimer(hwnd_, kFindTimer);
+      find_timer_ = false;
+      tasks_.reset();
       ::PostQuitMessage(exit_code_);
       return 0;
   }
@@ -402,6 +414,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
 }
 
 void MainWindow::after_edit(bool scroll) {
+  cancel_find();  // Including caret moves that may be reversed before the next timer tick.
   sync_draft();
   if (scroll) view_.ensure_caret_visible();
   update_title();
@@ -460,6 +473,7 @@ void MainWindow::on_key(WPARAM vk) {
   Editor& e = *editor_;
   bool vertical = false;
   switch (vk) {
+    case VK_ESCAPE: cancel_find(); return;
     case VK_LEFT: ctrl ? e.move_word_left(shift) : e.move_left(shift); break;
     case VK_RIGHT: ctrl ? e.move_word_right(shift) : e.move_right(shift); break;
     case VK_UP:
@@ -522,6 +536,8 @@ void MainWindow::on_char(wchar_t ch) {
 }
 
 void MainWindow::on_command(int id) {
+  // Cancel before a modal command can run a nested message loop.
+  cancel_find();
   Editor& e = *editor_;
   switch (id) {
     case ID_FILE_NEW: cmd_new(); break;
@@ -734,6 +750,7 @@ void MainWindow::cmd_open() {
 }
 
 bool MainWindow::open_path(const std::wstring& path) {
+  cancel_find();
   if (!confirm_discard()) return false;
   const bool ok = load(path);
   after_edit();
@@ -949,17 +966,67 @@ void MainWindow::cmd_find_dialog() {
   find_dlg_ = ::FindTextW(&fr_);
 }
 
+void MainWindow::cancel_find() {
+  if (!find_timer_) return;
+  find_cancelled_ = true;
+  tasks_->cancel(TaskKind::Search);  // Keep the timer until the snapshot has been returned.
+}
+
 void MainWindow::cmd_find_next(bool forward) {
+  cancel_find();
   if (find_utf8_.empty()) {
     cmd_find_dialog();
     return;
   }
-  if (!editor_->find(find_utf8_, find_match_case_, forward)) {
-    message(L"找不到“" + to_wide(find_utf8_) + L"”。", MB_ICONINFORMATION);
+  try {
+    if (!tasks_) tasks_.emplace(*editor_, kFindSnapshotBytes);
+    const DocumentTasks::Disk saved = path_.empty() ? std::nullopt : DocumentTasks::Disk(saved_disk_);
+    if (!tasks_->request_find(saved, find_utf8_, find_match_case_, forward,
+                              [this](FindState state) noexcept { find_result_ = state; })) {
+      message(L"查找内容无效或过长。");
+      return;
+    }
+  } catch (const std::exception&) {
+    message(L"无法启动后台查找，请稍后重试。");
     return;
   }
-  view_.reset_preferred_x();
-  after_edit();
+  if (!find_timer_ && !::SetTimer(hwnd_, kFindTimer, 15, nullptr)) {
+    tasks_->cancel(TaskKind::Search);
+    message(L"无法启动查找计时器。");
+    return;
+  }
+  find_cancelled_ = false;
+  find_timer_ = true;
+  pump_find();
+}
+
+void MainWindow::pump_find() {
+  if (!find_timer_ || !::IsWindowEnabled(hwnd_) || HIWORD(::GetQueueStatus(QS_INPUT))) return;
+  DocumentTasks::Disk disk;
+  if (!path_.empty()) disk = platform::file_version(to_utf8(path_));
+  const auto event = tasks_->pump(false, disk);
+  if (event.state == TaskState::Started || event.state == TaskState::Working || tasks_->pending()) return;
+
+  ::KillTimer(hwnd_, kFindTimer);
+  find_timer_ = false;
+  if (find_cancelled_) return;
+  if (event.state == TaskState::Stale) {
+    message(L"文件已变化或无法核对，查找已停止。");
+  } else if (event.state == TaskState::SnapshotFailed) {
+    message(event.error == SnapshotError::BudgetExceeded ? L"查找快照超过内存预算，查找已停止。"
+                                                       : L"无法创建查找快照，请稍后重试。");
+  } else if (event.state == TaskState::Failed) {
+    message(L"后台查找失败，请重试。");
+  } else if (event.state == TaskState::Published) {
+    if (find_result_ == FindState::Found) {
+      view_.reset_preferred_x();
+      after_edit();
+    } else if (find_result_ == FindState::NotFound) {
+      message(L"找不到“" + to_wide(find_utf8_) + L"”。", MB_ICONINFORMATION);
+    } else if (find_result_ == FindState::ReadFailed) {
+      message(L"读取文档失败，查找已停止。");
+    }
+  }
 }
 
 void MainWindow::cmd_goto_line() {

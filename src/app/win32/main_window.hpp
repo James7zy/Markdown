@@ -53,6 +53,8 @@ class MainWindow {
   void cmd_paste();
   void cmd_find_dialog();
   void cmd_find_next(bool forward);
+  void cancel_find();
+  void pump_find();
   void cmd_goto_line();
   int message(const std::wstring& text, UINT flags = MB_ICONWARNING);  // MessageBoxW result
   bool key_down(int vk) const;  // modifier state (faked in self-test)
@@ -77,6 +79,8 @@ class MainWindow {
   // Find (ADR-0004 §5: byte-exact, optional ASCII case-insensitive).
   std::optional<DocumentTasks> tasks_;
   bool find_timer_ = false;
+  bool find_cancelled_ = false;
+  FindState find_result_ = FindState::Invalid;
   UINT find_msg_ = 0;
   HWND find_dlg_ = nullptr;
   FINDREPLACEW fr_{};
