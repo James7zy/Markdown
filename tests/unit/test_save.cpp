@@ -5,6 +5,7 @@
 #include <sstream>
 
 #include "buffer/piece_tree.hpp"
+#include "editor/document_source.hpp"
 #include "platform/platform.hpp"
 #ifdef _WIN32
 #include <windows.h>
@@ -503,4 +504,45 @@ TEST(read_exact_failed_second_save_chunk_preserves_target_and_history) {
   CHECK_EQ(platform::save_file(utf8(p), tree.size(), read, version).error, platform::SaveError::None);
   CHECK_EQ(slurp(p), std::string(src->size(), 'x') + "!");
   CHECK_EQ(entries(d), 1u);
+}
+
+TEST(verified_version_requires_exact_result_including_the_last_block) {
+  const auto d = fresh_dir("verify-bytes");
+  const auto p = d / "a.md";
+  const auto path = utf8(p);
+  PieceTree tree;
+  CHECK(tree.load(memory_source("")));
+  CHECK_EQ(verified_version(path, tree).state, platform::FileState::Unavailable);
+  put(p, "");
+  CHECK_EQ(verified_version(path, tree), platform::file_version(path));
+  const std::string text = std::string((1u << 20) - 1, 'x') + "中\r\nend";
+  CHECK(tree.load(memory_source(text)));
+  CHECK_EQ(verified_version(path, tree).state, platform::FileState::Unavailable);
+  put(p, text);
+  CHECK_EQ(verified_version(path, tree), platform::file_version(path));
+  CHECK_EQ(tree.replace(tree.size() - 1, tree.size(), "X"), EditStatus::Ok);
+  CHECK_EQ(verified_version(path, tree).state, platform::FileState::Unavailable);
+  CHECK_EQ(tree.undo(), EditStatus::Ok);
+  CHECK_EQ(verified_version(path, tree), platform::file_version(path));
+}
+
+TEST(verified_version_refuses_unreadable_memory_source) {
+  struct Source final : ByteSource {
+    uint64_t size() const override { return 4; }
+    bool read_at(uint64_t, std::span<char> out) const override {
+      std::fill(out.begin(), out.end(), '\0');
+      return !failed;
+    }
+    bool failed = false;
+  };
+  const auto d = fresh_dir("verify-read");
+  const auto p = d / "a.md";
+  put(p, std::string(4, '\0'));
+  auto source = std::make_shared<Source>();
+  PieceTree tree;
+  CHECK(tree.load(source));
+  source->failed = true;
+  CHECK_EQ(verified_version(utf8(p), tree).state, platform::FileState::Unavailable);
+  source->failed = false;
+  CHECK_EQ(verified_version(utf8(p), tree), platform::file_version(utf8(p)));
 }

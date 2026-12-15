@@ -126,7 +126,9 @@ answer no
 open @DIR@/source.md
 type E
 external-write ext
+answer yes
 saveas @DIR@/target.md
+answer no
 expect-file @DIR@/target.md|Ea\r\n中\n
 expect-file @DIR@/source.md|ext
 expect-title target.md - markdow
@@ -144,4 +146,80 @@ expect-title recovered.md - markdow
 expect-file @DIR@/large-source.md|ext
 expect-dirty 0
 # End MKD-44
+# MKD-55 disk conflict handling
+answer no
+open @DIR@/external.md
+external-write newer
+activate
+expect-message 重新加载
+expect-text old
+activate
+expect-no-message
+cmd save
+expect-file @DIR@/external.md|newer
+expect-text old
+answer yes
+external-write refreshed
+activate
+expect-text refreshed
+expect-dirty 0
+key ctrl+end
+type X
+answer no
+external-write outside
+activate
+expect-message 另存为
+expect-text refreshedX
+expect-dirty 1
+cmd save
+expect-file @DIR@/external.md|outside
+expect-dirty 1
+expect-save-fails @DIR@/./external.md
+expect-file @DIR@/external.md|outside
+expect-title *external.md - markdow
+answer yes
+expect-endsession 0
+answer no
+expect-save-fails @DIR@/existing.md
+expect-file @DIR@/existing.md|leave
+expect-dirty 1
+saveas @DIR@/out/local.md
+expect-file @DIR@/out/local.md|refreshedX
+expect-file @DIR@/external.md|outside
+expect-title local.md - markdow
+expect-dirty 0
+type Y
+cmd save
+type Z
+cmd save
+expect-file @DIR@/out/local.md|refreshedXYZ
+expect-dirty 0
+external-delete
+activate
+expect-message 另存为
+expect-text refreshedXYZ
+cmd save
+expect-missing @DIR@/out/local.md
+saveas @DIR@/out/kept.md
+expect-file @DIR@/out/kept.md|refreshedXYZ
+cmd undo
+expect-text refreshedXY
+expect-dirty 1
+cmd redo
+expect-dirty 0
+open @DIR@/external.md
+external-replace other
+answer yes
+activate
+expect-text other
+expect-dirty 0
+external-binary
+activate
+expect-message NUL
+expect-text other
+expect-dirty 0
+answer no
+new
+expect-title 未命名 - markdow
+# End MKD-55 conflict
 quit

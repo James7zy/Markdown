@@ -46,6 +46,8 @@ printf 'destination' > "$work/target.md"
 printf '%1048575s中\r\nend' '' > "$work/large-source.md"
 { printf E; cat "$work/large-source.md"; } > "$work/expected.md"
 # End fixtures
+printf 'old' > "$work/external.md"
+printf 'leave' > "$work/existing.md"
 printf 'a\r\nb\r\n' > "$work/crlf.md"
 printf '\xff\xfeh\x00i\x00' > "$work/utf16.md"
 printf '\xef\xbb\xbf中\r\na\n' > "$work/bom.md"

@@ -886,6 +886,23 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       after_edit();
     } else if (cmd == "saveas") {
       if (!save_to(to_wide(arg))) fail("save failed: " + to_utf8(last_message_));
+    } else if (cmd == "activate") {
+      last_message_.clear();
+      ::SendMessageW(hwnd_, WM_ACTIVATEAPP, TRUE, 0);
+      pump(40);
+    } else if (cmd == "expect-no-message") {
+      if (!last_message_.empty()) fail("unexpected message: " + to_utf8(last_message_));
+    } else if (cmd == "external-delete") {
+      if (!::DeleteFileW(path_.c_str())) fail("could not remove original");
+    } else if (cmd == "expect-missing") {
+      if (platform::file_version(arg).state != platform::FileState::Missing) fail("file is not missing");
+    } else if (cmd == "external-replace" || cmd == "external-binary") {
+      const std::string bytes = cmd == "external-binary" ? std::string("a\0b", 3) : arg;
+      const auto r = platform::save_file(to_utf8(path_), bytes.size(), [&](uint64_t off, std::span<char> out) {
+        std::copy_n(bytes.data() + off, out.size(), out.data());
+        return true;
+      });
+      if (r.error != platform::SaveError::None) fail("could not replace original");
     } else if (cmd == "external-write") {  // simulate a second writer on the open file
       HANDLE h = ::CreateFileW(path_.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                nullptr, TRUNCATE_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);

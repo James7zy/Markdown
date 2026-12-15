@@ -21,4 +21,8 @@ DocumentSource open_document_source(const std::string& path) {
   return {std::move(stable), start};
 }
 
+platform::FileVersion verified_version(const std::string& path, const TextBuffer&) {
+  return platform::file_version(path);
+}
+
 }  // namespace markdow
