@@ -1331,10 +1331,11 @@ std::string markdown_summary(const ByteSource& source, const std::string& path) 
         out << image->size.width << 'x' << image->size.height << '=' << std::hex << image->bgra.front() << std::dec;
       } else if (image == std::unexpected(md::ResourceError::Blocked)) {
         out << "blocked";
-      } else if (image == std::unexpected(md::ResourceError::Unavailable)) {
+      } else if (image == std::unexpected(md::ResourceError::Unavailable) ||
+                 image == std::unexpected(md::ResourceError::NoDirectory)) {
         out << "unavailable";
       } else {
-        return "image-error";
+        out << "image-error";
       }
     }
   }
