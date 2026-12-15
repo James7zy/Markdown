@@ -116,6 +116,10 @@ target_link_libraries(markdow-unit PRIVATE markdow_harness markdow_editor markdo
 
 enable_testing()
 add_test(NAME unit COMMAND markdow-unit)
+add_executable(markdow-replace-allocation tests/unit/test_replace_allocation.cpp)
+target_link_libraries(markdow-replace-allocation PRIVATE markdow_editor)
+add_test(NAME replace_allocation COMMAND markdow-replace-allocation)
+set_tests_properties(replace_allocation PROPERTIES TIMEOUT 30)
 if(NOT WIN32)
   add_test(NAME unit_temp_isolation COMMAND bash "${CMAKE_SOURCE_DIR}/tests/unit/check_temp_isolation.sh" $<TARGET_FILE:markdow-unit>)
 endif()
