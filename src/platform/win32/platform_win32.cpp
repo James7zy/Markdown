@@ -13,6 +13,7 @@
 
 #include "platform/copy_chunks.hpp"
 #include "platform/platform.hpp"
+#include "platform/resource_path.hpp"
 #include "platform/win32/win_path.hpp"
 
 namespace markdow::platform {
@@ -113,8 +114,47 @@ std::shared_ptr<const ByteSource> open_file_source(const std::string& path) {
   return std::make_shared<Win32FileSource>(h, static_cast<uint64_t>(size.QuadPart));
 }
 
-std::shared_ptr<const ByteSource> open_document_resource(std::string_view, std::string_view) {
-  return nullptr;
+std::shared_ptr<const ByteSource> open_document_resource(std::string_view document, std::string_view relative) {
+  if (document.size() < 4 || document.size() > 4 * 32767 || document[1] != ':' ||
+      (document[2] != '/' && document[2] != '\\')) return nullptr;
+  const char drive = document[0];
+  if (!(drive >= 'a' && drive <= 'z') && !(drive >= 'A' && drive <= 'Z')) return nullptr;
+  std::string tail(document.substr(3));
+  std::replace(tail.begin(), tail.end(), '\\', '/');
+  auto path = widen(detail::resource_path(tail, relative));
+  if (path.empty() || path.size() + 7 >= 32767) return nullptr;
+  std::wstring root = L"C:\\";
+  root[0] = drive;
+  if (::GetDriveTypeW(root.c_str()) != DRIVE_FIXED) return nullptr;
+  std::replace(path.begin(), path.end(), L'/', L'\\');
+  const auto full = L"\\\\?\\" + root + path;
+
+  // Check each component itself and prevent renaming its parents until we own the file.
+  using Handle = std::unique_ptr<void, decltype(&::CloseHandle)>;
+  std::vector<Handle> parents;
+  for (size_t start = 7;;) {
+    const auto slash = full.find(L'\\', start);
+    const bool leaf = slash == full.npos;
+    const DWORD access = leaf ? GENERIC_READ : FILE_READ_ATTRIBUTES | FILE_TRAVERSE;
+    const DWORD share = FILE_SHARE_READ | (leaf ? FILE_SHARE_DELETE : FILE_SHARE_WRITE);
+    const DWORD flags = FILE_FLAG_OPEN_REPARSE_POINT | (leaf ? 0 : FILE_FLAG_BACKUP_SEMANTICS);
+    HANDLE h = ::CreateFileW(full.substr(0, slash).c_str(), access, share, nullptr, OPEN_EXISTING, flags, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return nullptr;
+    Handle handle(h, ::CloseHandle);
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (::GetFileType(h) != FILE_TYPE_DISK || !::GetFileInformationByHandle(h, &info) ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE)) ||
+        bool(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == leaf) return nullptr;
+    if (leaf) {
+      if (info.nNumberOfLinks != 1) return nullptr;
+      const auto size = (uint64_t(info.nFileSizeHigh) << 32) | info.nFileSizeLow;
+      auto result = std::make_shared<Win32FileSource>(h, size);
+      handle.release();
+      return result;
+    }
+    parents.push_back(std::move(handle));
+    start = slash + 1;
+  }
 }
 
 std::shared_ptr<const ByteSource> temporary_copy(const ByteSource& source) {

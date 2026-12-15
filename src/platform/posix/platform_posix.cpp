@@ -15,6 +15,7 @@
 
 #include "platform/copy_chunks.hpp"
 #include "platform/platform.hpp"
+#include "platform/resource_path.hpp"
 
 namespace markdow::platform {
 
@@ -59,8 +60,34 @@ std::shared_ptr<const ByteSource> open_file_source(const std::string& path) {
   return std::make_shared<PosixFileSource>(fd, static_cast<uint64_t>(st.st_size));
 }
 
-std::shared_ptr<const ByteSource> open_document_resource(std::string_view, std::string_view) {
-  return nullptr;
+std::shared_ptr<const ByteSource> open_document_resource(std::string_view document, std::string_view relative) {
+  if (!document.starts_with('/')) return nullptr;
+  auto path = detail::resource_path(document.substr(1), relative);
+  if (path.empty()) return nullptr;
+
+  constexpr int flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY;
+  struct Descriptor {
+    int fd;
+    ~Descriptor() { if (fd >= 0) ::close(fd); }
+  } current{::open("/", flags | O_DIRECTORY)};
+  if (current.fd < 0) return nullptr;
+  for (size_t start = 0;;) {
+    auto slash = path.find('/', start);
+    bool leaf = slash == path.npos;
+    auto part = path.substr(start, slash - start);
+    int next = ::openat(current.fd, part.c_str(), leaf ? flags : flags | O_DIRECTORY);
+    if (next < 0) return nullptr;
+    ::close(current.fd);
+    current.fd = next;
+    if (leaf) break;
+    start = slash + 1;
+  }
+  struct stat st{};
+  if (::fstat(current.fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink != 1 || st.st_size < 0)
+    return nullptr;
+  auto result = std::make_shared<PosixFileSource>(current.fd, static_cast<uint64_t>(st.st_size));
+  current.fd = -1;
+  return result;
 }
 
 std::shared_ptr<const ByteSource> temporary_copy(const ByteSource& source) {

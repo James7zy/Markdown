@@ -8,6 +8,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include "platform/win32/win_path.hpp"
 #else
 #include <sys/stat.h>
 #include <unistd.h>
@@ -92,6 +93,11 @@ TEST(resource_files_long_empty_and_replaced) {
   CHECK(platform::write_file(utf8(root) + "/" + path + "empty.md", ""));
   auto doc = utf8(root / "doc.md");
   CHECK(matches(open_document_resource(doc, path + "empty.md"), ""));
+#ifdef _WIN32
+  // MinGW's recursive iterator stops at MAX_PATH. Remove our known long names first.
+  for (auto file = root / path / "empty.md"; file != root; file = file.parent_path())
+    CHECK(fs::remove(platform::win32::to_win_path(utf8(file))));
+#endif
   auto name = root / "note.md";
   CHECK(platform::write_file(utf8(name), "A"));
   auto a = open_document_resource(doc, "note.md");
