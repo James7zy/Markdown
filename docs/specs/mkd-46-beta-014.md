@@ -12,3 +12,14 @@
 ### B2 关卡②复验
 
 单张图片的失败只影响当前节点。未命名文档和不存在的本地文件记为 unavailable，路径及类型拒绝记为 blocked，其他失败记为 image-error。继续检查下一节点。覆盖未命名文档的本地图片后跟链接、损坏图片后跟正常图片与标题。实际 EXE 两种形式均须验证。仍然拒绝过期快照和超出整文预算的输入。
+
+### B2 返回值对照
+
+| 图片策略结果 | 自测摘要 |
+|---|---|
+| Blocked、OutsideRoot、InvalidTarget | blocked |
+| Unavailable、NoDirectory | unavailable |
+| Corrupt、Limit、Cancelled、TimedOut、NoMemory 及其余错误 | image-error |
+| 成功 | 宽高和首个像素 |
+
+路径拒绝、读取失败和解码错误都需保留前后节点。预算耗尽包括超过路径分量上限，均按 Limit 记录。
