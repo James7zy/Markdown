@@ -21,7 +21,7 @@
 
 - 按 [ADR-0007](docs/adr/0007-windows-daily-scope.md) 和 [执行计划](docs/plans/execution-plan-windows-first.md) 推进 0.1.1 至 0.1.9，每版打 Windows 包并记录实机反馈。0.2.0 由 MKD-49 验收，0.3.x 做后续增强，1.0.0 另验公开发布条件。只允许数据安全缺陷、严重性能问题和日用阻断进入冻结范围。
 - MD-054 至 057 分别对应 MKD-70、71、72、69。MD-058 至 065 对应 MKD-73 至 80，涵盖紧凑 UI、源码样式、写作辅助、图片插入、统计、偏好、多窗口、位置记忆。先交付普通替换、基础大纲和语法子集，后续增强的整票依赖不阻塞首版。
-- 当前仍为 0.1.0 源码内测。下一步 0.1.1 聚焦 MKD-64/16 输入校验与 MKD-44/55/50 外部冲突和打开失败保护，同时继续 Windows 试用。0.1.2 的 MKD-17 负责草稿恢复，MKD-72 只写本地诊断。原文件仍手动保存。
+- 当前仍为 0.1.0 源码内测。0.1.1 已完成 MKD-64 文本校验与失败保护，下一步 MKD-44/55 外部冲突与条件保存，同时继续 Windows 试用。0.1.2 的 MKD-17 负责草稿恢复，MKD-72 只写本地诊断。原文件仍手动保存。
 
 ## 北极星
 
@@ -34,7 +34,7 @@
 | 顺序 | 切片 | Jira | 状态 |
 |---|---|---|---|
 | — | S-001（历史名称）实验台：TextBuffer 接口、平坦参考实现、确定性数据集与轨迹、差分门禁与故障注入、基准 runner、host 噪声基线 | MKD-63 MD-002、MKD-62 MD-003、MKD-61 MD-004（Linux host） | 已合入 `develop`，报告 [docs/reports/s001-buffer-harness.md](docs/reports/s001-buffer-harness.md) |
-| 1 | **MD-001 收口**：`ByteSource`、按需读取、posix 字节源、`doc-1g`、绝对内存预算；F5 故障自检断言退出码、F6 `--fault` 未生效时报错、F7 轨迹语义校验 | MKD-64 MD-001；MKD-65 F5、MKD-66 F6、MKD-67 F7 | 已合入 `develop`，报告 [docs/reports/mkd-64-byte-source.md](docs/reports/mkd-64-byte-source.md)；MKD-64 剩 BOM / 疑似二进制拒绝与只读视图合同 |
+| 1 | **MD-001 收口**：`ByteSource`、按需读取、posix 字节源、`doc-1g`、绝对内存预算；F5 故障自检断言退出码、F6 `--fault` 未生效时报错、F7 轨迹语义校验 | MKD-64 MD-001；MKD-65 F5、MKD-66 F6、MKD-67 F7 | 已合入 `develop`，报告 [docs/reports/mkd-64-byte-source.md](docs/reports/mkd-64-byte-source.md)；后续 [文本输入与范围副本](docs/reports/mkd-64-text-input.md) 已补齐 BOM、疑似二进制与只读合同 |
 | 2a | F8 结果行字段补全：带校验的结果行、Windows 内存预留列、表头守卫 | MKD-68 F8 | 已合入 `develop`，报告 [docs/reports/mkd-68-results-row.md](docs/reports/mkd-68-results-row.md) |
 | 2b | Windows 工具链：MinGW-w64 交叉构建、Wine 冒烟、win32 字节源、PeakWorkingSetSize / PrivateUsage 采集 | MKD-47 MD-018；MKD-69 MD-057 | 已合入 `develop`，报告 [docs/reports/mkd-47-windows-toolchain.md](docs/reports/mkd-47-windows-toolchain.md)；MKD-47 剩远端 CI |
 | 3 | Piece Tree 候选 | MKD-59 MD-006 | 已合入 `develop`，报告 [docs/reports/mkd-59-piece-tree.md](docs/reports/mkd-59-piece-tree.md)；doc-1g 峰值约 6.3 MiB；读失败上报归 MD-021 |
@@ -47,7 +47,7 @@
 
 ## 当前切片
 
-等待用户在 Windows 10/11 实机试用内测包 0.1.0（`scripts/package-windows.sh` → `dist/`），按 `packaging/windows/内测说明.txt` 的验证清单反馈；反馈进入 MKD-27、MKD-44、MD-019。必需门禁：`scripts/test.sh`、`scripts/test-windows.sh`（ADR-0002 §3）；动到 `src/app/win32/` 时加 `scripts/test-gui.sh`（Wine + Xvfb，ADR-0005），动到 `packaging/` 时加 `scripts/package-windows.sh`。环境：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
+MKD-64 的 7ae9c66 通过关卡②，Editor 在候选加载成功后才替换旧文档。校验与建树仍同步，后台任务归 MKD-57。继续在 Windows 10/11 实机试用内测包 0.1.0（`scripts/package-windows.sh` → `dist/`），按 `packaging/windows/内测说明.txt` 的验证清单反馈；反馈进入 MKD-27、MKD-44、MD-019。必需门禁：`scripts/test.sh`、`scripts/test-windows.sh`（ADR-0002 §3）；动到 `src/app/win32/` 时加 `scripts/test-gui.sh`（Wine + Xvfb，ADR-0005），动到 `packaging/` 时加 `scripts/package-windows.sh`。环境：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
 
 ## 关键决策
 

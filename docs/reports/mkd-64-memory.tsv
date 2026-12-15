@@ -1,0 +1,3 @@
+date	experiment	commit	impl	dataset	dataset_hash	trace	trace_hash	seed	rep	os	isa	cpu	compiler	flags	cache	open_ms	ops	p50_ns	p95_ns	p99_ns	max_ns	peak_rss_kib	peak_working_set_kib	private_usage_kib	correct	note
+2026-12-15T06:07:13Z	mkd64-input-check	7ae9c66	piecetree	doc-1g-s1	cb4f49a4ece6b53e	typing	04bd66c4415e179b	1	1	Linux 6.8.0-111-generic	x86_64	13th Gen Intel(R) Core(TM) i5-13400	gcc 13.3.0	-O2 -DNDEBUG	warm	559.195	2041	627	812	999	20786	6504	na	na	1	MKD-64 memory verification
+2026-12-15T06:07:17Z	mkd64-input-check	7ae9c66	piecetree	doc-1g-s1	cb4f49a4ece6b53e	seek	5c7ca072c4ea17c0	1	1	Linux 6.8.0-111-generic	x86_64	13th Gen Intel(R) Core(TM) i5-13400	gcc 13.3.0	-O2 -DNDEBUG	warm	539.546	2000	13417	37779	41908	43769	6104	na	na	1	MKD-64 memory verification

@@ -13,7 +13,7 @@
 - 渲染：Direct2D + DirectWrite，只为可见行读取字节；软换行默认开，可在“视图”中关闭；超过 64 KiB 的行只显示前 64 KiB 且不换行（行尾加“…”）；字体按 Consolas → Cascadia Mono → Noto Sans Mono CJK SC → DejaVu Sans Mono → Courier New 取第一个已安装的，中文由系统回退；Ctrl+滚轮 / Ctrl+0 缩放。
 - 输入：WM_CHAR（含代理对）、IMM32 组字窗与候选窗跟随光标；方向键、Home/End、PgUp/PgDn、Ctrl+方向键按单词、Shift 扩展选区、鼠标点击 / 拖选 / 双击选词、滚轮与滚动条。
 - 剪贴板：CF_UNICODETEXT；复制 / 剪切 > 64 MiB 拒绝并提示。
-- 文件：打开 / 另存为对话框（`.md` 过滤、覆盖确认）、拖放打开、命令行参数打开；关闭、新建、打开前询问是否保存；UTF-16 BOM 或前 64 KiB 含 NUL 的文件拒绝打开并提示；保存走 `platform::save_file`，失败时原文件不变、文档保持未保存并提示是否另存为。
+- 文件：打开 / 另存为对话框（`.md` 过滤、覆盖确认）、拖放打开、命令行参数打开；关闭、新建、打开前询问是否保存；按 [MKD-64](mkd-64-text-input.md) 拒绝 UTF-16/32 BOM、非法 UTF-8 及任意位置的 NUL，保留原文和路径；保存走 `platform::save_file`，失败时原文件不变、文档保持未保存并提示是否另存为。
 - 查找：非模态“查找”对话框（区分大小写、方向）、F3 / Shift+F3；跳到行对话框。
 - DPI：清单声明 PerMonitorV2，`WM_DPICHANGED` 重新排版。
 - 点击测试：光标位置、点击定位、上下移动与选区高亮用 DirectWrite 的 `HitTestTextPosition` / `HitTestPoint` / `HitTestTextRange`。启动时探测一次；不可用时（Wine 9 中三者都是桩）退回等宽网格估算（CJK 计 2 格、制表符 4 格），同时关闭软换行。Wine 冒烟覆盖的是退回路径；DirectWrite 路径列入实机验证缺口。
