@@ -38,7 +38,7 @@ FileVersion file_version(const std::string& path);
 enum class SaveError : uint8_t { None, CreateTemp, Read, Write, Replace, Conflict };
 struct SaveResult {
   SaveError error = SaveError::None;
-  std::string detail;  // the OS error text, UTF-8
+  std::string detail;  // OS error or conflict message, UTF-8
 };
 inline SaveResult save_conflict() {
   return {SaveError::Conflict, "目标文件已变化或无法核对，请另存为"};

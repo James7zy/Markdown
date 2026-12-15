@@ -67,6 +67,9 @@ bool write_file(const std::string& path, const std::string& bytes) {
 
 namespace {
 std::string errno_text(int e) { return std::strerror(e); }
+std::filesystem::path parent_of(const std::filesystem::path& path) {
+  return path.has_parent_path() ? path.parent_path() : ".";
+}
 }  // namespace
 
 FileVersion file_version(const std::string& path) {
@@ -74,8 +77,12 @@ FileVersion file_version(const std::string& path) {
   struct stat st{};
   if (::stat(path.c_str(), &st) != 0) {
     // A dangling link occupies its directory entry even when stat reports ENOENT.
-    if (errno == ENOENT && ::lstat(path.c_str(), &st) != 0 && errno == ENOENT)
-      return {FileState::Missing};
+    if (errno != ENOENT) return {};
+    if (::lstat(path.c_str(), &st) == 0 || errno != ENOENT) return {};
+    const std::filesystem::path target(path);
+    const auto name = target.filename();
+    if (!name.empty() && name != "." && name != ".." &&
+        ::stat(parent_of(target).c_str(), &st) == 0 && S_ISDIR(st.st_mode)) return {FileState::Missing};
     return {};
   }
   if (!S_ISREG(st.st_mode)) return {};
@@ -103,20 +110,27 @@ SaveResult save_file(const std::string& requested, uint64_t size,
   struct stat cur{};
   if (::stat(path.c_str(), &cur) == 0 && !S_ISREG(cur.st_mode)) return {SaveError::Replace, errno_text(EISDIR)};
   const std::filesystem::path target(path);
+  // Keep cleanup anchored to the directory even if another process renames it.
+  const auto parent = parent_of(target);
+  struct Directory {
+    int fd;
+    ~Directory() { if (fd >= 0) ::close(fd); }
+  } dir{::open(parent.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC)};
+  if (dir.fd < 0) return {SaveError::CreateTemp, errno_text(errno)};
   // Unique temp name: a stale one from a crashed run (possibly with our pid) never blocks a save.
   static std::atomic<unsigned> counter{0};
   std::filesystem::path tmp;
   int fd = -1;
   for (int attempt = 0; attempt < 100 && fd < 0; ++attempt) {
-    tmp = target.parent_path() / ("." + target.filename().string() + "." + std::to_string(::getpid()) + "-" +
-                                  std::to_string(counter++) + ".markdow-tmp");
-    fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+    tmp = "." + target.filename().string() + "." + std::to_string(::getpid()) + "-" +
+          std::to_string(counter++) + ".markdow-tmp";
+    fd = ::openat(dir.fd, tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
     if (fd < 0 && errno != EEXIST) break;
   }
   if (fd < 0) return {SaveError::CreateTemp, errno_text(errno)};
   const auto fail = [&](SaveError e, int err) {
     ::close(fd);
-    ::unlink(tmp.c_str());
+    ::unlinkat(dir.fd, tmp.c_str(), 0);
     return SaveResult{e, errno_text(err)};
   };
   struct stat st{};
@@ -136,25 +150,35 @@ SaveResult save_file(const std::string& requested, uint64_t size,
   if (::fsync(fd) != 0) return fail(SaveError::Write, errno);
   if (::close(fd) != 0) {
     const int e = errno;
-    ::unlink(tmp.c_str());
+    ::unlinkat(dir.fd, tmp.c_str(), 0);
     return {SaveError::Write, errno_text(e)};
   }
-  if (changed(requested) || (path != requested && changed(path))) {
-    ::unlink(tmp.c_str());
+  const auto entry_changed = [&] {
+    struct stat held{}, current{};
+    if (::fstat(dir.fd, &held) != 0 || ::stat(parent.c_str(), &current) != 0 ||
+        held.st_dev != current.st_dev || held.st_ino != current.st_ino) return true;
+    // stat follows links. A new symlink to the old inode would pass the version check
+    // but renameat would destroy that link.
+    if (::fstatat(dir.fd, target.filename().c_str(), &current, AT_SYMLINK_NOFOLLOW) != 0)
+      return errno != ENOENT || expected->state != FileState::Missing;
+    return !S_ISREG(current.st_mode);
+  };
+  if (expected && (entry_changed() || changed(requested) || (path != requested && changed(path)))) {
+    ::unlinkat(dir.fd, tmp.c_str(), 0);
     return save_conflict();
   }
   if (expected && expected->state == FileState::Missing) {
     // link creates the name atomically without clobbering a racing creator.
-    const int rc = ::link(tmp.c_str(), path.c_str());
+    const int rc = ::linkat(dir.fd, tmp.c_str(), dir.fd, target.filename().c_str(), 0);
     const int e = errno;
-    ::unlink(tmp.c_str());
+    ::unlinkat(dir.fd, tmp.c_str(), 0);
     if (rc == 0) return {};
     if (e == EEXIST) return save_conflict();
     return {SaveError::Replace, errno_text(e)};
   }
-  if (::rename(tmp.c_str(), path.c_str()) != 0) {  // atomic; open descriptors keep the old inode
+  if (::renameat(dir.fd, tmp.c_str(), dir.fd, target.filename().c_str()) != 0) {
     const int e = errno;
-    ::unlink(tmp.c_str());
+    ::unlinkat(dir.fd, tmp.c_str(), 0);
     return {SaveError::Replace, errno_text(e)};
   }
   return {};

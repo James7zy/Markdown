@@ -162,12 +162,25 @@ bool replace_file(HANDLE tmp, const std::wstring& target, DWORD* err) {
   return false;
 }
 
+// Reject directory syntax before GetFullPathNameW can turn "name/." into "name".
+bool invalid_target(const std::string& path) {
+  return path.empty() || path.find('\0') != std::string::npos ||
+         path.find_last_not_of("/\\. ") != path.size() - 1;
+}
+
+std::wstring parent_of(const std::wstring& target) {
+  return target.substr(0, target.find_last_of(L'\\') + 1);
+}
+
 FileVersion probe_version(const std::wstring& target, bool for_save) {
   if (target.empty() || target.back() == L'\\') return {};
   const DWORD attrs = ::GetFileAttributesW(target.c_str());
   if (attrs == INVALID_FILE_ATTRIBUTES) {
     const DWORD err = ::GetLastError();
-    if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) return {FileState::Missing};
+    if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
+      const DWORD parent = ::GetFileAttributesW(parent_of(target).c_str());
+      if (parent != INVALID_FILE_ATTRIBUTES && (parent & FILE_ATTRIBUTE_DIRECTORY)) return {FileState::Missing};
+    }
     return {};
   }
   if (attrs & FILE_ATTRIBUTE_DIRECTORY) return {};
@@ -195,7 +208,7 @@ FileVersion probe_version(const std::wstring& target, bool for_save) {
 }  // namespace
 
 FileVersion file_version(const std::string& path) {
-  if (path.find('\0') != std::string::npos) return {};
+  if (invalid_target(path)) return {};
   return probe_version(win32::to_win_path(path), false);
 }
 
@@ -204,7 +217,7 @@ SaveResult save_file(const std::string& path, uint64_t size,
                      std::optional<FileVersion> expected) {
   const std::wstring target = win32::to_win_path(path);
   const auto changed = [&] { return expected && !expected->matches(probe_version(target, true)); };
-  if (expected && (path.find('\0') != std::string::npos || changed())) return save_conflict();
+  if (expected && (invalid_target(path) || changed())) return save_conflict();
   if (target.empty()) return {SaveError::CreateTemp, "invalid path"};
   const size_t slash = target.find_last_of(L'\\');
   const std::wstring name = slash == std::wstring::npos ? target : target.substr(slash + 1);
@@ -212,6 +225,16 @@ SaveResult save_file(const std::string& path, uint64_t size,
   if (attrs != INVALID_FILE_ATTRIBUTES) {  // refuse before touching anything (gate-2 B1, M1)
     if (attrs & FILE_ATTRIBUTE_DIRECTORY) return {SaveError::Replace, "目标是一个文件夹"};
     if (attrs & FILE_ATTRIBUTE_READONLY) return {SaveError::Replace, "目标文件是只读的"};
+  }
+  // Keep our sibling names valid until all replacement attempts and cleanup are done.
+  struct Directory {
+    HANDLE handle = INVALID_HANDLE_VALUE;
+    ~Directory() { if (handle != INVALID_HANDLE_VALUE) ::CloseHandle(handle); }
+  } dir;
+  if (expected) {
+    dir.handle = ::CreateFileW(parent_of(target).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                               nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (dir.handle == INVALID_HANDLE_VALUE) return save_conflict();
   }
   // Unique sibling names: stale temp files from a crashed run, or set-aside files still pending deletion,
   // never block a save.
