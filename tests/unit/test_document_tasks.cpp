@@ -1,5 +1,6 @@
 #include "editor/document_tasks.hpp"
 #include "markdown/parser.hpp"
+#include "markdown/reading.hpp"
 
 #include <chrono>
 #include <thread>
@@ -299,4 +300,40 @@ TEST(markdown_snapshot_rejects_stale_and_cancelled_without_losing_undo) {
   CHECK(e.dirty());
   e.undo();
   CHECK(!e.dirty());
+}
+
+TEST(reading_snapshot_only_publishes_current_unsaved_text_and_preserves_selection) {
+  auto e = document();
+  e.insert("# **草稿** ");
+  DocumentTasks tasks(e, 1 << 20);
+  std::optional<md::Reading> result;
+  auto submit = [&] {
+    CHECK(tasks.request(K::Parse, {}, [&](const ByteSource& view, const std::atomic_bool& stop) {
+      return [&, r = md::make_reading(view, stop)]() mutable noexcept {
+        if (r) result.emplace(std::move(*r));
+      };
+    }));
+    return start(tasks, K::Parse) && ready(tasks);
+  };
+  if (!submit()) return;
+  tasks.cancel(K::Parse);
+  CHECK_EQ(tasks.pump(false, {}).state, S::Cancelled);
+  CHECK(!result);
+  if (!submit()) return;
+  e.insert("X");
+  CHECK_EQ(tasks.pump(false, {}).state, S::Stale);
+  CHECK(!result);
+  e.undo();
+  e.set_caret(10, false);
+  e.set_caret(4, true);
+  CHECK_EQ(e.selected_text(), "草稿");
+  const auto revision = e.revision();
+  if (!submit()) return;
+  CHECK_EQ(tasks.pump(false, {}).state, S::Published);
+  CHECK(result && result->text == "草稿 甲\n🙂");
+  CHECK(result && result->source.bytes == "# **草稿** 甲\r\n🙂");
+  CHECK(e.dirty() && e.revision() == revision && e.anchor() == 10 && e.caret() == 4);
+  e.undo();
+  CHECK(!e.dirty());
+  CHECK_EQ(e.buffer().read(0, e.buffer().size()), "甲\r\n🙂");
 }
