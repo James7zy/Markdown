@@ -1,5 +1,6 @@
 #include "app/win32/main_window.hpp"
 
+#include <dlgs.h>
 #include <imm.h>
 #include <shellapi.h>
 #include <windowsx.h>
@@ -1143,6 +1144,15 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       const bool closed = !::IsWindow(hwnd_);
       if (closed != (arg == "1")) fail("unexpected close result");
       if (closed) break;  // Leave WM_QUIT for the main message loop.
+    } else if (cmd == "type-split") {
+      const auto w = to_wide(arg);
+      if (w.size() != 2) {
+        fail("expected a surrogate pair");
+      } else {
+        ::SendMessageW(hwnd_, WM_CHAR, w[0], 0);
+        await_find();  // Let the timer collect any ready result between the two input messages.
+        ::SendMessageW(hwnd_, WM_CHAR, w[1], 0);
+      }
     } else if (cmd == "type") {
       const std::wstring w = to_wide(arg);
       for (wchar_t c : w) ::SendMessageW(hwnd_, WM_CHAR, c == L'\n' ? L'\r' : c, 0);
@@ -1197,6 +1207,18 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         ::CloseClipboard();
       }
       if (got != arg) fail("clipboard is '" + got + "'");
+    } else if (cmd == "find-dialog") {
+      last_message_.clear();
+      ::SendMessageW(hwnd_, WM_COMMAND, ID_EDIT_FIND, 0);
+      if (!find_dlg_ || !::SetDlgItemTextW(find_dlg_, edt1, to_wide(arg).c_str())) {
+        fail("cannot enter query in Find dialog");
+      } else {
+        ::SendDlgItemMessageW(find_dlg_, IDOK, BM_CLICK, 0, 0);
+        if (!find_timer_) fail("dialog did not queue a search");
+        await_find();
+        ::SendDlgItemMessageW(find_dlg_, IDCANCEL, BM_CLICK, 0, 0);
+        if (find_dlg_) fail("dialog still open");
+      }
     } else if (cmd == "find" || cmd == "begin-find") {
       last_message_.clear();
       hold_messages = cmd == "begin-find";

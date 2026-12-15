@@ -243,6 +243,22 @@ expect-title 未命名 - markdow
 new
 type Abc 猫🙂 abc
 key ctrl+home
+begin-find abc
+find-ready
+type-split 🙂
+expect-text 🙂Abc 猫🙂 abc
+expect-caret 4
+cmd undo
+expect-text Abc 猫🙂 abc
+key ctrl+home
+find-dialog 猫🙂
+expect-selection 猫🙂
+expect-no-message
+key ctrl+home
+cmd findnext
+await-find
+expect-selection 猫🙂
+key ctrl+home
 begin-find 猫🙂
 find-ready
 expect-caret 0
