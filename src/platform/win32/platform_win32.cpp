@@ -17,6 +17,15 @@
 
 namespace markdow::platform {
 
+std::string win32::from_utf16(const std::wstring& w) {
+  if (w.empty()) return {};
+  const int n = ::WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+  if (n <= 0) return {};
+  std::string s(static_cast<size_t>(n), '\0');
+  ::WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
+  return s;
+}
+
 namespace {
 
 std::wstring widen(const std::string& s) {
@@ -26,15 +35,6 @@ std::wstring widen(const std::string& s) {
   std::wstring w(static_cast<size_t>(n), L'\0');
   ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), static_cast<int>(s.size()), w.data(), n);
   return w;
-}
-
-std::string narrow(const std::wstring& w) {
-  if (w.empty()) return {};
-  const int n = ::WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
-  if (n <= 0) return {};
-  std::string s(static_cast<size_t>(n), '\0');
-  ::WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
-  return s;
 }
 
 // Holds the handle for the session (ADR-0003 §1). Sharing READ|WRITE|DELETE lets other programs and our
@@ -165,7 +165,7 @@ std::string last_error_text(DWORD e) {
   std::wstring w = n && buf ? std::wstring(buf, n) : L"";
   if (buf) ::LocalFree(buf);
   while (!w.empty() && (w.back() == L'\n' || w.back() == L'\r' || w.back() == L' ')) w.pop_back();
-  std::string s = narrow(w);
+  std::string s = win32::from_utf16(w);
   return s.empty() ? "error " + std::to_string(e) : s;
 }
 
@@ -367,7 +367,7 @@ SaveResult save_file(const std::string& path, uint64_t size,
       if (!::MoveFileExW(old_path.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH)) {
         ::DeleteFileW(tmp_path.c_str());  // the original is intact, only under the set-aside name (gate-2 m3)
         std::wstring where = old_path.rfind(L"\\\\?\\", 0) == 0 ? old_path.substr(4) : old_path;
-        return {SaveError::Replace, last_error_text(err) + "；原文件已改名为 " + narrow(where)};
+        return {SaveError::Replace, last_error_text(err) + "；原文件已改名为 " + win32::from_utf16(where)};
       }
     }
   }
@@ -425,7 +425,7 @@ std::string cpu_name() {
   if (::RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString",
                      RRF_RT_REG_SZ, nullptr, name, &bytes) != ERROR_SUCCESS)
     return "unknown";
-  std::string s = narrow(name);
+  std::string s = win32::from_utf16(name);
   const auto b = s.find_first_not_of(' ');
   if (b == std::string::npos) return "unknown";
   return s.substr(b, s.find_last_not_of(' ') - b + 1);

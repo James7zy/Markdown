@@ -10,6 +10,8 @@ else
   WINE="$MARKDOW_TOOLCHAIN/root/usr/lib/wine/wine64"
   export LD_LIBRARY_PATH="$MARKDOW_TOOLCHAIN/root/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   export WINEDLLPATH="$MARKDOW_TOOLCHAIN/root/usr/x86_64-w64-mingw32/lib"
+  # Wine's shell32 loads zlib1.dll through the Windows search path, even in console tests.
+  export WINEPATH="${WINEPATH:+$WINEPATH;}Z:${WINEDLLPATH//\//\\}"
 fi
 export WINE
 export WINEPREFIX=${WINEPREFIX:-$MARKDOW_TOOLCHAIN/wineprefix}
