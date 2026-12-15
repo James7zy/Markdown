@@ -339,9 +339,9 @@ void TextView::scroll_rows(int64_t rows) {
   visible_.clear();
 }
 
-void TextView::scroll_to_line(uint64_t line) {
+void TextView::scroll_to_line(uint64_t line, uint32_t row) {
   top_line_ = std::min(line, ed_->buffer().line_count() - 1);
-  top_row_ = 0;
+  top_row_ = row;
   visible_.clear();
 }
 

@@ -48,6 +48,11 @@ class MainWindow {
   bool save_as();
   bool save_to(const std::wstring& path);
   bool load(const std::wstring& path);
+  Editor& displayed() { return preview_ ? *preview_ : *editor_; }
+  void pump_open();
+  void cancel_open();
+  void end_preview(bool adopt);
+  void text_error(const std::wstring& path, TextInputResult result);
   void cmd_new();
   void cmd_open();
   void cmd_copy(bool cut);
@@ -67,7 +72,11 @@ class MainWindow {
   std::optional<DocumentOpen> opening_;
   std::unique_ptr<Editor> preview_;
   std::wstring pending_path_;
-  bool opened_ = false;
+  uint64_t previous_line_ = 0;
+  uint32_t previous_row_ = 0;
+  bool cancelling_ = false;
+  bool deferred_recovery_ = false;
+  bool opened_ = false;  // last asynchronous result for --self-test
   std::string draft_root_;
   std::optional<RecoveryJournal> journal_;
   platform::DraftFile::Handle writer_, recovery_;

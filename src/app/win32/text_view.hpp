@@ -62,7 +62,8 @@ class TextView {
 
   // Scrolling (in visual rows) and viewport.
   void scroll_rows(int64_t rows);
-  void scroll_to_line(uint64_t line);
+  void scroll_to_line(uint64_t line, uint32_t row = 0);
+  uint32_t top_row() const { return top_row_; }
   void ensure_caret_visible();
   uint64_t top_line() const { return top_line_; }
   int page_rows() const;

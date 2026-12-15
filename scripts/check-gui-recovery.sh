@@ -59,6 +59,17 @@ printf 'external' >"$work/original.md"
 records=("$dir"/*.mkdr)
 partial=${records[0]%.mkdr}.part
 printf incomplete >"$partial"
+run_case queued <<CASE
+answer cancel
+begin-open $2/preview.md
+start-recovery
+expect-no-message
+expect-preview 预览 abc
+await-open 1
+expect-message 已变化
+expect-title preview.md - markdow
+CASE
+count 2
 run_case later <<CASE
 answer cancel
 start-recovery
@@ -82,6 +93,12 @@ expect-message 另存为
 expect-save-fails $win/original.md
 expect-message 其他位置
 type 新
+answer no
+begin-open $2/preview.md
+expect-preview 预览 abc
+key escape
+await-open 0
+expect-text ﻿新base\r\n甲🙂
 expect-dirty 1
 answer cancel
 cmd recover

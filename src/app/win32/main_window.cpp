@@ -278,7 +278,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
     case WM_ERASEBKGND:
       return 1;
     case WM_ACTIVATEAPP:
-      if (w && !path_.empty() && ::IsWindowEnabled(hwnd_)) {
+      if (w && !opening_ && !path_.empty() && ::IsWindowEnabled(hwnd_)) {
         const auto disk = platform::file_version(to_utf8(path_));
         if (saved_disk_.matches(disk))
           notified_disk_.reset();
@@ -294,6 +294,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       ::DestroyCaret();
       return 0;
     case WM_TIMER:
+      if (w == kOpenTimer) pump_open();
       if (w == kFindTimer) pump_find();
       return 0;
     case WM_KEYDOWN:
@@ -303,24 +304,26 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       on_char(static_cast<wchar_t>(w));
       return 0;
     case WM_IME_STARTCOMPOSITION:
+      if (opening_) return 0;
       cancel_find();
       update_ime();
       break;  // default composition window, positioned at the caret
     case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK: {
+      if (opening_ && !preview_) return 0;
       ::SetFocus(hwnd_);
       ::SetCapture(hwnd_);
       dragging_ = true;
       const uint64_t off = view_.offset_at_point(GET_X_LPARAM(l), GET_Y_LPARAM(l));
-      editor_->set_caret(off, m == WM_LBUTTONDOWN && (w & MK_SHIFT));
+      displayed().set_caret(off, m == WM_LBUTTONDOWN && (w & MK_SHIFT));
       if (m == WM_LBUTTONDBLCLK) {  // select the word under the pointer
-        editor_->move_word_right(false);
-        editor_->move_word_left(false);
-        const uint64_t s = editor_->caret();
-        editor_->set_caret(off, false);
+        displayed().move_word_right(false);
+        displayed().move_word_left(false);
+        const uint64_t s = displayed().caret();
+        displayed().set_caret(off, false);
         if (s <= off) {
-          editor_->set_caret(s, false);
-          editor_->move_word_right(true);
+          displayed().set_caret(s, false);
+          displayed().move_word_right(true);
         }
       }
       view_.reset_preferred_x();
@@ -334,7 +337,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
         ::GetClientRect(hwnd_, &rc);
         if (y < 0) view_.scroll_rows(-1);
         if (y > rc.bottom - static_cast<int>(view_.line_height_px() * 2)) view_.scroll_rows(1);
-        editor_->set_caret(view_.offset_at_point(GET_X_LPARAM(l), y), true);
+        displayed().set_caret(view_.offset_at_point(GET_X_LPARAM(l), y), true);
         after_edit(false);
       }
       return 0;
@@ -343,6 +346,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       ::ReleaseCapture();
       return 0;
     case WM_MOUSEWHEEL: {
+      if (opening_ && !preview_) return 0;
       const int delta = GET_WHEEL_DELTA_WPARAM(w);
       if (GET_KEYSTATE_WPARAM(w) & MK_CONTROL) {
         view_.zoom(delta > 0 ? 1 : -1);
@@ -357,6 +361,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       return 0;
     }
     case WM_VSCROLL: {
+      if (opening_ && !preview_) return 0;
       SCROLLINFO si{};
       si.cbSize = sizeof si;
       si.fMask = SIF_ALL;
@@ -367,12 +372,12 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
         case SB_PAGEUP: view_.scroll_rows(-view_.page_rows()); break;
         case SB_PAGEDOWN: view_.scroll_rows(view_.page_rows()); break;
         case SB_TOP: view_.scroll_to_line(0); break;
-        case SB_BOTTOM: view_.scroll_to_line(editor_->buffer().line_count() - 1); break;
+        case SB_BOTTOM: view_.scroll_to_line(displayed().buffer().line_count() - 1); break;
         case SB_THUMBTRACK:
         case SB_THUMBPOSITION: {
           // Positions are scaled to 0..1e6 - page so files with more lines than an int still scroll; the
           // same scale as update_scrollbar, so the thumb stays where it is dropped.
-          const uint64_t lines = editor_->buffer().line_count();
+          const uint64_t lines = displayed().buffer().line_count();
           const double span = std::max(1.0, 1000000.0 - static_cast<double>(si.nPage));
           view_.scroll_to_line(static_cast<uint64_t>(std::min(1.0, static_cast<double>(si.nTrackPos) / span) *
                                                      static_cast<double>(lines > 1 ? lines - 1 : 0)));
@@ -393,6 +398,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       on_command(LOWORD(w));
       return 0;
     case WM_CLOSE:
+      cancel_open();
       cancel_find();
       if (confirm_discard()) {
         clear_drafts();
@@ -401,6 +407,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       return 0;
     case WM_QUERYENDSESSION:  // logoff, restart, Windows Update: ask like closing does (gate-2 M1)
       cancel_find();
+      cancel_open();
       end_session_revision_.reset();
       if (!confirm_discard()) return FALSE;
       end_session_revision_ = editor_->revision();
@@ -410,6 +417,8 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       end_session_revision_.reset();
       return 0;
     case WM_DESTROY:
+      ::KillTimer(hwnd_, kOpenTimer);
+      opening_.reset();
       if (find_timer_) ::KillTimer(hwnd_, kFindTimer);
       find_timer_ = false;
       tasks_.reset();
@@ -421,8 +430,8 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
 
 void MainWindow::after_edit(bool scroll) {
   cancel_find();  // Including caret moves that may be reversed before the next timer tick.
-  sync_draft();
-  if (scroll) view_.ensure_caret_visible();
+  if (!opening_) sync_draft();
+  if (scroll && (!opening_ || preview_)) view_.ensure_caret_visible();
   update_title();
   update_scrollbar();
   ::InvalidateRect(hwnd_, nullptr, FALSE);
@@ -435,11 +444,15 @@ std::wstring MainWindow::document_name() const {
 
 void MainWindow::update_title() {
   std::wstring t = (editor_->dirty() ? L"*" : L"") + document_name() + L" - " + kAppName;
+  if (opening_ && cancelling_)
+    t = L"正在取消打开 - " + t;
+  else if (opening_)
+    t = file_name(pending_path_) + (preview_ ? L" - 只读预览，Esc 取消 - " : L" - 正在打开，Esc 取消 - ") + kAppName;
   ::SetWindowTextW(hwnd_, t.c_str());
 }
 
 void MainWindow::update_scrollbar() {
-  const uint64_t lines = editor_->buffer().line_count();
+  const uint64_t lines = displayed().buffer().line_count();
   SCROLLINFO si{};
   si.cbSize = sizeof si;
   si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL;
@@ -476,7 +489,11 @@ void MainWindow::update_ime() {
 
 void MainWindow::on_key(WPARAM vk) {
   const bool ctrl = key_down(VK_CONTROL), shift = key_down(VK_SHIFT);
-  Editor& e = *editor_;
+  if (opening_) {
+    if (vk == VK_ESCAPE) return cancel_open();
+    if (!preview_ || vk == VK_DELETE || vk == VK_BACK) return;
+  }
+  Editor& e = displayed();
   bool vertical = false;
   switch (vk) {
     case VK_ESCAPE: cancel_find(); return;
@@ -515,6 +532,10 @@ void MainWindow::on_key(WPARAM vk) {
 }
 
 void MainWindow::on_char(wchar_t ch) {
+  if (opening_) {
+    if (ch >= 0x20 || ch == L'\r' || ch == L'\t') ::MessageBeep(MB_ICONWARNING);
+    return;
+  }
   if (ch >= 0xD800 && ch <= 0xDBFF) {  // high surrogate: wait for its pair
     cancel_find();  // A timer can fire before the low surrogate arrives.
     high_surrogate_ = ch;
@@ -543,6 +564,10 @@ void MainWindow::on_char(wchar_t ch) {
 }
 
 void MainWindow::on_command(int id) {
+  if (opening_ && id != ID_FILE_EXIT) {
+    ::MessageBeep(MB_ICONWARNING);
+    return;
+  }
   // Cancel before a modal command can run a nested message loop.
   cancel_find();
   Editor& e = *editor_;
@@ -588,7 +613,8 @@ void MainWindow::start_recovery(std::string local) {
   if (journal_) return;
   draft_root_ = std::move(local);
   journal_.emplace(*editor_);
-  check_drafts(true);
+  if (opening_) deferred_recovery_ = true;
+  else check_drafts(true);
 }
 
 void MainWindow::forget(platform::DraftFile::Handle& file) {
@@ -757,6 +783,10 @@ void MainWindow::cmd_open() {
 }
 
 bool MainWindow::open_path(const std::wstring& path) {
+  if (opening_) {
+    ::MessageBeep(MB_ICONWARNING);
+    return false;
+  }
   cancel_find();
   if (!confirm_discard()) return false;
   const bool ok = load(path);
@@ -764,9 +794,125 @@ bool MainWindow::open_path(const std::wstring& path) {
   return ok;
 }
 
+void MainWindow::text_error(const std::wstring& path, TextInputResult result) {
+  const auto offset = std::to_wstring(result.offset);
+  switch (result.error) {
+    case TextInputError::UnsupportedEncoding:
+      message(L"文件使用 UTF-16 或 UTF-32 编码，仅支持 UTF-8。\n" + path);
+      break;
+    case TextInputError::Binary:
+      message(L"文件在字节偏移 " + offset + L" 处包含 NUL，未打开。\n" + path);
+      break;
+    case TextInputError::InvalidUtf8:
+      message(L"文件在字节偏移 " + offset + L" 处包含无效 UTF-8，未打开。\n" + path);
+      break;
+    default:
+      message(L"读取文件失败。\n" + path);
+      break;
+  }
+}
+
+void MainWindow::end_preview(bool adopt) {
+  if (adopt && preview_) {
+    editor_->set_caret(preview_->anchor(), false);
+    editor_->set_caret(preview_->caret(), true);
+  }
+  if (!preview_ && !adopt) return;
+  view_.set_editor(editor_.get());
+  if (adopt && !preview_) view_.scroll_to_line(0);
+  else if (adopt) view_.scroll_to_line(view_.top_line(), view_.top_row());
+  else view_.scroll_to_line(previous_line_, previous_row_);
+  view_.reset_preferred_x();
+  preview_.reset();
+  if (dragging_) ::ReleaseCapture();
+  dragging_ = false;
+}
+
+void MainWindow::cancel_open() {
+  if (!opening_) return;
+  opening_->cancel();
+  cancelling_ = true;
+  end_preview(false);
+  after_edit(false);
+}
+
+void MainWindow::pump_open() {
+  if (!opening_ || !::IsWindowEnabled(hwnd_) || HIWORD(::GetQueueStatus(QS_INPUT))) return;
+  if (!preview_ && !cancelling_) {
+    if (auto prefix = opening_->preview()) {
+      try {
+        auto doc = std::make_unique<Editor>([] { return std::make_unique<PieceTree>(); });
+        if (doc->open(memory_source(*prefix))) {
+          preview_ = std::move(doc);
+          previous_line_ = view_.top_line();
+          previous_row_ = view_.top_row();
+          view_.set_editor(preview_.get());
+          view_.scroll_to_line(0);
+          view_.reset_preferred_x();
+          after_edit(false);
+          return;  // Allow WM_PAINT and input before the next poll, even for a fast copy.
+        }
+      } catch (const std::bad_alloc&) {
+        // Preview is optional. Wait for the full document.
+      }
+    }
+  }
+  const auto result = opening_->poll();
+  if (result.state == OpenState::Working) return;
+  ::KillTimer(hwnd_, kOpenTimer);
+  opening_.reset();
+  auto path = std::move(pending_path_);
+  opened_ = result.state == OpenState::Opened;
+  end_preview(opened_);
+  if (opened_) {
+    path_ = std::move(path);
+    saved_disk_ = result.version;
+    notified_disk_.reset();
+    clear_drafts();
+  }
+  after_edit(false);
+  switch (result.state) {
+    case OpenState::Opened:
+    case OpenState::Cancelled: break;
+    case OpenState::InvalidText: text_error(path, result.input); break;
+    case OpenState::Changed: message(L"打开期间文件已变化，请重新打开。\n" + path); break;
+    case OpenState::Stale: message(L"当前文档已修改，已停止打开。"); break;
+    case OpenState::BudgetExceeded: message(L"文件索引超过内存预算，未打开。\n" + path); break;
+    case OpenState::CopyFailed: message(L"无法创建编辑副本，请检查临时目录的可用空间。\n" + path); break;
+    default: message(L"读取文件失败。\n" + path); break;
+  }
+  if (deferred_recovery_) {
+    deferred_recovery_ = false;
+    check_drafts(true);
+  }
+}
+
 bool MainWindow::load(const std::wstring& path) {
+  if (opening_) return false;
+  cancel_find();
+  high_surrogate_ = 0;
+  if (dragging_) ::ReleaseCapture();
+  dragging_ = false;
+  const auto name = to_utf8(path);
+  if (platform::file_version(name).size > (1u << 20)) {
+    if (!::SetTimer(hwnd_, kOpenTimer, 15, nullptr)) {
+      message(L"无法启动打开计时器。");
+      return false;
+    }
+    try {
+      pending_path_ = path;
+      cancelling_ = opened_ = false;
+      opening_.emplace(*editor_, name, 32ull << 20);
+    } catch (const std::exception&) {
+      ::KillTimer(hwnd_, kOpenTimer);
+      message(L"无法启动后台打开，请稍后重试。");
+      return false;
+    }
+    update_title();
+    return true;
+  }
   const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
-  auto input = open_document_source(to_utf8(path));
+  auto input = open_document_source(name);
   if (!input.source) {
     ::SetCursor(old);
     if (input.error == SourceError::CopyFailed)
@@ -780,22 +926,7 @@ bool MainWindow::load(const std::wstring& path) {
   const bool ok = editor_->open(std::move(input.source));
   ::SetCursor(old);
   if (!ok) {
-    const auto result = editor_->last_open_result();
-    const auto offset = std::to_wstring(result.offset);
-    switch (result.error) {
-      case TextInputError::UnsupportedEncoding:
-        message(L"文件使用 UTF-16 或 UTF-32 编码，仅支持 UTF-8。\n" + path);
-        break;
-      case TextInputError::Binary:
-        message(L"文件在字节偏移 " + offset + L" 处包含 NUL，未打开。\n" + path);
-        break;
-      case TextInputError::InvalidUtf8:
-        message(L"文件在字节偏移 " + offset + L" 处包含无效 UTF-8，未打开。\n" + path);
-        break;
-      default:
-        message(L"读取文件失败。\n" + path);
-        break;
-    }
+    text_error(path, editor_->last_open_result());
     return false;
   }
   path_ = path;
@@ -814,7 +945,7 @@ bool MainWindow::resolve_change(const platform::FileVersion& disk, bool saving) 
   if (!editor_->dirty() && disk.state == platform::FileState::Present) {
     if (message(L"磁盘上的文件已经变化。是否重新加载？\n选择“否”将保留当前内容。\n" + path_,
                 MB_YESNO | MB_ICONQUESTION) == IDYES)
-      return load(path_);
+      return load(path_) && !opening_;  // A queued reload cannot authorize dropping the old document.
     if (!saving) return false;
   }
   const wchar_t* why = disk.state == platform::FileState::Missing ? L"原文件已删除或移走。"
@@ -980,6 +1111,7 @@ void MainWindow::cancel_find() {
 }
 
 void MainWindow::cmd_find_next(bool forward) {
+  if (opening_) return;
   cancel_find();
   if (find_utf8_.empty()) {
     cmd_find_dialog();
