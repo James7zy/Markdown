@@ -66,6 +66,12 @@ class Editor {
   bool find(std::string_view needle, bool match_case, bool forward);
   bool goto_line(uint64_t line1);
 
+  // Capacity of the editor's own change records, separate from the buffer's undo data.
+  struct HistoryStorage {
+    uint64_t undo, redo;
+  };
+  HistoryStorage history_bytes() const { return {}; }
+
   bool dirty() const { return version_ != saved_version_; }
   void mark_saved() { saved_version_ = version_; }
   LineEnding line_ending() const { return eol_; }

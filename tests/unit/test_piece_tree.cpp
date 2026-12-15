@@ -243,3 +243,37 @@ TEST(read_exact_fails_for_any_block_and_allows_retry) {
     CHECK_EQ(out, original);
   }
 }
+
+TEST(piecetree_reload_releases_history_storage_and_source) {
+  PieceTree tree;
+  CHECK(tree.load(memory_source("")));
+  const auto empty = tree.resident_bytes();
+  auto source = memory_source(std::string(8192, 'a'));
+  std::weak_ptr<const ByteSource> original = source;
+  CHECK(tree.load(std::move(source)));
+  CHECK_EQ(tree.read(0, 1), "a");
+  for (int i = 0; i < 512; ++i) CHECK_EQ(tree.replace(0, 0, "x"), EditStatus::Ok);
+  for (int i = 0; i < 512; ++i) CHECK_EQ(tree.undo(), EditStatus::Ok);
+  CHECK_EQ(tree.redo(), EditStatus::Ok);
+  CHECK(!original.expired());
+  CHECK_EQ(tree.read(0, 2), "xa");
+  CHECK(tree.resident_bytes() > empty);
+  CHECK(tree.load(memory_source("")));
+  CHECK(original.expired());
+  CHECK_EQ(tree.resident_bytes(), empty);
+  CHECK_EQ(tree.undo(), EditStatus::NothingToUndo);
+  CHECK_EQ(tree.redo(), EditStatus::NothingToRedo);
+}
+
+TEST(piecetree_storage_breakdown_matches_total) {
+  PieceTree tree;
+  CHECK(tree.load(memory_source(std::string(65536, 'b'))));
+  CHECK_EQ(tree.read(2, 3), "b");
+  CHECK_EQ(tree.replace(1, 3, std::string(1000, 'x')), EditStatus::Ok);
+  CHECK_EQ(tree.replace(4, 5, "y"), EditStatus::Ok);
+  CHECK_EQ(tree.undo(), EditStatus::Ok);
+  const auto bytes = tree.storage_bytes();
+  CHECK_EQ(bytes.total(), tree.resident_bytes());
+  CHECK(bytes.nodes > 0 && bytes.additions >= 1001 && bytes.cache >= 65536);
+  CHECK(bytes.undo > 0 && bytes.redo > 0);
+}

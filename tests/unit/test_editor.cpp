@@ -387,3 +387,36 @@ TEST(editor_bom_only_and_interior_feff) {
   CHECK(e.open(memory_source("plain")));
   CHECK_EQ(e.caret(), 0u);
 }
+
+TEST(editor_history_storage_released_only_on_successful_switch) {
+  for (bool use_new : {false, true}) {
+    Editor e = open_text("");
+    const auto empty = e.history_bytes();
+    const auto blank = e.buffer().resident_bytes();
+    auto src = memory_source("base");
+    std::weak_ptr<const ByteSource> original = src;
+    CHECK(e.open(std::move(src)));
+    for (int i = 0; i < 512; ++i) CHECK_EQ(e.insert("x"), EditResult::Ok);
+    for (int i = 0; i < 512; ++i) CHECK(e.undo());
+    CHECK(e.redo());
+    const auto active = e.history_bytes();
+    CHECK(active.undo > empty.undo && active.redo > empty.redo);
+    CHECK(!e.open(memory_source("\xff")));
+    CHECK(!e.open(std::make_shared<FailsOnReload>()));
+    CHECK(!original.expired());
+    CHECK_EQ(e.history_bytes().undo, active.undo);
+    CHECK_EQ(e.history_bytes().redo, active.redo);
+    CHECK(e.redo());
+    CHECK_EQ(all(e), "xxbase");
+    CHECK(e.undo());
+    CHECK_EQ(all(e), "xbase");
+    if (use_new) e.new_document();
+    else CHECK(e.open(memory_source("")));
+    CHECK(original.expired());
+    CHECK_EQ(e.history_bytes().undo, empty.undo);
+    CHECK_EQ(e.history_bytes().redo, empty.redo);
+    CHECK_EQ(e.buffer().resident_bytes(), blank);
+    CHECK(!e.undo() && !e.redo() && !e.dirty());
+    CHECK_EQ(all(e), "");
+  }
+}

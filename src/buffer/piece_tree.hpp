@@ -27,6 +27,12 @@ class PieceTree final : public TextBuffer {
   std::optional<uint64_t> line_of(uint64_t offset) const override;
   std::string read(uint64_t start, uint64_t end) const override;
   bool read_exact(uint64_t offset, std::span<char> out) const override;
+  // Capacity estimates exclude the shared source, container headers and allocator overhead.
+  struct Storage {
+    uint64_t nodes, additions, cache, undo, redo;
+    uint64_t total() const { return nodes + additions + cache + undo + redo; }
+  };
+  Storage storage_bytes() const { return {}; }
   uint64_t resident_bytes() const override;
 
  public:
