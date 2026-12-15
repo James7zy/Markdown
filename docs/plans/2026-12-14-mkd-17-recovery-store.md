@@ -27,3 +27,8 @@
 
 - [ ] tests/unit/test_recovery_store.cpp 固定大小写异名误删与旧临时文件导致重试持续失败的独立反例，检查清理前发生改名与临时文件被替换。
 - [ ] src/platform/win32/recovery_store.cpp 精确核对枚举到的名字。只有版本匹配且为本会话拥有的临时文件才允许重试前清理。核对原反例、强制终止、主机和 Wine 门禁。
+
+### Task 3: 已检测到替换冲突后保留己方版本
+
+- [ ] 将发布后版本确认逻辑等价提取至 src/platform/win32/draft_publish.hpp。tests/unit/test_recovery_store.cpp 覆盖 S7 的所有权变更。以临时 Win32 调用替身独立验证真实替换的后续操作。
+- [ ] 确认失败不采纳外部身份。复跑测试与首轮所有阻塞反例，执行双平台门禁，独立评审。
