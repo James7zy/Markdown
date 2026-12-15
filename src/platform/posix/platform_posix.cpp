@@ -69,8 +69,11 @@ namespace {
 std::string errno_text(int e) { return std::strerror(e); }
 }  // namespace
 
+FileVersion file_version(const std::string&) { return {}; }
+
 SaveResult save_file(const std::string& requested, uint64_t size,
-                     const std::function<bool(uint64_t, std::span<char>)>& read) {
+                     const std::function<bool(uint64_t, std::span<char>)>& read,
+                     std::optional<FileVersion>) {
   std::string path = requested;
   struct stat lst{};
   if (::lstat(path.c_str(), &lst) == 0 && S_ISLNK(lst.st_mode)) {  // S7: write through the link, keep the link

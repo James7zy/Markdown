@@ -1,4 +1,5 @@
 // Spec MKD-44 part 1 (S1–S6): atomic save through the platform layer, on every backend.
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -213,5 +214,124 @@ TEST(save_through_a_symlink_keeps_the_link) {  // S7 (gate-2 m4)
   CHECK(fs::is_symlink(d / "link.md"));
   CHECK(slurp(d / "real.md") == "new");
   CHECK_EQ(entries(d), 2u);
+}
+#endif
+
+TEST(save_version_identity_rename_and_equal_metadata_replacement) {
+  const auto d = fresh_dir("version-id");
+  const auto p = d / u8"笔记.md";
+  put(p, "");
+  const auto original = platform::file_version(utf8(p));
+  CHECK_EQ(original.state, platform::FileState::Present);
+  CHECK_EQ(original.size, 0u);
+  CHECK_EQ(original, platform::file_version(utf8(p)));
+  fs::create_hard_link(p, d / "alias");
+  CHECK(original.same_file(platform::file_version(utf8(d / "alias"))));
+  const auto time = fs::last_write_time(p);
+  fs::rename(p, d / "moved");
+  CHECK(original.same_file(platform::file_version(utf8(d / "moved"))));
+  CHECK_EQ(platform::file_version(utf8(p)).state, platform::FileState::Missing);
+  put(p, "");
+  fs::last_write_time(p, time);
+  const auto other = platform::file_version(utf8(p));
+  CHECK_EQ(other.size, original.size);
+  CHECK_EQ(other.modified, original.modified);
+  CHECK(!other.same_file(original));
+  const std::string text = "local";
+  CHECK_EQ(platform::save_file(utf8(p), text.size(), from(text), original).error, platform::SaveError::Conflict);
+  CHECK(slurp(p).empty());
+  CHECK_EQ(entries(d), 3u);
+}
+
+TEST(save_version_rejects_same_length_edits_and_truncation_before_read) {
+  const auto d = fresh_dir("version-edits");
+  const auto p = d / "a.md";
+  put(p, "old");
+  const auto t = fs::last_write_time(p);
+  const auto before = platform::file_version(utf8(p));
+  put(p, "new");
+  fs::last_write_time(p, t - std::chrono::seconds(10));
+  const auto changed = platform::file_version(utf8(p));
+  CHECK(before.same_file(changed));
+  CHECK(before.modified != changed.modified);
+  bool read = false;
+  const auto result = platform::save_file(utf8(p), 1, [&](uint64_t, std::span<char>) {
+    read = true;
+    return false;
+  }, before);
+  CHECK_EQ(result.error, platform::SaveError::Conflict);
+  CHECK(!read);
+  CHECK_EQ(slurp(p), "new");
+  const auto changed_time = fs::last_write_time(p);
+  put(p, "n");
+  fs::last_write_time(p, changed_time);
+  const std::string text = "local";
+  CHECK_EQ(platform::save_file(utf8(p), text.size(), from(text), changed).error, platform::SaveError::Conflict);
+  CHECK_EQ(slurp(p), "n");
+  CHECK_EQ(entries(d), 1u);
+}
+
+TEST(save_version_conditional_create_replace_and_deleted_target) {
+  const auto d = fresh_dir("version-create");
+  const auto p = d / "a.md";
+  const auto path = utf8(p);
+  const auto missing = platform::file_version(path);
+  CHECK_EQ(missing.state, platform::FileState::Missing);
+  const std::string first = "v1", second = "v2";
+  CHECK_EQ(platform::save_file(path, 2, from(first), missing).error, platform::SaveError::None);
+  CHECK_EQ(platform::save_file(path, 2, from(second), missing).error, platform::SaveError::Conflict);
+  CHECK_EQ(slurp(p), first);
+  const auto original = platform::file_version(path);
+  auto held = platform::open_file_source(path);
+  CHECK(held != nullptr);
+  CHECK_EQ(platform::save_file(path, 2, from(second), original).error, platform::SaveError::None);
+  CHECK_EQ(platform::save_file(path, 2, from(first), original).error, platform::SaveError::Conflict);
+  CHECK_EQ(slurp(p), second);
+  held.reset();
+  const auto current = platform::file_version(path);
+  fs::remove(p);
+  CHECK_EQ(platform::save_file(path, 2, from(first), current).error, platform::SaveError::Conflict);
+  CHECK_EQ(entries(d), 0u);
+}
+
+TEST(save_version_mutation_during_write_keeps_external_bytes) {
+  for (bool exists : {true, false}) {
+    const auto d = fresh_dir(exists ? "version-race" : "version-race-create");
+    const auto p = d / "a.md";
+    if (exists) put(p, "base");
+    const auto before = platform::file_version(utf8(p));
+    const auto r = platform::save_file(utf8(p), (1u << 20) + 1, [&](uint64_t at, std::span<char> out) {
+      std::fill(out.begin(), out.end(), 'z');
+      if (at > 0) put(p, "external");
+      return true;
+    }, before);
+    CHECK_EQ(r.error, platform::SaveError::Conflict);
+    CHECK(!r.detail.empty());
+    CHECK_EQ(slurp(p), "external");
+    CHECK_EQ(entries(d), 1u);
+  }
+}
+
+TEST(save_version_unavailable_is_never_permission_to_replace) {
+  const auto d = fresh_dir("version-unavailable");
+  auto bad = platform::file_version(utf8(d));
+  CHECK_EQ(bad.state, platform::FileState::Unavailable);
+  CHECK_EQ(platform::file_version("").state, platform::FileState::Unavailable);
+  CHECK_EQ(platform::file_version(utf8(d / "missing") + std::string("\0x", 2)).state, platform::FileState::Unavailable);
+  const std::string text = "new";
+  CHECK_EQ(platform::save_file(utf8(d / "a.md"), 3, from(text), bad).error, platform::SaveError::Conflict);
+  CHECK_EQ(entries(d), 0u);
+}
+
+#ifndef _WIN32
+TEST(save_version_does_not_overwrite_dangling_link) {
+  const auto d = fresh_dir("version-link");
+  auto p = d / "a.md";
+  auto missing = platform::file_version(utf8(p));
+  fs::create_symlink("gone.md", p);
+  CHECK_EQ(platform::file_version(utf8(p)).state, platform::FileState::Unavailable);
+  const std::string text = "new";
+  CHECK_EQ(platform::save_file(utf8(p), 3, from(text), missing).error, platform::SaveError::Conflict);
+  CHECK(fs::is_symlink(p));
 }
 #endif

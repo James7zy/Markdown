@@ -164,8 +164,11 @@ bool replace_file(HANDLE tmp, const std::wstring& target, DWORD* err) {
 
 }  // namespace
 
+FileVersion file_version(const std::string&) { return {}; }
+
 SaveResult save_file(const std::string& path, uint64_t size,
-                     const std::function<bool(uint64_t, std::span<char>)>& read) {
+                     const std::function<bool(uint64_t, std::span<char>)>& read,
+                     std::optional<FileVersion>) {
   const std::wstring target = win32::to_win_path(path);
   if (target.empty()) return {SaveError::CreateTemp, "invalid path"};
   const size_t slash = target.find_last_of(L'\\');

@@ -14,16 +14,30 @@ namespace markdow::platform {
 std::shared_ptr<const ByteSource> open_file_source(const std::string& path);
 bool write_file(const std::string& path, const std::string& bytes);
 bool make_dirs(const std::string& path);
+enum class FileState { Unavailable, Missing, Present };
+struct FileVersion {
+  FileState state = FileState::Unavailable;
+  uint64_t volume = 0, file = 0, size = 0, modified = 0;
+  bool operator==(const FileVersion&) const = default;
+  bool same_file(const FileVersion& other) const {
+    return state == FileState::Present && other.state == FileState::Present &&
+           volume == other.volume && file == other.file;
+  }
+};
+
+FileVersion file_version(const std::string& path);
+
 // Atomic save (spec MKD-44 part 1): writes size bytes, produced chunk by chunk by read(offset, out), to a
 // temp file next to path, flushes it to disk and replaces path. On any failure path is left untouched and
 // the temp file removed. Replacing a file that open_file_source still holds keeps that source readable.
-enum class SaveError : uint8_t { None, CreateTemp, Read, Write, Replace };
+enum class SaveError : uint8_t { None, CreateTemp, Read, Write, Replace, Conflict };
 struct SaveResult {
   SaveError error = SaveError::None;
   std::string detail;  // the OS error text, UTF-8
 };
 SaveResult save_file(const std::string& path, uint64_t size,
-                     const std::function<bool(uint64_t offset, std::span<char> out)>& read);
+                     const std::function<bool(uint64_t offset, std::span<char> out)>& read,
+                     std::optional<FileVersion> expected = std::nullopt);
 // Evicts the file's pages from the OS cache so the next read is cold. Returns false if unsupported.
 bool drop_file_cache(const std::string& path);
 // Peak memory of this process (spec MKD-68). Fields a platform cannot measure stay empty.
