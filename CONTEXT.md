@@ -52,6 +52,7 @@
 | 15 | 草稿底本、增量与重放 | MKD-17 | [验收报告](docs/reports/mkd-17-recovery-journal.md)，文件见第 16 项，窗口待接入 |
 | 16 | Windows 本地草稿文件与进程间隔离 | MKD-17 | [验收报告](docs/reports/mkd-17-recovery-store.md)，Wine 进程终止已验，实机与用户界面待验 |
 | 17 | 可编辑的未保存恢复副本 | MKD-17 | [验收报告](docs/reports/mkd-17-recovered-copy.md)，核心已支持，用户确认和窗口接入待验 |
+| 18 | Windows 已认领草稿稳定读取 | MKD-17 | [验收报告](docs/reports/mkd-17-draft-source.md)，窗口接入与实机待验 |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包验收 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 基线与原生构建待开始，打包已实现、待实机 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
@@ -59,7 +60,7 @@
 
 ## 当前切片
 
-MKD-44 的 1a963e0 通过关卡②，平台条件保存核对文件身份及版本。MKD-55 的 cb94522 已修复另存时源读取失败仍写出占位字节的问题。3d81da0 已通过关卡②，外部改写后可另存本地原文及修改。05a7585 已接入保存前后核对和窗口冲突决策。c6eef62 已保护原始 UTF-8 BOM。0.1.1 可在本地 dist 试用，保留 0.1.0 供回退。Windows 11 x86-64 实机反馈按验收矩阵记录。0.1.2 开发中，5aeda9e 已释放被替换文档的历史容量。2c4049f 已支持有界只读字节快照。e6c1be6 已加入编辑器版本和过期结果检查。781f894 已隔离并行单测文件。94aa213 已支持草稿记录与重放。b925cdf 已支持 Windows 草稿存储和进程间隔离。140b964 可将已确认的恢复结果载入为未保存副本。下一步为 MKD-17 的稳定读取与窗口恢复，MKD-72 独立记录诊断。校验与建树仍同步，后台任务归 MKD-57。必需门禁：`scripts/test.sh`、`scripts/test-windows.sh`（ADR-0002 §3）；动到 `src/app/win32/` 时加 `scripts/test-gui.sh`（Wine + Xvfb，ADR-0005），动到 `packaging/` 时加 `scripts/package-windows.sh`。环境：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
+MKD-44 的 1a963e0 通过关卡②，平台条件保存核对文件身份及版本。MKD-55 的 cb94522 已修复另存时源读取失败仍写出占位字节的问题。3d81da0 已通过关卡②，外部改写后可另存本地原文及修改。05a7585 已接入保存前后核对和窗口冲突决策。c6eef62 已保护原始 UTF-8 BOM。0.1.1 可在本地 dist 试用，保留 0.1.0 供回退。Windows 11 x86-64 实机反馈按验收矩阵记录。0.1.2 开发中，5aeda9e 已释放被替换文档的历史容量。2c4049f 已支持有界只读字节快照。e6c1be6 已加入编辑器版本和过期结果检查。781f894 已隔离并行单测文件。94aa213 已支持草稿记录与重放。b925cdf 已支持 Windows 草稿存储和进程间隔离。140b964 可将已确认的恢复结果载入为未保存副本。4fab7b9 支持直接读取已认领的本地草稿。下一步为 MKD-17 窗口写入与恢复，MKD-72 独立记录诊断。校验与建树仍同步，后台任务归 MKD-57。必需门禁：`scripts/test.sh`、`scripts/test-windows.sh`（ADR-0002 §3）；动到 `src/app/win32/` 时加 `scripts/test-gui.sh`（Wine + Xvfb，ADR-0005），动到 `packaging/` 时加 `scripts/package-windows.sh`。环境：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
 
 ## 关键决策
 - [ADR-0009](docs/adr/0009-local-recovery-journal.md) 采用独立底本与增量记录，手动保存原件。

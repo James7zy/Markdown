@@ -17,6 +17,6 @@ L2 和 L3 不引用平台细节。普通文件继续允许共享写。读取失�
 
 ### Task 1: 认领日志并保持只读
 
-- [ ] src/platform/platform.hpp 提供可编译 open_source 空桩。tests/unit/test_recovery_store.cpp 添加 P1 至 P3，先运行 scripts/build-windows.sh 和 Wine 的 markdow-unit.exe draft_source。
-- [ ] src/platform/win32/recovery_store.cpp 检查会话阶段和目录项，src/platform/win32/platform_win32.cpp 取得版本一致的只读句柄，复用现有字节源。运行原回归。
-- [ ] 双平台门禁、1 GiB 全量核对和独立评审后撰写报告、开发说明并更新 CONTEXT.md。
+- [x] src/platform/platform.hpp 提供可编译 open_source 空桩。tests/unit/test_recovery_store.cpp 添加 P1 至 P3，先运行 scripts/build-windows.sh 和 Wine 的 markdow-unit.exe draft_source。
+- [x] src/platform/win32/recovery_store.cpp 检查会话阶段和目录项，src/platform/win32/platform_win32.cpp 取得版本一致的只读句柄，复用现有字节源。运行原回归。
+- [x] 双平台门禁、1 GiB 全量核对和独立评审后撰写报告、开发说明并更新 CONTEXT.md。
