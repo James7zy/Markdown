@@ -8,6 +8,12 @@
 #include "editor/literal_search.hpp"
 
 namespace markdow {
+enum class ReplaceState { Replaced, Unchanged, NotFound, SelectionChanged, ReadFailed, BudgetExceeded, Failed };
+struct ReplaceResult {
+  ReplaceState state;
+  uint64_t count = 0;
+};
+
 enum class TaskKind { Search, Index, Parse };
 enum class TaskState { Idle, Deferred, Started, Working, Published, Cancelled, Stale, Failed, SnapshotFailed };
 
@@ -37,6 +43,10 @@ class DocumentTasks {
   // The callback runs only on publication, and must obey the same rules as Publish.
   using FindDone = std::move_only_function<void(FindState) noexcept>;
   bool request_find(Disk saved_disk, std::string_view needle, bool match_case, bool forward, FindDone done);
+  // Uses the same slot as Find. Single includes the current selection, All ignores its position.
+  using ReplaceDone = std::move_only_function<void(ReplaceResult) noexcept>;
+  bool request_replace(Disk saved_disk, std::string_view needle, std::string_view replacement, bool match_case,
+                       bool all, ReplaceDone done, uint64_t node_budget = 32ull << 20);
   void cancel(TaskKind kind);
   void cancel_all();
   size_t pending() const;

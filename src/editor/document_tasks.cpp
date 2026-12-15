@@ -46,6 +46,10 @@ bool DocumentTasks::request_find(Disk saved_disk, std::string_view needle, bool 
   });
 }
 
+bool DocumentTasks::request_replace(Disk, std::string_view, std::string_view, bool, bool, ReplaceDone, uint64_t) {
+  return false;
+}
+
 void DocumentTasks::cancel(TaskKind kind) {
   if (active_ && active_->kind == kind) cancelled_ = true;
   const auto index = static_cast<size_t>(kind);

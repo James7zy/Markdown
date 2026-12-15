@@ -104,6 +104,7 @@ add_executable(markdow-unit
   tests/unit/test_document_tasks.cpp
   tests/unit/test_document_open.cpp
   tests/unit/test_literal_search.cpp
+  tests/unit/test_replace.cpp
   tests/unit/test_recovery.cpp
   tests/unit/test_line_text.cpp
   tests/unit/test_save.cpp)
