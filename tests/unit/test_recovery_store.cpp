@@ -154,3 +154,62 @@ TEST(draft_store_detects_uncommitted_files_and_directory_errors) {
   CHECK(!DraftFile::create(root));
   CHECK_EQ(get(root + "/markdow"), "untouched");
 }
+
+TEST(draft_store_never_claims_or_deletes_case_aliases) {
+  auto root = local("aliases");
+  CHECK(DraftFile::list(root));
+  const auto dir = root + "/markdow/recovery/";
+  const std::string id(32, 'a'), upper(32, 'A');
+  const auto alias = dir + upper + ".MKDR";
+  CHECK(write_file(dir + id + ".part", "pending"));
+  CHECK(write_file(alias, "other"));
+  auto f = DraftFile::claim(root, id);
+  CHECK(!f);
+  if (f) (*f)->discard();
+  f = std::unexpected(DraftAccess::Missing);
+  CHECK_EQ(get(alias), "other");
+  CHECK(DeleteFileW(win32::to_win_path(alias).c_str()));
+  const auto lock = dir + upper + ".LOCK";
+  CHECK(write_file(lock, ""));
+  CHECK(!DraftFile::claim(root, id));
+  CHECK_EQ(file_version(lock).state, FileState::Present);
+  CHECK(DeleteFileW(win32::to_win_path(lock).c_str()));
+  f = DraftFile::claim(root, id);
+  CHECK(f);
+  if (!f) return;
+  const auto original = win32::to_win_path((*f)->path());
+  const auto tmp = win32::to_win_path(dir + "rename");
+  const auto renamed = dir + upper + ".PART";
+  CHECK(MoveFileW(original.c_str(), tmp.c_str()));
+  CHECK(MoveFileW(tmp.c_str(), win32::to_win_path(renamed).c_str()));
+  CHECK(!(*f)->discard());
+  CHECK_EQ(get(renamed), "pending");
+}
+
+TEST(draft_store_retries_blocked_cleanup_only_for_owned_temporary_version) {
+  const auto root = local("blocked-cleanup");
+  for (bool changed : {false, true}) {
+    auto f = DraftFile::create(root);
+    CHECK(f);
+    if (!f) return;
+    CHECK(put(*f, true, "prior"));
+    const auto part = root + "/markdow/recovery/" + f->id() + ".part";
+    HANDLE reader = INVALID_HANDLE_VALUE;
+    CHECK(!f->commit(true, [&](const auto& write) {
+      CHECK(write("partial"));
+      reader = CreateFileW(win32::to_win_path(part).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           nullptr, OPEN_EXISTING, 0, nullptr);
+      return false;
+    }));
+    CHECK(reader != INVALID_HANDLE_VALUE);
+    CHECK_EQ(get(f->path()), "prior");
+    CHECK(!put(*f, true, "busy"));
+    CHECK(CloseHandle(reader));
+    CHECK_EQ(get(part), "partial");
+    if (changed) CHECK(write_file(part, "external"));
+    CHECK_EQ(put(*f, true, "retry"), !changed);
+    CHECK_EQ(get(f->path()), changed ? "prior" : "retry");
+    CHECK_EQ(f->discard(), !changed);
+    if (changed) CHECK_EQ(get(part), "external");
+  }
+}
