@@ -121,4 +121,20 @@ shot long
 # The "new" step goes through the menu command, so the title follows (gate-2 minor)
 new
 expect-title 未命名 - markdow
+# MKD-55 read failure after an external truncate
+answer no
+open @DIR@/source.md
+type E
+external-write ext
+expect-save-fails @DIR@/target.md
+expect-message 保存失败
+expect-file @DIR@/target.md|destination
+expect-file @DIR@/source.md|ext
+expect-title *source.md - markdow
+expect-dirty 1
+cmd undo
+expect-dirty 0
+cmd redo
+expect-dirty 1
+# End MKD-55
 quit

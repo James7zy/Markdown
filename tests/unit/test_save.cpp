@@ -4,6 +4,7 @@
 #include <fstream>
 #include <sstream>
 
+#include "buffer/piece_tree.hpp"
 #include "platform/platform.hpp"
 #ifdef _WIN32
 #include <windows.h>
@@ -464,4 +465,42 @@ TEST(save_version_conditional_long_chinese_path) {
   CHECK_EQ(data, second);
   src.reset();
   cleanup();
+}
+
+TEST(read_exact_failed_second_save_chunk_preserves_target_and_history) {
+  struct Source final : ByteSource {
+    uint64_t size() const override { return (1u << 20) + 100; }
+    bool read_at(uint64_t offset, std::span<char> out) const override {
+      if (fail && offset >= (1u << 20)) return false;
+      std::fill(out.begin(), out.end(), 'x');
+      return true;
+    }
+    bool fail = false;
+  };
+  auto src = std::make_shared<Source>();
+  PieceTree tree;
+  CHECK(tree.load(src));
+  CHECK_EQ(tree.replace(tree.size(), tree.size(), "!"), EditStatus::Ok);
+  const auto d = fresh_dir("exact");
+  const auto p = d / "target.md";
+  put(p, "destination");
+  const auto version = platform::file_version(utf8(p));
+  int chunks = 0;
+  const auto read = [&](uint64_t off, std::span<char> out) {
+    ++chunks;
+    return tree.read_exact(off, out);
+  };
+  src->fail = true;
+  const auto result = platform::save_file(utf8(p), tree.size(), read, version);
+  CHECK_EQ(chunks, 2);
+  CHECK_EQ(result.error, platform::SaveError::Read);
+  CHECK_EQ(slurp(p), "destination");
+  CHECK_EQ(entries(d), 1u);
+  src->fail = false;
+  CHECK_EQ(tree.undo(), EditStatus::Ok);
+  CHECK_EQ(tree.size(), src->size());
+  CHECK_EQ(tree.redo(), EditStatus::Ok);
+  CHECK_EQ(platform::save_file(utf8(p), tree.size(), read, version).error, platform::SaveError::None);
+  CHECK_EQ(slurp(p), std::string(src->size(), 'x') + "!");
+  CHECK_EQ(entries(d), 1u);
 }

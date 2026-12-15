@@ -883,6 +883,17 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       after_edit();
     } else if (cmd == "saveas") {
       if (!save_to(to_wide(arg))) fail("save failed: " + to_utf8(last_message_));
+    } else if (cmd == "external-write") {  // simulate a second writer on the open file
+      HANDLE h = ::CreateFileW(path_.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                               nullptr, TRUNCATE_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+      if (h == INVALID_HANDLE_VALUE) {
+        fail("could not truncate open file");
+      } else {
+        DWORD written = 0;
+        if (!::WriteFile(h, arg.data(), static_cast<DWORD>(arg.size()), &written, nullptr) || written != arg.size())
+          fail("could not write external bytes");
+        ::CloseHandle(h);
+      }
     } else if (cmd == "expect-save-fails") {
       if (save_to(to_wide(arg))) fail("save unexpectedly succeeded");
     } else if (cmd == "expect-text") {

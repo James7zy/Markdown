@@ -1,7 +1,9 @@
 // TextBuffer contract shared by every Experiment 001 candidate.
 // Semantics: docs/specs/s001-buffer-harness.md ("TextBuffer 语义").
 #pragma once
+#include <algorithm>
 #include <cstdint>
+#include <span>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -37,6 +39,14 @@ class TextBuffer {
   // reloads and buffer destruction cannot invalidate it. Views into the result depend
   // only on the lifetime and mutations of that returned string.
   virtual std::string read(uint64_t start, uint64_t end) const = 0;
+  // On failure out is unspecified. Backends with fallible lazy reads must report any failed block.
+  virtual bool read_exact(uint64_t offset, std::span<char> out) const {
+    if (offset > size() || out.size() > size() - offset) return false;
+    const auto bytes = read(offset, offset + out.size());
+    if (bytes.size() != out.size()) return false;
+    std::copy(bytes.begin(), bytes.end(), out.begin());
+    return true;
+  }
   // Bytes the buffer itself holds in memory (content copies, metadata, caches, undo records),
   // excluding bytes still left in the source. Used by the metadata gate (ADR-0003 §2).
   virtual uint64_t resident_bytes() const = 0;

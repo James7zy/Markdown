@@ -202,3 +202,44 @@ TEST(piecetree_transient_read_failure_is_not_cached) {
   CHECK_EQ(t.line_count(), 5u);
   CHECK(t.line_start(1) == std::optional<uint64_t>(3));
 }
+
+TEST(read_exact_bounds_and_edited_bytes) {
+  FlatBuffer flat;
+  PieceTree tree(4);
+  const std::string original = std::string("a\0", 2) + "中\r\nxyz";
+  for (TextBuffer* b : {static_cast<TextBuffer*>(&flat), static_cast<TextBuffer*>(&tree)}) {
+    CHECK(b->load(memory_source(original)));
+    CHECK(b->read_exact(original.size(), {}));
+    CHECK(!b->read_exact(original.size() + 1, {}));
+    std::string part(5, ' ');
+    CHECK(!b->read_exact(UINT64_MAX, part));
+    CHECK(!b->read_exact(original.size() - 1, part));
+    CHECK(b->read_exact(1, part));
+    CHECK_EQ(part, original.substr(1, 5));
+    CHECK_EQ(b->replace(2, 5, "🙂"), EditStatus::Ok);
+    const auto edited = original.substr(0, 2) + "🙂" + original.substr(5);
+    const auto check = [&](const std::string& wanted) {
+      std::string out(wanted.size(), '?');
+      CHECK_EQ(b->size(), wanted.size());
+      CHECK(b->read_exact(0, out));
+      CHECK_EQ(out, wanted);
+    };
+    check(edited);
+    CHECK_EQ(b->undo(), EditStatus::Ok);
+    check(original);
+    CHECK_EQ(b->redo(), EditStatus::Ok);
+    check(edited);
+  }
+}
+
+TEST(read_exact_fails_for_any_block_and_allows_retry) {
+  const std::string original = "abcdefghijkl";
+  for (int block = 0; block < 3; ++block) {
+    PieceTree tree(4);
+    CHECK(tree.load(std::make_shared<FlakySource>(original, 4 + block)));
+    std::string out(original.size(), '?');
+    CHECK(!tree.read_exact(0, out));
+    CHECK(tree.read_exact(0, out));
+    CHECK_EQ(out, original);
+  }
+}

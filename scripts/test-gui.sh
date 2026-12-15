@@ -40,6 +40,8 @@ sleep 1
 # Fixtures in a fresh directory that Wine sees as a Windows path.
 work=$(mktemp -d "${TMPDIR:-/tmp}/markdow-gui.XXXXXX")
 mkdir -p "$work/out"
+printf '%131072s' '' > "$work/source.md"
+printf 'destination' > "$work/target.md"
 printf 'a\r\nb\r\n' > "$work/crlf.md"
 printf '\xff\xfeh\x00i\x00' > "$work/utf16.md"
 printf '\xef\xbb\xbf中\r\na\n' > "$work/bom.md"
