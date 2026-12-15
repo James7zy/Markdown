@@ -14,6 +14,7 @@
 #include <unistd.h>
 #endif
 #include "test.hpp"
+#include "test_temp.hpp"
 
 using namespace markdow;
 namespace fs = std::filesystem;
@@ -26,10 +27,7 @@ std::string utf8(const fs::path& p) {
 }
 
 fs::path fresh_dir(const std::string& name) {
-  const fs::path d = fs::temp_directory_path() / ("markdow-save-" + name);
-  std::error_code ec;  // read-only leftovers from an earlier run must not stop the cleanup
-  for (const auto& e : fs::recursive_directory_iterator(d, ec))
-    fs::permissions(e.path(), fs::perms::owner_write, fs::perm_options::add, ec);
+  const fs::path d = mt::fixtures.root() / ("markdow-save-" + name);
   fs::remove_all(d);
   fs::create_directories(d);
   return d;
@@ -436,7 +434,7 @@ TEST(save_version_moved_ancestor_does_not_leave_private_bytes) {
 }
 
 TEST(save_version_conditional_long_chinese_path) {
-  const auto root = fs::temp_directory_path() / "markdow-save-version-long";
+  const auto root = mt::fixtures.root() / "markdow-save-version-long";
   auto d = root;
   for (int i = 0; i < 6; ++i) d /= std::string(45, 'a');
   const auto target = utf8(d / u8"中文.md");

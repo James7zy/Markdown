@@ -9,12 +9,16 @@
 #include "editor/editor.hpp"
 #include "platform/platform.hpp"
 #include "test.hpp"
+#include "test_temp.hpp"
+#ifdef _WIN32
+#include "platform/win32/win_path.hpp"
+#endif
 
 using namespace markdow;
 
 namespace {
 std::string temp_file(const std::string& name, const std::string& bytes) {
-  const auto p = std::filesystem::temp_directory_path() / ("markdow-unit-" + name);
+  const auto p = mt::fixtures.root() / ("markdow-unit-" + name);
   std::ofstream(p, std::ios::binary).write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
   return p.string();
 }
@@ -80,7 +84,7 @@ std::string utf8(const std::filesystem::path& p) {
 
 // Spec MKD-47 W6: CJK names and paths over MAX_PATH (260) open on every backend.
 TEST(file_source_unicode_and_long_path) {
-  const auto base = std::filesystem::temp_directory_path() / std::filesystem::path(u8"markdow-unit-中文目录");
+  const auto base = mt::fixtures.root() / std::filesystem::path(u8"markdow-unit-中文目录");
   auto dir = base;
   for (int i = 0; i < 6; ++i) dir /= std::string(50, static_cast<char>('a' + i));
   std::filesystem::create_directories(dir);
@@ -89,19 +93,27 @@ TEST(file_source_unicode_and_long_path) {
   std::ofstream(file, std::ios::binary).write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
   const std::string path = utf8(file);
   CHECK(path.size() > 300);
-  const auto s = platform::open_file_source(path);
+  auto s = platform::open_file_source(path);
   CHECK(s != nullptr);
   if (s) {
     bool ok = false;
     CHECK(read_str(*s, 0, bytes.size(), &ok) == bytes);
     CHECK(ok);
   }
-  std::error_code ec;
-  std::filesystem::remove_all(base, ec);
+  s.reset();
+#ifdef _WIN32
+  // MinGW's recursive iterator cannot descend beyond MAX_PATH. Remove known paths bottom-up.
+  CHECK(std::filesystem::remove(platform::win32::to_win_path(path)));
+  for (auto p = dir; p != base; p = p.parent_path())
+    CHECK(std::filesystem::remove(platform::win32::to_win_path(utf8(p))));
+  CHECK(std::filesystem::remove(base));
+#else
+  std::filesystem::remove_all(base);
+#endif
 }
 
 TEST(file_source_rejects_directory) {
-  CHECK(platform::open_file_source(utf8(std::filesystem::temp_directory_path())) == nullptr);
+  CHECK(platform::open_file_source(utf8(mt::fixtures.root())) == nullptr);
 }
 
 TEST(stable_source_temporary_copy_is_bounded_and_rejects_failed_input) {

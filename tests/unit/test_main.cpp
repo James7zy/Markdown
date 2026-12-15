@@ -1,6 +1,7 @@
 #include <cstring>
 
 #include "test.hpp"
+#include "test_temp.hpp"
 
 // Usage: markdow-unit [name-prefix]
 int main(int argc, char** argv) {
@@ -15,6 +16,7 @@ int main(int argc, char** argv) {
     if (!ok) ++failed_cases;
     std::printf("[%s] %s\n", ok ? "PASS" : "FAIL", c.name);
   }
+  if (!mt::fixtures.cleanup()) return 1;
   std::printf("%d tests, %d failed\n", ran, failed_cases);
   return failed_cases == 0 && ran > 0 ? 0 : 1;
 }
