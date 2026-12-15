@@ -104,6 +104,9 @@ target_link_libraries(markdow-unit PRIVATE markdow_harness markdow_editor markdo
 
 enable_testing()
 add_test(NAME unit COMMAND markdow-unit)
+if(NOT WIN32)
+  add_test(NAME unit_temp_isolation COMMAND bash "${CMAKE_SOURCE_DIR}/tests/unit/check_temp_isolation.sh" $<TARGET_FILE:markdow-unit>)
+endif()
 
 # CLI gate self-test (spec A3/A4): generated 64 KiB fixture
 set(_fx ${CMAKE_BINARY_DIR}/fixture)
