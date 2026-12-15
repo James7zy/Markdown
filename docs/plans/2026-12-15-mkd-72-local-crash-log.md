@@ -17,6 +17,6 @@
 
 ### Task 1: 记录与异常回调
 
-- [ ] 在 tests/unit/test_crash_stamp.cpp 覆盖 UTC 和 DWORD 边界，CMakeLists.txt 登记，src/app/crash_stamp.hpp 提供空桩。scripts/build.sh 与 build/markdow-unit crash_stamp 先失败。在 scripts/check-gui-crash.sh 触发真实异常，接入 scripts/test-gui.sh，旧应用无法产生日志。
-- [ ] 实现固定时间与代码字段，在 src/app/win32/crash_log.cpp 和 crash_log.hpp 准备目录并安装一次性回调。version.h.in 补 ASCII 提交，main.cpp 接入，main_window.cpp 仅在脚本模式支持故障注入。验证保留正文和不覆盖其他日志。
-- [ ] 独立复跑 scripts/test.sh、scripts/test-windows.sh、scripts/test-gui.sh 和故障专项。交接报告与开发说明，更新 CONTEXT 和 Jira。
+- [x] 在 tests/unit/test_crash_stamp.cpp 覆盖 UTC 和 DWORD 边界，CMakeLists.txt 登记，src/app/crash_stamp.hpp 提供空桩。scripts/build.sh 与 build/markdow-unit crash_stamp 先失败。在 scripts/check-gui-crash.sh 触发真实异常，接入 scripts/test-gui.sh，旧应用无法产生日志。
+- [x] 实现固定时间与代码字段，在 src/app/win32/crash_log.cpp 和 crash_log.hpp 准备目录并安装一次性回调。version.h.in 补 ASCII 提交，main.cpp 接入，main_window.cpp 仅在脚本模式支持故障注入。验证保留正文和不覆盖其他日志。
+- [x] 独立复跑 scripts/test.sh、scripts/test-windows.sh、scripts/test-gui.sh 和故障专项。交接报告与开发说明，更新 CONTEXT 和 Jira。
