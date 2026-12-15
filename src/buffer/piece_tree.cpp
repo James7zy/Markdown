@@ -50,7 +50,7 @@ PieceTree::Tree PieceTree::make_node(const Piece& p) {
   return n;
 }
 
-std::string_view PieceTree::piece_bytes(const Piece& p, uint64_t offset, uint64_t len) const {
+std::string_view PieceTree::piece_bytes(const Piece& p, uint64_t offset, uint64_t len, bool* ok) const {
   if (p.added) return std::string_view(add_).substr(p.offset + offset, len);
   // Source pieces never cross a block boundary (load aligns them; splits only shrink), so one
   // cached block serves every read inside a piece.
@@ -63,9 +63,9 @@ std::string_view PieceTree::piece_bytes(const Piece& p, uint64_t offset, uint64_
     if (src_->read_at(start, std::span<char>(cache_.data(), n))) {
       cache_block_ = block;
     } else {
-      // The source failed or changed under us (ADR-0003 §5 assumes it does not). Serve zero bytes for this
-      // call only and keep the block uncached, so the next access reads the source again; MD-021 adds
-      // change detection and error reporting.
+      // Navigation still needs a bounded view of the requested length. Checked readers
+      // must reject the entire range even when subsequent blocks succeed.
+      if (ok) *ok = false;
       std::fill(cache_.begin(), cache_.end(), '\0');
       cache_block_ = UINT64_MAX;
     }
@@ -267,8 +267,16 @@ std::optional<uint64_t> PieceTree::line_of(uint64_t offset) const {
 
 std::string PieceTree::read(uint64_t start, uint64_t end) const {
   if (start > end || end > size()) return {};
-  std::string out;
-  out.reserve(end - start);
+  std::string out(end - start, '\0');
+  read_exact(start, out);
+  return out;
+}
+
+bool PieceTree::read_exact(uint64_t start, std::span<char> out) const {
+  if (start > size() || out.size() > size() - start) return false;
+  if (out.empty()) return true;
+  const uint64_t end = start + out.size();
+  bool ok = true;
   // In-order walk over the pieces that overlap [start, end); base is the subtree's first offset.
   const auto walk = [&](auto&& self, const Node* n, uint64_t base) -> void {
     if (!n || base >= end || base + n->bytes <= start) return;
@@ -277,11 +285,14 @@ std::string PieceTree::read(uint64_t start, uint64_t end) const {
     const uint64_t ps = base + lb;
     const uint64_t pe = ps + n->piece.length;
     const uint64_t s = std::max(ps, start), e = std::min(pe, end);
-    if (s < e) out.append(piece_bytes(n->piece, s - ps, e - s));
+    if (s < e) {
+      const auto bytes = piece_bytes(n->piece, s - ps, e - s, &ok);
+      std::memcpy(out.data() + (s - start), bytes.data(), bytes.size());
+    }
     self(self, n->right.get(), pe);
   };
   walk(walk, root_.get(), 0);
-  return out;
+  return ok;
 }
 
 uint64_t PieceTree::resident_bytes() const {

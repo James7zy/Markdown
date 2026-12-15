@@ -26,6 +26,7 @@ class PieceTree final : public TextBuffer {
   std::optional<uint64_t> line_start(uint64_t line) const override;
   std::optional<uint64_t> line_of(uint64_t offset) const override;
   std::string read(uint64_t start, uint64_t end) const override;
+  bool read_exact(uint64_t offset, std::span<char> out) const override;
   uint64_t resident_bytes() const override;
 
  public:
@@ -52,7 +53,7 @@ class PieceTree final : public TextBuffer {
   std::pair<Tree, Tree> split(Tree t, uint64_t pos);
   static Tree merge(Tree a, Tree b);
   // Bytes of [offset, offset + len) inside one piece; valid until the next call.
-  std::string_view piece_bytes(const Piece& p, uint64_t offset, uint64_t len) const;
+  std::string_view piece_bytes(const Piece& p, uint64_t offset, uint64_t len, bool* ok = nullptr) const;
   uint64_t count_newlines(const Piece& p, uint64_t from, uint64_t to) const;
   bool is_boundary(uint64_t pos) const;
   void reset();

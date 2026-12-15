@@ -615,10 +615,7 @@ bool MainWindow::save_to(const std::wstring& path) {
   const TextBuffer& b = editor_->buffer();
   const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
   const platform::SaveResult r = platform::save_file(to_utf8(path), b.size(), [&](uint64_t off, std::span<char> out) {
-    const std::string s = b.read(off, off + out.size());
-    if (s.size() != out.size()) return false;
-    std::copy(s.begin(), s.end(), out.begin());
-    return true;
+    return b.read_exact(off, out);
   });
   ::SetCursor(old);
   if (r.error != platform::SaveError::None) {
