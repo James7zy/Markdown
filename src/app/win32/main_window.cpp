@@ -1374,6 +1374,40 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         ::CloseClipboard();
       }
       if (got != arg) fail("clipboard is '" + got + "'");
+    } else if (cmd == "replace-all" || cmd == "replace-case" || cmd == "replace-one" ||
+               cmd == "begin-replace" || cmd == "replace-next") {
+      last_message_.clear();
+      BYTE keys[256]{};
+      ::GetKeyboardState(keys);
+      const auto old = keys[VK_CONTROL];
+      keys[VK_CONTROL] = 0x80;
+      ::SetKeyboardState(keys);
+      MSG hotkey{hwnd_, WM_KEYDOWN, 'H', 1, 0, {}};
+      const bool sent = ::TranslateAcceleratorW(hwnd_, accel_, &hotkey);
+      keys[VK_CONTROL] = old;
+      ::SetKeyboardState(keys);
+      const auto bar = arg.find('|');
+      if (!sent || !find_dlg_ || !::GetDlgItem(find_dlg_, edt2) || bar == std::string::npos) {
+        fail("Ctrl+H did not open the replacement dialog or missing |");
+        break;
+      }
+      ::CheckDlgButton(find_dlg_, chx2, cmd == "replace-case" ? BST_CHECKED : BST_UNCHECKED);
+      if (!::SetDlgItemTextW(find_dlg_, edt1, to_wide(arg.substr(0, bar)).c_str()) ||
+          !::SetDlgItemTextW(find_dlg_, edt2, to_wide(arg.substr(bar + 1)).c_str())) fail("cannot set fields");
+      const int button = cmd == "replace-one" ? psh1 : cmd == "replace-next" ? IDOK : psh2;
+      ::SendDlgItemMessageW(find_dlg_, button, BM_CLICK, 0, 0);
+      if (!find_timer_ && last_message_.empty()) fail("dialog did not queue a command");
+      hold_messages = cmd == "begin-replace";
+      if (!hold_messages) {
+        await_find();
+        ::SendDlgItemMessageW(find_dlg_, IDCANCEL, BM_CLICK, 0, 0);
+        if (find_dlg_) fail("replacement dialog still open");
+      }
+    } else if (cmd == "change-replacement") {
+      if (!find_dlg_ || !::SetDlgItemTextW(find_dlg_, edt2, to_wide(arg).c_str())) fail("cannot edit replacement");
+    } else if (cmd == "close-dialog") {
+      if (find_dlg_) ::SendDlgItemMessageW(find_dlg_, IDCANCEL, BM_CLICK, 0, 0);
+      if (find_dlg_) fail("dialog still open");
     } else if (cmd == "find-dialog") {
       last_message_.clear();
       ::SendMessageW(hwnd_, WM_COMMAND, ID_EDIT_FIND, 0);

@@ -154,6 +154,22 @@ start-recovery
 expect-dirty 0
 CASE
 count 0
+crash <<CASE
+start-recovery
+type 猫🙂猫🙂
+replace-all 猫🙂|海🌊
+expect-text 海🌊海🌊
+expect-dirty 1
+CASE
+run_case replaced <<CASE
+answer yes
+start-recovery
+expect-text 海🌊海🌊
+expect-title *恢复副本 - markdow
+answer no
+new
+CASE
+count 0
 run_case leave <<CASE
 start-recovery
 type draft

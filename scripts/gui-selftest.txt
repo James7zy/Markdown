@@ -302,6 +302,87 @@ answer no
 new
 expect-title 未命名 - markdow
 # End MKD-55 conflict
+# MKD-50 replace dialog
+new
+type Abc 猫🙂 abc 猫🙂
+saveas @DIR@/out/sub.md
+key ctrl+home
+replace-next 猫🙂|不使用
+expect-selection 猫🙂
+replace-one 猫🙂|鲸🌊
+expect-text Abc 鲸🌊 abc 猫🙂
+expect-title *sub.md - markdow
+cmd undo
+expect-dirty 0
+cmd redo
+expect-text Abc 鲸🌊 abc 猫🙂
+replace-case abc|Q
+expect-text Abc 鲸🌊 Q 猫🙂
+cmd undo
+replace-all abc|abcX
+expect-message 已替换 2
+expect-text abcX 鲸🌊 abcX 猫🙂
+cmd undo
+expect-text Abc 鲸🌊 abc 猫🙂
+cmd redo
+cmd save
+expect-file @DIR@/out/sub.md|abcX 鲸🌊 abcX 猫🙂
+open @DIR@/out/sub.md
+expect-text abcX 鲸🌊 abcX 猫🙂
+replace-all abcX|
+expect-text  鲸🌊  猫🙂
+cmd undo
+expect-dirty 0
+replace-all abcX|abcX
+expect-message 无变化
+expect-dirty 0
+replace-all 找不到|test
+expect-message 找不到
+key ctrl+home
+begin-replace abcX|Z
+find-ready
+key escape
+await-find
+expect-text abcX 鲸🌊 abcX 猫🙂
+expect-no-message
+close-dialog
+begin-replace abcX|Y
+find-ready
+close-dialog
+await-find
+expect-no-message
+expect-dirty 0
+begin-replace abcX|Q
+find-ready
+change-replacement R
+await-find
+expect-dirty 0
+close-dialog
+begin-replace abcX|L
+find-ready
+type-split 🙂
+expect-text 🙂abcX 鲸🌊 abcX 猫🙂
+cmd undo
+expect-dirty 0
+close-dialog
+begin-replace abcX|z
+find-ready
+external-write changed
+await-find
+expect-message 文件已变化
+expect-text abcX 鲸🌊 abcX 猫🙂
+expect-file @DIR@/out/sub.md|changed
+close-dialog
+new
+type aaaa
+begin-replace aa|Z
+find-ready
+new
+await-find
+expect-text
+expect-no-message
+close-dialog
+# End MKD-50 replace dialog
 # MKD-50 background find
 new
 type Abc 猫🙂 abc
