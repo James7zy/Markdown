@@ -1032,6 +1032,13 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     ++failures;
     log << "FAIL " << line << " :: " << what << "\n";
   };
+  bool hold_messages = false;
+  auto await_find = [&] {
+    hold_messages = false;
+    const auto start = ::GetTickCount64();
+    while (find_timer_ && ::GetTickCount64() - start < 10000) pump(10);
+    if (find_timer_) fail("find did not finish");
+  };
   pump(300);
   while (std::getline(in, line)) {
     if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -1081,7 +1088,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         else break;
       }
       static const std::pair<const char*, WPARAM> keys[] = {
-          {"left", VK_LEFT}, {"right", VK_RIGHT}, {"up", VK_UP},     {"down", VK_DOWN},     {"home", VK_HOME},
+          {"escape", VK_ESCAPE}, {"left", VK_LEFT}, {"right", VK_RIGHT}, {"up", VK_UP},     {"down", VK_DOWN},     {"home", VK_HOME},
           {"end", VK_END},   {"pgup", VK_PRIOR},  {"pgdn", VK_NEXT}, {"back", VK_BACK},     {"delete", VK_DELETE}};
       bool found = false;
       for (const auto& [name, vk] : keys)
@@ -1123,10 +1130,20 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         ::CloseClipboard();
       }
       if (got != arg) fail("clipboard is '" + got + "'");
-    } else if (cmd == "find") {
+    } else if (cmd == "find" || cmd == "begin-find") {
+      last_message_.clear();
+      hold_messages = cmd == "begin-find";
       find_utf8_ = arg;
       find_match_case_ = false;
       cmd_find_next(true);
+      if (hold_messages && !find_timer_) fail("find was not queued");
+      if (!hold_messages) await_find();
+    } else if (cmd == "find-ready") {
+      const auto start = ::GetTickCount64();
+      while (tasks_ && !tasks_->ready() && ::GetTickCount64() - start < 5000) ::Sleep(1);
+      if (!tasks_ || !tasks_->ready()) fail("no result waiting to be published");
+    } else if (cmd == "await-find") {
+      await_find();
     } else if (cmd == "goto") {
       if (!editor_->goto_line(std::stoull(arg))) fail("goto failed");
       after_edit();
@@ -1200,7 +1217,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     }
     if (static_cast<size_t>(failures) == failures_before) log << "ok   " << line << "\n";
     log.flush();
-    pump(20);
+    if (!hold_messages) pump(20);
   }
   log << (failures ? "FAIL" : "PASS") << ": " << steps << " steps, " << failures << " failed\n";
   log.close();

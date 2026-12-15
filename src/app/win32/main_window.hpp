@@ -8,6 +8,7 @@
 #include <string>
 
 #include "editor/editor.hpp"
+#include "editor/document_tasks.hpp"
 #include "editor/recovery.hpp"
 #include "platform/platform.hpp"
 
@@ -74,6 +75,8 @@ class MainWindow {
   bool dragging_ = false;
   wchar_t high_surrogate_ = 0;
   // Find (ADR-0004 §5: byte-exact, optional ASCII case-insensitive).
+  std::optional<DocumentTasks> tasks_;
+  bool find_timer_ = false;
   UINT find_msg_ = 0;
   HWND find_dlg_ = nullptr;
   FINDREPLACEW fr_{};

@@ -91,7 +91,11 @@ open @DIR@/big.md
 key ctrl+end
 type END
 key ctrl+home
+begin-find missing-while-typing-550
 type START
+await-find
+expect-caret 5
+expect-no-message
 cmd save
 expect-dirty 0
 shot big
@@ -235,4 +239,76 @@ answer no
 new
 expect-title 未命名 - markdow
 # End MKD-55 conflict
+# MKD-50 background find
+new
+type Abc 猫🙂 abc
+key ctrl+home
+begin-find 猫🙂
+find-ready
+expect-caret 0
+expect-selection
+await-find
+expect-selection 猫🙂
+find abc
+expect-caret 15
+cmd findprev
+await-find
+expect-selection Abc
+cmd findnext
+await-find
+expect-selection abc
+key ctrl+home
+begin-find abc
+find-ready
+key right
+key left
+await-find
+expect-caret 0
+expect-selection
+expect-no-message
+begin-find never-here
+find-ready
+key escape
+await-find
+expect-no-message
+begin-find abc
+find-ready
+begin-find 猫
+await-find
+expect-selection 猫
+key ctrl+home
+begin-find abc
+find-ready
+type X
+await-find
+expect-caret 1
+expect-text XAbc 猫🙂 abc
+cmd undo
+expect-text Abc 猫🙂 abc
+find never-here
+expect-message 找不到
+saveas @DIR@/out/search.md
+key ctrl+home
+begin-find abc
+find-ready
+external-write other
+await-find
+expect-message 文件已变化
+expect-selection
+expect-text Abc 猫🙂 abc
+expect-file @DIR@/out/search.md|other
+new
+type 甲乙
+key ctrl+home
+begin-find 乙
+find-ready
+new
+await-find
+expect-caret 0
+expect-text
+type close
+begin-find close
+find-ready
+expect-close 1
+# End MKD-50 background find
 quit
