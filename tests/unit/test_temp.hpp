@@ -12,7 +12,7 @@ class TestDirectory {
  public:
   const std::filesystem::path& root() {
     if (!path_.empty()) return path_;
-    const auto parent = std::filesystem::temp_directory_path();
+    const auto parent = std::filesystem::absolute(std::filesystem::temp_directory_path());
     auto id = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
     for (;;) {
       auto path = parent / ("mkd-" + std::to_string(id++));
