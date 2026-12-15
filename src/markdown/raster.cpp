@@ -35,7 +35,7 @@ Size png_size(View s) {
 
 // Byte-stuffed FF and restart markers belong to this scan. Leave the next
 // segment marker for the outer parser, including between progressive scans.
-bool skip_scan(View& s) {
+bool skip_scan(View& s, bool baseline) {
   bool data = false;
   while (!s.empty()) {
     auto next = s.find('\xff');
@@ -48,10 +48,13 @@ bool skip_scan(View& s) {
     auto tag = s.find_first_not_of('\xff');
     if (tag == View::npos) return false;
     unsigned char marker = s[tag];
-    if (marker == 0)
-      data = true;
-    else if (marker < 0xd0 || marker > 0xd7)
+    if (marker == 0) {
+      // A stuffed FF represents only one-bits. A baseline scan needs at
+      // least one Huffman code, which cannot consist solely of ones (T.81 C).
+      if (!baseline) data = true;
+    } else if (marker < 0xd0 || marker > 0xd7) {
       break;
+    }
     s.remove_prefix(tag + 1);
   }
   return data;
@@ -61,7 +64,7 @@ Size jpeg_size(View s) {
   if (!s.starts_with("\xff\xd8") || !s.ends_with("\xff\xd9") || s.size() < 4) return corrupt;
   s = s.substr(2, s.size() - 4);
   Extent size{};
-  bool scanned = false;
+  bool scanned = false, baseline = false;
   while (s.starts_with('\xff')) {
     auto pos = s.find_first_not_of('\xff');
     if (pos == View::npos || s.size() - pos < 3) return corrupt;
@@ -74,11 +77,12 @@ Size jpeg_size(View s) {
     if (marker == 0xc0 || marker == 0xc2) {
       if (size.width || length < 11 || length != 8u + 3u * static_cast<unsigned char>(segment[7]))
         return corrupt;
+      baseline = marker == 0xc0;
       size = {be16(segment, 5), be16(segment, 3)};
       if (!size.width || !size.height) return corrupt;
     } else if (marker == 0xda) {
       if (!size.width || length < 8 || length != 6u + 2u * static_cast<unsigned char>(segment[2]) ||
-          !skip_scan(s))
+          !skip_scan(s, baseline))
         return corrupt;
       scanned = true;
     } else if (marker != 0xc4 && marker != 0xdb && marker != 0xdd && marker != 0xfe &&
