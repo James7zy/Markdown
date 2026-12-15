@@ -89,6 +89,7 @@ tr -d '\r' < "$log" | grep -v '^ok ' || true
 summary=$(tr -d '\r' < "$log" | tail -n1)
 [[ $rc -eq 0 && "$summary" == PASS:* ]] || fail "self-test rc=$rc: $summary"
 cmp -s "$work/expected.md" "$work/out/recovered.md" || fail "Save As lost original bytes after external truncate"
+EXE="$EXE" bash scripts/check-gui-recovery.sh "$work" "$wdir"
 echo "screenshots:$taken (in $shots)"
 rm -rf "$work"
 echo "PASS: GUI self-test under Wine"
