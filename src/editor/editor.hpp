@@ -52,7 +52,8 @@ class Editor {
   explicit Editor(BufferFactory make_buffer);
 
   bool open(std::shared_ptr<const ByteSource> src);
-  bool restore(const RecoveredDraft&) { return false; }
+  // The caller has accepted this verified prefix, including any warning about its tail.
+  bool restore(const RecoveredDraft& draft);
   TextInputResult last_open_result() const { return last_open_; }
   void new_document();
   const TextBuffer& buffer() const { return *buf_; }
@@ -130,6 +131,7 @@ class Editor {
   uint64_t column_of(uint64_t offset) const;
   void place(uint64_t offset, bool select, bool keep_column = false);
 
+  bool load_source(std::shared_ptr<const ByteSource> src, const RecoveredDraft* draft);
   void reset_state(LineEnding eol);
   BufferFactory make_buffer_;
   std::unique_ptr<TextBuffer> buf_;

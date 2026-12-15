@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "buffer/utf8.hpp"
+#include "editor/recovery.hpp"
 
 namespace markdow {
 
@@ -64,15 +65,33 @@ Editor::HistoryStorage Editor::history_bytes() const {
 }
 
 bool Editor::open(std::shared_ptr<const ByteSource> src) {
-  last_open_ = src ? inspect_text(*src) : TextInputResult{TextInputError::ReadFailed};
-  if (last_open_.error != TextInputError::None) return false;
+  return load_source(std::move(src), nullptr);
+}
+
+bool Editor::restore(const RecoveredDraft& draft) {
+  return load_source(draft.source, &draft);
+}
+
+bool Editor::load_source(std::shared_ptr<const ByteSource> src, const RecoveredDraft* draft) {
+  auto input = src ? inspect_text(*src) : TextInputResult{TextInputError::ReadFailed};
+  if (!draft) last_open_ = input;
+  if (input.error != TextInputError::None) return false;
+  auto eol = input.first_break_crlf ? LineEnding::CrLf : LineEnding::Lf;
+  if (draft) {
+    if (draft->bom && !input.utf8_bom) return false;
+    if (draft->eol != LineEnding::Lf && draft->eol != LineEnding::CrLf) return false;
+    input.utf8_bom = draft->bom;  // A leading U+FEFF can also be user text.
+    eol = draft->eol;
+  }
   auto candidate = make_buffer_();
-  if (!candidate->load(std::move(src))) {
-    last_open_.error = TextInputError::ReadFailed;
+  if (!candidate || !candidate->load(std::move(src))) {
+    if (!draft) last_open_.error = TextInputError::ReadFailed;
     return false;
   }
   buf_ = std::move(candidate);
-  reset_state(last_open_.first_break_crlf ? LineEnding::CrLf : LineEnding::Lf);
+  last_open_ = input;
+  reset_state(eol);
+  if (draft) version_ = next_version_++;
   return true;
 }
 
