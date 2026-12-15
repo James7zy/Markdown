@@ -17,6 +17,6 @@
 
 ### Task 1: 双向扫描与后台发布
 
-- [ ] 添加 src/editor/literal_search.hpp、src/editor/literal_search.cpp 与 DocumentTasks::request_find 空桩。CMakeLists.txt 接入 tests/unit/test_literal_search.cpp，scripts/build.sh 后 build/markdow-unit literal_search 须先红。
-- [ ] 在同一实现中记录各方向的匹配前缀，按起点区间读取，检查停止、CRLF 邻字节和错误。src/editor/editor.cpp 的同步查找改用相同扫描。src/editor/document_tasks.cpp 以 Search 请求提交，发布前核对选区。复跑专项与 editor_find。
-- [ ] scripts/test.sh 和 scripts/test-windows.sh，记录 1 GiB 文件和独立复验，交付报告与开发说明，更新 CONTEXT 和 Jira。
+- [x] 添加 src/editor/literal_search.hpp、src/editor/literal_search.cpp 与 DocumentTasks::request_find 空桩。CMakeLists.txt 接入 tests/unit/test_literal_search.cpp，scripts/build.sh 后 build/markdow-unit literal_search 须先红。
+- [x] 在同一实现中记录各方向的匹配前缀，按起点区间读取，检查停止、CRLF 邻字节和错误。src/editor/editor.cpp 的同步查找改用相同扫描。src/editor/document_tasks.cpp 以 Search 请求提交，发布前核对选区。复跑专项与 editor_find。
+- [x] scripts/test.sh 和 scripts/test-windows.sh，记录 1 GiB 文件和独立复验，交付报告与开发说明，更新 CONTEXT 和 Jira。
