@@ -113,6 +113,10 @@ std::shared_ptr<const ByteSource> open_file_source(const std::string& path) {
   return std::make_shared<Win32FileSource>(h, static_cast<uint64_t>(size.QuadPart));
 }
 
+std::shared_ptr<const ByteSource> open_document_resource(std::string_view, std::string_view) {
+  return nullptr;
+}
+
 std::shared_ptr<const ByteSource> temporary_copy(const ByteSource& source) {
   std::wstring dir(32768, L'\0');
   const DWORD n = ::GetTempPathW(static_cast<DWORD>(dir.size()), dir.data());

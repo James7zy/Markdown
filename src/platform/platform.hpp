@@ -16,6 +16,10 @@ namespace markdow::platform {
 
 // Opens path and holds the handle until the source is destroyed (ADR-0003 §1); nullptr on failure.
 std::shared_ptr<const ByteSource> open_file_source(const std::string& path);
+// absolute_document is the current document's trusted absolute path. Pass only a normalized,
+// already decoded relative path from the resource policy. Never re-open the result by name.
+std::shared_ptr<const ByteSource> open_document_resource(std::string_view absolute_document,
+                                                         std::string_view relative);
 // A private, disk-backed copy. Destroying the last reference releases its temporary storage.
 std::shared_ptr<const ByteSource> temporary_copy(const ByteSource& source);
 bool write_file(const std::string& path, const std::string& bytes);

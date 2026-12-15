@@ -59,6 +59,10 @@ std::shared_ptr<const ByteSource> open_file_source(const std::string& path) {
   return std::make_shared<PosixFileSource>(fd, static_cast<uint64_t>(st.st_size));
 }
 
+std::shared_ptr<const ByteSource> open_document_resource(std::string_view, std::string_view) {
+  return nullptr;
+}
+
 std::shared_ptr<const ByteSource> temporary_copy(const ByteSource& source) {
   std::error_code ec;
   auto dir = std::filesystem::temp_directory_path(ec);
