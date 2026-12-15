@@ -97,6 +97,7 @@ add_executable(markdow-unit
   tests/unit/test_piece_tree.cpp
   tests/unit/test_redo.cpp
   tests/unit/test_editor.cpp
+  tests/unit/test_document_tasks.cpp
   tests/unit/test_recovery.cpp
   tests/unit/test_line_text.cpp
   tests/unit/test_save.cpp)
