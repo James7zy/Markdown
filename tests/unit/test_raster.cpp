@@ -84,6 +84,17 @@ TEST(raster_progressive_scan_boundaries) {
   CHECK(!inspect_raster(Raster::Jpeg, repeated));
 }
 
+TEST(raster_baseline_scan_needs_image_data) {
+  auto offset = jpeg.find("\xff\xda");
+  CHECK(offset != std::string::npos);
+  if (offset == std::string::npos) return;
+  auto partial = jpeg.substr(0, offset + 14) + std::string("\xff\x00\xff\xd9", 4);
+  CHECK(partial.ends_with("\xff\xd9"));
+  CHECK(!inspect_raster(Raster::Jpeg, partial));
+  partial = jpeg;
+  CHECK(inspect_raster(Raster::Jpeg, partial));
+}
+
 TEST(raster_sizes_and_truncated_inputs) {
   auto a = inspect_raster(Raster::Png, png);
   auto b = inspect_raster(Raster::Jpeg, jpeg);
