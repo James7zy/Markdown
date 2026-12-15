@@ -17,6 +17,6 @@
 
 ### Task 1: 只读首段和正式接管
 
-- [ ] src/app/win32/main_window.cpp、src/app/win32/main_window.hpp 加入自测同步点，scripts/gui-selftest.txt 与 scripts/test-gui.sh 新增可控输入和失败断言。scripts/build-windows.sh 后专项须在同步实现失败。
-- [ ] 同一窗口文件接入定时消息、源版本核验、原稿与预览的视图切换、取消与延迟恢复。复跑实际窗口专项。
-- [ ] 运行三道门禁，独立验收，记录使用说明和原始观察，更新 CONTEXT 和 Jira。
+- [x] src/app/win32/main_window.cpp、src/app/win32/main_window.hpp 加入自测同步点，scripts/gui-selftest.txt 与 scripts/test-gui.sh 新增可控输入和失败断言。scripts/build-windows.sh 后专项须在同步实现失败。
+- [x] 同一窗口文件接入定时消息、源版本核验、原稿与预览的视图切换、取消与延迟恢复。复跑实际窗口专项。
+- [x] 运行三道门禁，独立验收，记录使用说明和原始观察，更新 CONTEXT 和 Jira。
