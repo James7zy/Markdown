@@ -22,3 +22,8 @@
 - [ ] scripts/test.sh 与 scripts/test-windows.sh、额外进程终止实验、独立复验和整片审查。文档记录实机与窗口缺口。
 
 默认 Wine 首次加载 shell32 与 ole32 时因缺少 zlib1.dll 退出 53，独立前缀和设置 WINEPATH 的对照均为 4/4。接入 scripts/windows-env.sh 的解包工具链路径。把用户目录查找放进存储对象文件，通过 src/platform/win32/win_path.hpp 复用 UTF-16 转换，避免给命令行基准带入窗口库。验证默认前缀与命令行导入表。
+
+### Task 2: 文件名大小写与受阻清理
+
+- [ ] tests/unit/test_recovery_store.cpp 固定大小写异名误删与旧临时文件导致重试持续失败的独立反例，检查清理前发生改名与临时文件被替换。
+- [ ] src/platform/win32/recovery_store.cpp 精确核对枚举到的名字。只有版本匹配且为本会话拥有的临时文件才允许重试前清理。核对原反例、强制终止、主机和 Wine 门禁。
