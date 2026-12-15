@@ -33,9 +33,9 @@ expect-dirty 0
 expect-text 原文
 expect-markdown
 key ctrl+end
-clip \n\n![损坏](bad.png) ![正常](图%20片.png)\n\n### 末尾
+clip \n\n![越界](../outside.png) ![无效](a%.png) ![类型](x.bmp) ![损坏](bad.png) ![正常](图%20片.png)\n\n### 末尾
 cmd paste
-expect-markdown image-error 2x2=ffff0000 h3
+expect-markdown blocked blocked blocked image-error 2x2=ffff0000 h3
 cmd undo
 expect-dirty 0
 expect-text 原文
