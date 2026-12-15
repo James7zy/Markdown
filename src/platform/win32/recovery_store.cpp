@@ -37,12 +37,23 @@ std::string root_for(const std::string& local) {
   return path + "/";
 }
 
+// Case-insensitive lookup can resolve a different directory entry than the name we enumerated.
+FileState entry(const std::string& path) {
+  const auto native = to_win_path(path);
+  WIN32_FIND_DATAW item{};
+  HANDLE find = ::FindFirstFileW(native.c_str(), &item);
+  if (find == INVALID_HANDLE_VALUE)
+    return ::GetLastError() == ERROR_FILE_NOT_FOUND ? FileState::Missing : FileState::Unavailable;
+  ::FindClose(find);
+  if (item.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY) ||
+      std::wstring_view(native).substr(native.find_last_of(L'\\') + 1) != item.cFileName)
+    return FileState::Unavailable;
+  return FileState::Present;
+}
+
 FileVersion probe(const std::string& path) {
-  const auto attrs = ::GetFileAttributesW(to_win_path(path).c_str());
-  if (attrs == INVALID_FILE_ATTRIBUTES)
-    return ::GetLastError() == ERROR_FILE_NOT_FOUND ? FileVersion{FileState::Missing} : FileVersion{};
-  if (attrs & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) return {};
-  return file_version(path);
+  auto state = entry(path);
+  return state == FileState::Present ? file_version(path) : FileVersion{state};
 }
 
 bool single_file(HANDLE h) {
@@ -109,14 +120,16 @@ struct DraftFile::State {
     s->id = id;
     s->data = root + id + ".mkdr";
     s->part = root + id + ".part";
-    s->lock.h = ::CreateFileW(to_win_path(root + id + ".lock").c_str(), GENERIC_READ | GENERIC_WRITE | DELETE,
+    const auto lock = root + id + ".lock";
+    s->lock.h = ::CreateFileW(to_win_path(lock).c_str(), GENERIC_READ | GENERIC_WRITE | DELETE,
                               0, nullptr, OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (s->lock.h == INVALID_HANDLE_VALUE) {
       if (::GetLastError() == ERROR_SHARING_VIOLATION) return std::unexpected(DraftAccess::Busy);
       return failed;
     }
     LARGE_INTEGER size{};
-    if (!single_file(s->lock.h) || !::GetFileSizeEx(s->lock.h, &size) || size.QuadPart != 0) return failed;
+    if (entry(lock) != FileState::Present || !single_file(s->lock.h) ||
+        !::GetFileSizeEx(s->lock.h, &size) || size.QuadPart != 0) return failed;
     s->owns_lock = true;
     s->saved = probe(s->data);
     s->pending = probe(s->part);
@@ -186,6 +199,8 @@ bool DraftFile::commit(bool checkpoint, const Emit& emit) {
   if (!s.writable || (!checkpoint && !s.appendable)) return false;
   s.appendable = false;
   if (!s.saved.matches(probe(s.data)) || !s.pending.matches(probe(s.part))) return false;
+  // A reader may have blocked removal of our previous failed checkpoint.
+  if (s.pending.state == FileState::Present && (!checkpoint || !remove_record(s.part, s.pending))) return false;
   const auto& target = checkpoint ? s.part : s.data;
   File out;
   out.h = ::CreateFileW(to_win_path(target).c_str(), GENERIC_WRITE | FILE_READ_ATTRIBUTES,
