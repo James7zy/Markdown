@@ -54,6 +54,19 @@ cmd undo
 expect-text a\r\nb\r\nx\r\n
 cmd save
 expect-file @DIR@/crlf.md|a\r\nb\r\nx\r\n
+# MKD-16 signature
+open @DIR@/bom-head.md
+expect-caret 3
+type 本地
+cmd save
+expect-file @DIR@/bom-head.md|﻿本地original\n
+open @DIR@/bom-head.md
+expect-caret 3
+key ctrl+home
+key back
+expect-dirty 0
+expect-caret 3
+# End MKD-16 signature
 # Reject malformed UTF-8 without losing the modified document, selection or save path
 open @DIR@/bom.md
 key ctrl+end

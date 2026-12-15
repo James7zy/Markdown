@@ -311,8 +311,79 @@ TEST(editor_open_reset_and_bom) {
   CHECK(e.last_open_result().utf8_bom);
   CHECK_EQ(all(e), doc);
   CHECK_EQ(e.line_ending(), LineEnding::CrLf);
-  CHECK_EQ(e.caret(), 0u);
+  CHECK_EQ(e.caret(), 3u);
   CHECK(!e.undo() && !e.redo() && !e.dirty());
   e.new_document();
   CHECK(!e.last_open_result().utf8_bom);
+}
+
+TEST(editor_bom_is_outside_the_editable_range) {
+  const std::string bom = "\xEF\xBB\xBF";
+  Editor e = open_text(bom + "a\r\n中");
+  CHECK_EQ(e.caret(), 3u);
+  CHECK_EQ(e.caret_column(), 0u);
+  CHECK(e.insert("本地") == EditResult::Ok);
+  CHECK_EQ(all(e), bom + "本地a\r\n中");
+  CHECK(e.undo());
+  e.move_doc_start(false);
+  e.move_word_left(true);
+  e.move_left(true);
+  CHECK(!e.has_selection());
+  CHECK(e.backspace() == EditResult::NoChange);
+  CHECK(e.redo());
+  CHECK(e.undo());
+  e.move_right(false);
+  e.move_lines(1, false);
+  CHECK_EQ(e.caret(), 9u);
+  e.move_lines(-1, false);
+  CHECK_EQ(e.caret(), 4u);
+  e.move_word_left(false);
+  CHECK_EQ(e.caret(), 3u);
+  e.move_line_start(false);
+  CHECK_EQ(e.caret(), 3u);
+  e.move_lines(1, false);
+  CHECK_EQ(e.caret(), 6u);
+  CHECK(e.goto_line(1));
+  CHECK_EQ(e.caret(), 3u);
+  CHECK(!e.open(memory_source("\xff")));
+  for (uint64_t pos = 0; pos <= 3; ++pos) {
+    e.set_caret(pos, false);
+    CHECK_EQ(e.caret(), 3u);
+  }
+  e.select_all();
+  CHECK_EQ(e.selected_text(), "a\r\n中");
+  CHECK(e.insert("x") == EditResult::Ok);
+  CHECK_EQ(all(e), bom + "x");
+  e.select_all();
+  std::string copied;
+  CHECK(e.cut(&copied) == EditResult::Ok);
+  CHECK_EQ(copied, "x");
+  CHECK_EQ(all(e), bom);
+  CHECK(e.undo());
+  CHECK_EQ(all(e), bom + "x");
+}
+
+TEST(editor_bom_only_and_interior_feff) {
+  const std::string bom = "\xEF\xBB\xBF";
+  Editor e = open_text(bom);
+  e.select_all();
+  CHECK(!e.has_selection());
+  CHECK(e.delete_forward() == EditResult::NoChange);
+  CHECK(!e.find(bom, true, true));
+  CHECK(!e.find(bom, true, false));
+  CHECK(e.open(memory_source(bom + "x" + bom)));
+  e.move_doc_end(false);
+  CHECK(e.find(bom, true, true));
+  CHECK_EQ(e.sel_start(), 4u);
+  CHECK(e.find(bom, true, false));
+  CHECK_EQ(e.sel_start(), 4u);
+  CHECK(e.delete_forward() == EditResult::Ok);
+  CHECK_EQ(all(e), bom + "x");
+  e.new_document();
+  CHECK_EQ(e.caret(), 0u);
+  CHECK(e.insert("x") == EditResult::Ok);
+  CHECK_EQ(all(e), "x");
+  CHECK(e.open(memory_source(bom)));
+  CHECK(e.open(memory_source("plain")));
+  CHECK_EQ(e.caret(), 0u);
 }
