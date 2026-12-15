@@ -13,6 +13,7 @@ add_compile_options(-Wall -Wextra)
 # L2: OS/ISA-neutral core (ADR-0002)
 add_library(markdow_core STATIC
   src/buffer/byte_source.cpp
+  src/buffer/text_input.cpp
   src/buffer/flat_buffer.cpp
   src/buffer/piece_tree.cpp)
 target_include_directories(markdow_core PUBLIC src)
@@ -78,6 +79,7 @@ add_executable(markdow-unit
   tests/unit/test_trace.cpp
   tests/unit/test_verify.cpp
   tests/unit/test_byte_source.cpp
+  tests/unit/test_text_input.cpp
   tests/unit/test_file_source.cpp
   tests/unit/test_memory_gate.cpp
   tests/unit/test_result_row.cpp
