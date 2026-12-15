@@ -21,6 +21,7 @@ target_include_directories(markdow_core PUBLIC src)
 # L3: OS-neutral editor core over a TextBuffer (ADR-0005 §5)
 add_library(markdow_editor STATIC
   src/editor/document_tasks.cpp
+  src/editor/document_open.cpp
   src/editor/literal_search.cpp
   src/editor/document_source.cpp
   src/editor/editor.cpp
@@ -101,6 +102,7 @@ add_executable(markdow-unit
   tests/unit/test_redo.cpp
   tests/unit/test_editor.cpp
   tests/unit/test_document_tasks.cpp
+  tests/unit/test_document_open.cpp
   tests/unit/test_literal_search.cpp
   tests/unit/test_recovery.cpp
   tests/unit/test_line_text.cpp
