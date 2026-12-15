@@ -21,7 +21,7 @@ class MainWindow {
   HWND find_dialog() const { return find_dlg_; }
   bool open_path(const std::wstring& path);     // asks to save unsaved changes first
   void start_recovery(std::string local);
-  void run_self_test(const std::wstring& script, const std::wstring& log);  // ADR-0005 §7
+  void run_self_test(const std::wstring& script, const std::wstring& log, const std::string& local);
   int exit_code() const { return exit_code_; }
 
  private:

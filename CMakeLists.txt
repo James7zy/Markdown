@@ -52,6 +52,7 @@ if(WIN32)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/app/win32/markdow.manifest")
   add_executable(markdow WIN32
     src/app/win32/main.cpp
+    src/app/win32/crash_log.cpp
     src/app/win32/main_window.cpp
     src/app/win32/text_view.cpp
     src/app/win32/markdow.rc)

@@ -1019,7 +1019,8 @@ void pump(DWORD ms) {
 
 }  // namespace
 
-void MainWindow::run_self_test(const std::wstring& script, const std::wstring& log_path) {
+void MainWindow::run_self_test(const std::wstring& script, const std::wstring& log_path,
+                               const std::string& local) {
   quiet_ = true;
   std::ifstream in(std::filesystem::path(script), std::ios::binary);
   std::ofstream log(std::filesystem::path(log_path), std::ios::binary);
@@ -1038,9 +1039,12 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     const std::string arg = sp == std::string::npos ? "" : unescape(line.substr(sp + 1));
     ++steps;
     const size_t failures_before = static_cast<size_t>(failures);
-    if (cmd == "start-recovery") {
-      const auto root = std::filesystem::path(script).parent_path() / L"test-local";
-      start_recovery(to_utf8(root.wstring()));
+    if (cmd == "raise-exception") {
+      log << "raising 0xE042BDA7" << std::endl;
+      ::RaiseException(0xE042BDA7, EXCEPTION_NONCONTINUABLE, 0, nullptr);
+      fail("exception unexpectedly returned");
+    } else if (cmd == "start-recovery") {
+      start_recovery(local);
     } else if (cmd == "open") {
       if (!open_path(to_wide(arg))) fail("open failed: " + to_utf8(last_message_));
     } else if (cmd == "expect-open-fails") {  // refused files keep the current document
