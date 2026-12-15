@@ -57,8 +57,9 @@ class MainWindow {
   void cmd_open();
   void cmd_copy(bool cut);
   void cmd_paste();
-  void cmd_find_dialog();
-  void cmd_find_next(bool forward);
+  void cmd_find_dialog(bool replace = false);
+  static UINT_PTR CALLBACK search_hook(HWND dialog, UINT m, WPARAM w, LPARAM l);
+  void cmd_find_next(bool forward, std::optional<std::string_view> replacement = {}, bool all = false);
   void cancel_find();
   void pump_find();
   void cmd_goto_line();
@@ -95,6 +96,11 @@ class MainWindow {
   bool find_timer_ = false;
   bool find_cancelled_ = false;
   FindState find_result_ = FindState::Invalid;
+  bool replace_dialog_ = false;
+  bool replacing_ = false;
+  bool replace_all_ = false;
+  ReplaceResult replace_result_{ReplaceState::Failed};
+  wchar_t replace_buf_[512] = {};
   UINT find_msg_ = 0;
   HWND find_dlg_ = nullptr;
   FINDREPLACEW fr_{};

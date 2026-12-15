@@ -71,6 +71,7 @@ HMENU build_menu() {
   ::AppendMenuW(edit, MF_STRING, ID_EDIT_SELECT_ALL, L"全选(&A)\tCtrl+A");
   ::AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
   ::AppendMenuW(edit, MF_STRING, ID_EDIT_FIND, L"查找(&F)…\tCtrl+F");
+  ::AppendMenuW(edit, MF_STRING, ID_EDIT_REPLACE, L"替换(&H)…\tCtrl+H");
   ::AppendMenuW(edit, MF_STRING, ID_EDIT_FIND_NEXT, L"查找下一个(&N)\tF3");
   ::AppendMenuW(edit, MF_STRING, ID_EDIT_FIND_PREV, L"查找上一个(&V)\tShift+F3");
   ::AppendMenuW(edit, MF_STRING, ID_EDIT_GOTO, L"转到行(&G)…\tCtrl+G");
@@ -104,6 +105,7 @@ HACCEL build_accelerators() {
       {FVIRTKEY | FCONTROL, 'V', ID_EDIT_PASTE},
       {FVIRTKEY | FCONTROL, 'A', ID_EDIT_SELECT_ALL},
       {FVIRTKEY | FCONTROL, 'F', ID_EDIT_FIND},
+      {FVIRTKEY | FCONTROL, 'H', ID_EDIT_REPLACE},
       {FVIRTKEY, VK_F3, ID_EDIT_FIND_NEXT},
       {FVIRTKEY | FSHIFT, VK_F3, ID_EDIT_FIND_PREV},
       {FVIRTKEY | FCONTROL, 'G', ID_EDIT_GOTO},
@@ -236,14 +238,33 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
     if (fr->Flags & FR_DIALOGTERM) {
       cancel_find();
       find_dlg_ = nullptr;
-    } else if (fr->Flags & FR_FINDNEXT) {
-      // Some common dialogs return a lossy ANSI conversion even for FindTextW.
-      // Read the Unicode control while it is still alive.
-      if (find_dlg_ && ::GetDlgItem(find_dlg_, edt1))
-        ::GetDlgItemTextW(find_dlg_, edt1, find_buf_, static_cast<int>(std::size(find_buf_)));
-      find_utf8_ = to_utf8(find_buf_);
-      find_match_case_ = (fr->Flags & FR_MATCHCASE) != 0;
-      cmd_find_next((fr->Flags & FR_DOWN) != 0);
+    } else if (fr->Flags & (FR_FINDNEXT | FR_REPLACE | FR_REPLACEALL)) {
+      cancel_find();
+      if (opening_ || !find_dlg_) return 0;
+      // Notifications can round-trip through ANSI on some systems. Use the live Unicode controls.
+      const bool replace = (fr->Flags & (FR_REPLACE | FR_REPLACEALL)) != 0;
+      const auto field = [&](int id, auto& buffer) {
+        const auto h = ::GetDlgItem(find_dlg_, id);
+        if (!h) return false;
+        const int length = ::GetWindowTextLengthW(h);
+        if (length >= static_cast<int>(std::size(buffer))) return false;
+        return ::GetWindowTextW(h, buffer, static_cast<int>(std::size(buffer))) == length &&
+               to_wide(to_utf8(buffer)) == buffer;
+      };
+      try {
+        if (!field(edt1, find_buf_) || !find_buf_[0] || (replace && !field(edt2, replace_buf_))) {
+          message(L"请检查查找和替换内容。查找不能为空，每栏最多 511 个 UTF-16 单元。");
+          return 0;
+        }
+        find_utf8_ = to_utf8(find_buf_);
+        find_match_case_ = (fr->Flags & FR_MATCHCASE) != 0;
+        if (replace)
+          cmd_find_next(true, to_utf8(replace_buf_), (fr->Flags & FR_REPLACEALL) != 0);
+        else
+          cmd_find_next(replace_dialog_ || (fr->Flags & FR_DOWN) != 0);
+      } catch (const std::bad_alloc&) {
+        message(L"内存不足，无法提交查找或替换。");
+      }
     }
     return 0;
   }
@@ -448,6 +469,8 @@ void MainWindow::update_title() {
     t = L"正在取消打开 - " + t;
   else if (opening_)
     t = file_name(pending_path_) + (preview_ ? L" - 只读预览，Esc 取消 - " : L" - 正在打开，Esc 取消 - ") + kAppName;
+  else if (replacing_ && find_timer_ && !find_cancelled_)
+    t = L"正在替换，Esc 取消 - " + t;
   ::SetWindowTextW(hwnd_, t.c_str());
 }
 
@@ -585,6 +608,7 @@ void MainWindow::on_command(int id) {
     case ID_EDIT_PASTE: cmd_paste(); break;
     case ID_EDIT_SELECT_ALL: e.select_all(); after_edit(false); return;
     case ID_EDIT_FIND: cmd_find_dialog(); return;
+    case ID_EDIT_REPLACE: cmd_find_dialog(true); return;
     case ID_EDIT_FIND_NEXT: cmd_find_next(true); return;
     case ID_EDIT_FIND_PREV: cmd_find_next(false); return;
     case ID_EDIT_GOTO: cmd_goto_line(); return;
@@ -1086,11 +1110,28 @@ void MainWindow::cmd_paste() {
 
 // ---- find / go to ------------------------------------------------------------------------------
 
-void MainWindow::cmd_find_dialog() {
+UINT_PTR CALLBACK MainWindow::search_hook(HWND dialog, UINT m, WPARAM w, LPARAM l) {
+  if (m == WM_INITDIALOG) {
+    const auto* fr = reinterpret_cast<const FINDREPLACEW*>(l);
+    ::SetPropW(dialog, L"markdow.owner", reinterpret_cast<HANDLE>(fr->lCustData));
+  } else if (m == WM_COMMAND && ((HIWORD(w) == EN_CHANGE && (LOWORD(w) == edt1 || LOWORD(w) == edt2)) ||
+                                 (HIWORD(w) == BN_CLICKED && LOWORD(w) == chx2))) {
+    auto* owner = static_cast<MainWindow*>(::GetPropW(dialog, L"markdow.owner"));
+    if (owner) owner->cancel_find();
+  } else if (m == WM_DESTROY) {
+    ::RemovePropW(dialog, L"markdow.owner");
+  }
+  return 0;
+}
+
+void MainWindow::cmd_find_dialog(bool replace) {
+  if (find_dlg_ && replace_dialog_ != replace)
+    ::SendDlgItemMessageW(find_dlg_, IDCANCEL, BM_CLICK, 0, 0);
   if (find_dlg_) {
-    ::SetFocus(find_dlg_);
+    ::SetFocus(::GetDlgItem(find_dlg_, edt1));
     return;
   }
+  replace_dialog_ = replace;
   if (editor_->has_selection() && editor_->sel_end() - editor_->sel_start() < 200) {
     const std::wstring sel = to_wide(editor_->selected_text());
     if (sel.find(L'\n') == std::wstring::npos) wcsncpy(find_buf_, sel.c_str(), std::size(find_buf_) - 1);
@@ -1101,16 +1142,30 @@ void MainWindow::cmd_find_dialog() {
   fr_.lpstrFindWhat = find_buf_;
   fr_.wFindWhatLen = static_cast<WORD>(std::size(find_buf_));
   fr_.Flags = FR_DOWN | FR_HIDEWHOLEWORD | (find_match_case_ ? FR_MATCHCASE : 0);
-  find_dlg_ = ::FindTextW(&fr_);
+  if (replace) {
+    fr_.Flags |= FR_ENABLEHOOK;
+    fr_.lCustData = reinterpret_cast<LPARAM>(this);
+    fr_.lpfnHook = search_hook;
+    fr_.lpstrReplaceWith = replace_buf_;
+    fr_.wReplaceWithLen = static_cast<WORD>(std::size(replace_buf_));
+  }
+  find_dlg_ = replace ? ::ReplaceTextW(&fr_) : ::FindTextW(&fr_);
+  if (!find_dlg_) {
+    message(L"无法打开查找或替换窗口。");
+  } else if (replace) {
+    // Let the owner reject oversized fields rather than executing a silently truncated prefix.
+    for (int id : {edt1, edt2}) ::SendDlgItemMessageW(find_dlg_, id, EM_SETLIMITTEXT, 32767, 0);
+  }
 }
 
 void MainWindow::cancel_find() {
   if (!find_timer_) return;
   find_cancelled_ = true;
+  if (replacing_) update_title();
   tasks_->cancel(TaskKind::Search);  // Keep the timer until the snapshot has been returned.
 }
 
-void MainWindow::cmd_find_next(bool forward) {
+void MainWindow::cmd_find_next(bool forward, std::optional<std::string_view> replacement, bool all) {
   if (opening_) return;
   cancel_find();
   if (find_utf8_.empty()) {
@@ -1120,13 +1175,17 @@ void MainWindow::cmd_find_next(bool forward) {
   try {
     if (!tasks_) tasks_.emplace(*editor_, kFindSnapshotBytes);
     const DocumentTasks::Disk saved = path_.empty() ? std::nullopt : DocumentTasks::Disk(saved_disk_);
-    if (!tasks_->request_find(saved, find_utf8_, find_match_case_, forward,
-                              [this](FindState state) noexcept { find_result_ = state; })) {
-      message(L"查找内容无效或过长。");
+    const bool accepted = replacement
+        ? tasks_->request_replace(saved, find_utf8_, *replacement, find_match_case_, all,
+                                  [this](ReplaceResult r) noexcept { replace_result_ = r; })
+        : tasks_->request_find(saved, find_utf8_, find_match_case_, forward,
+                               [this](FindState state) noexcept { find_result_ = state; });
+    if (!accepted) {
+      message(replacement ? L"无法提交替换，请检查内容和可用内存。" : L"查找内容无效或过长。");
       return;
     }
   } catch (const std::exception&) {
-    message(L"无法启动后台查找，请稍后重试。");
+    message(L"无法启动后台查找或替换，请稍后重试。");
     return;
   }
   if (!find_timer_ && !::SetTimer(hwnd_, kFindTimer, 15, nullptr)) {
@@ -1136,6 +1195,9 @@ void MainWindow::cmd_find_next(bool forward) {
   }
   find_cancelled_ = false;
   find_timer_ = true;
+  replacing_ = replacement.has_value();
+  replace_all_ = all;
+  if (replacing_) update_title();
   pump_find();
 }
 
@@ -1149,6 +1211,31 @@ void MainWindow::pump_find() {
   ::KillTimer(hwnd_, kFindTimer);
   find_timer_ = false;
   if (find_cancelled_) return;
+  if (replacing_) {
+    update_title();
+    if (event.state == TaskState::Stale) {
+      message(L"文件已变化或无法核对，替换已停止。");
+    } else if (event.state == TaskState::SnapshotFailed) {
+      message(L"无法创建替换快照，请检查内存预算。");
+    } else if (event.state != TaskState::Published) {
+      message(L"后台替换失败，原文未改动。");
+    } else {
+      switch (replace_result_.state) {
+        case ReplaceState::Replaced:
+          view_.reset_preferred_x();
+          after_edit();
+          if (replace_all_) message(L"已替换 " + std::to_wstring(replace_result_.count) + L" 处。", MB_ICONINFORMATION);
+          break;
+        case ReplaceState::Unchanged: message(L"内容无变化。", MB_ICONINFORMATION); break;
+        case ReplaceState::NotFound: message(L"找不到“" + to_wide(find_utf8_) + L"”。", MB_ICONINFORMATION); break;
+        case ReplaceState::SelectionChanged: break;
+        case ReplaceState::ReadFailed: message(L"读取失败，原文未改动。"); break;
+        case ReplaceState::BudgetExceeded: message(L"替换超过内存预算，原文未改动。"); break;
+        case ReplaceState::Failed: message(L"无法完成替换，原文未改动。"); break;
+      }
+    }
+    return;
+  }
   if (event.state == TaskState::Stale) {
     message(L"文件已变化或无法核对，查找已停止。");
   } else if (event.state == TaskState::SnapshotFailed) {
@@ -1375,7 +1462,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       }
       if (got != arg) fail("clipboard is '" + got + "'");
     } else if (cmd == "replace-all" || cmd == "replace-case" || cmd == "replace-one" ||
-               cmd == "begin-replace" || cmd == "replace-next") {
+               cmd == "begin-replace" || cmd == "replace-next" || cmd == "replace-oversize") {
       last_message_.clear();
       BYTE keys[256]{};
       ::GetKeyboardState(keys);
@@ -1392,8 +1479,9 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         break;
       }
       ::CheckDlgButton(find_dlg_, chx2, cmd == "replace-case" ? BST_CHECKED : BST_UNCHECKED);
+      const auto to = cmd == "replace-oversize" ? std::wstring(512, L'x') : to_wide(arg.substr(bar + 1));
       if (!::SetDlgItemTextW(find_dlg_, edt1, to_wide(arg.substr(0, bar)).c_str()) ||
-          !::SetDlgItemTextW(find_dlg_, edt2, to_wide(arg.substr(bar + 1)).c_str())) fail("cannot set fields");
+          !::SetDlgItemTextW(find_dlg_, edt2, to.c_str())) fail("cannot set fields");
       const int button = cmd == "replace-one" ? psh1 : cmd == "replace-next" ? IDOK : psh2;
       ::SendDlgItemMessageW(find_dlg_, button, BM_CLICK, 0, 0);
       if (!find_timer_ && last_message_.empty()) fail("dialog did not queue a command");
@@ -1430,6 +1518,15 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (!hold_messages) await_find();
     } else if (cmd == "find-ready") {
       const auto start = ::GetTickCount64();
+      // Opening a modeless dialog can queue input ahead of the timer. Allow dispatch but not publication.
+      while (tasks_ && tasks_->pending() && ::GetTickCount64() - start < 5000) {
+        MSG input;
+        if (::PeekMessageW(&input, nullptr, 0, 0, PM_REMOVE | PM_QS_INPUT)) {
+          ::TranslateMessage(&input);
+          ::DispatchMessageW(&input);
+        }
+        pump_find();
+      }
       while (tasks_ && !tasks_->ready() && ::GetTickCount64() - start < 5000) ::Sleep(1);
       if (!tasks_ || !tasks_->ready()) fail("no result waiting to be published");
     } else if (cmd == "await-find") {

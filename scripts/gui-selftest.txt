@@ -375,7 +375,13 @@ expect-file @DIR@/out/sub.md|changed
 close-dialog
 new
 type aaaa
+saveas @DIR@/out/before-new.md
+replace-oversize aa|
+expect-message 511
+expect-text aaaa
+expect-dirty 0
 begin-replace aa|Z
+expect-title 正在替换，Esc 取消 - before-new.md - markdow
 find-ready
 new
 await-find
