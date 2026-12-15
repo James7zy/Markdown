@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Called inside test-gui.sh's isolated Xvfb display. All scripts use the same private recovery root.
+# Shared by GUI and package checks under Xvfb. All scripts use the same private recovery root.
 set -euo pipefail
 work=$1/restart
 win=$2/restart
@@ -59,9 +59,11 @@ printf 'external' >"$work/original.md"
 records=("$dir"/*.mkdr)
 partial=${records[0]%.mkdr}.part
 printf incomplete >"$partial"
+# The packaged EXE also runs this suite in a fresh directory without the GUI fixtures.
+python3 -c 'import sys; sys.stdout.buffer.write(("预览 abc\r\n" * 120000 + "tail").encode())' >"$work/preview.md"
 run_case queued <<CASE
 answer cancel
-begin-open $2/preview.md
+begin-open $win/preview.md
 start-recovery
 expect-no-message
 expect-preview 预览 abc
@@ -94,7 +96,7 @@ expect-save-fails $win/original.md
 expect-message 其他位置
 type 新
 answer no
-begin-open $2/preview.md
+begin-open $win/preview.md
 expect-preview 预览 abc
 key escape
 await-open 0

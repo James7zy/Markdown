@@ -101,7 +101,7 @@ with zipfile.ZipFile(archive) as z:
     notes = z.read(names[1])
     if not notes.startswith(f"\ufeffmarkdow {version} 内测".encode()) or b"\n" in notes.replace(b"\r\n", b""):
         sys.exit("FAIL: portable instructions version, BOM or line endings")
-    for term in ("Ctrl+H", "后台", "Esc", "一次撤销", "手动保存", "回退"):
+    for term in ("Ctrl+H ", "后台", "Esc", "一次撤销", "手动保存", "回退"):
         if term.encode() not in notes:
             sys.exit(f"FAIL: portable instructions missing {term}")
     z.extractall(work)
