@@ -1329,7 +1329,9 @@ std::string markdown_summary(const ByteSource& source, const std::string& path) 
       auto image = win32::load_local_image(doc, i, path, stop);
       if (image && !image->bgra.empty()) {
         out << image->size.width << 'x' << image->size.height << '=' << std::hex << image->bgra.front() << std::dec;
-      } else if (image == std::unexpected(md::ResourceError::Blocked)) {
+      } else if (image == std::unexpected(md::ResourceError::Blocked) ||
+                 image == std::unexpected(md::ResourceError::OutsideRoot) ||
+                 image == std::unexpected(md::ResourceError::InvalidTarget)) {
         out << "blocked";
       } else if (image == std::unexpected(md::ResourceError::Unavailable) ||
                  image == std::unexpected(md::ResourceError::NoDirectory)) {
