@@ -1,6 +1,7 @@
 #include "editor/editor.hpp"
 
 #include <algorithm>
+#include <new>
 
 #include "buffer/utf8.hpp"
 #include "editor/recovery.hpp"
@@ -68,8 +69,10 @@ bool Editor::open(std::shared_ptr<const ByteSource> src) {
   return load_source(std::move(src), nullptr);
 }
 
-bool Editor::restore(const RecoveredDraft& draft) {
+bool Editor::restore(const RecoveredDraft& draft) try {
   return load_source(draft.source, &draft);
+} catch (const std::bad_alloc&) {
+  return false;
 }
 
 bool Editor::load_source(std::shared_ptr<const ByteSource> src, const RecoveredDraft* draft) {
