@@ -17,7 +17,7 @@ void* operator new(size_t n) {
   throw std::bad_alloc{};
 }
 
-void operator delete(void* p) noexcept { std::free(p); }
+[[gnu::noinline]] void operator delete(void* p) noexcept { std::free(p); }
 void operator delete(void* p, size_t) noexcept { ::operator delete(p); }
 
 namespace {

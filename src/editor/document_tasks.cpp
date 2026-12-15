@@ -48,7 +48,7 @@ bool DocumentTasks::request_find(Disk saved_disk, std::string_view needle, bool 
 }
 
 bool DocumentTasks::request_replace(Disk saved_disk, std::string_view needle, std::string_view replacement,
-                                    bool match_case, bool all, ReplaceDone done, uint64_t node_budget) {
+                                    bool match_case, bool all, ReplaceDone done, uint64_t node_budget) try {
   cancel(TaskKind::Search);
   const auto valid = [](std::string_view s) {
     return s.size() <= 65536 && s.find('\0') == std::string_view::npos && is_valid_utf8(s);
@@ -105,6 +105,8 @@ bool DocumentTasks::request_replace(Disk saved_disk, std::string_view needle, st
       done({R::Replaced, count});
     };
   });
+} catch (const std::bad_alloc&) {
+  return false;  // cancel() ran before copying either string or allocating the worker command.
 }
 
 void DocumentTasks::cancel(TaskKind kind) {

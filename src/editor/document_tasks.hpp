@@ -45,6 +45,7 @@ class DocumentTasks {
   bool request_find(Disk saved_disk, std::string_view needle, bool match_case, bool forward, FindDone done);
   // Uses the same slot as Find. Single includes the current selection, All ignores its position.
   using ReplaceDone = std::move_only_function<void(ReplaceResult) noexcept>;
+  // False rejects invalid input or allocation failure while queuing. The old search is cancelled in either case.
   bool request_replace(Disk saved_disk, std::string_view needle, std::string_view replacement, bool match_case,
                        bool all, ReplaceDone done, uint64_t node_budget = 32ull << 20);
   void cancel(TaskKind kind);
