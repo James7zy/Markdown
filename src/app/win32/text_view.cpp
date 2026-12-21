@@ -108,6 +108,7 @@ void TextView::discard_device() {
   code_brush_.reset();
   link_brush_.reset();
   dim_brush_.reset();
+  bitmaps_.clear();
   rt_.reset();
 }
 
@@ -197,7 +198,48 @@ void TextView::set_reading(std::span<const md::StyleRun> runs, std::wstring stat
   visible_.clear();
 }
 
+void TextView::set_figures(std::span<const md::Figure> figures, std::span<const md::Picture> pictures) {
+  figures_ = figures;
+  pictures_ = pictures.first(std::min(pictures.size(), figures.size()));
+  bitmaps_.clear();
+}
+
+void TextView::draw_figure(const Layout& l, float ly) {
+  // The figure whose rows may hold this line is the last one starting at or before it.
+  const auto it = std::upper_bound(figures_.begin(), figures_.end(), l.start,
+                                   [](uint64_t start, const md::Figure& f) { return start < f.line; });
+  if (it == figures_.begin()) return;
+  const auto& f = *(it - 1);
+  const auto k = static_cast<size_t>(it - 1 - figures_.begin());
+  const auto first = ed_->buffer().line_of(f.line);
+  if (k >= pictures_.size() || !first || l.line < *first || l.line - *first >= f.rows) return;
+  if (l.line != *first && l.line != top_line_) return;  // once, from its first visible row
+  const auto& picture = pictures_[k];
+  if (bitmaps_.size() != pictures_.size()) bitmaps_.resize(pictures_.size());
+  if (!bitmaps_[k]) {
+    const auto props = D2D1::BitmapProperties(
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.0f, 96.0f);
+    if (FAILED(rt_->CreateBitmap(D2D1::SizeU(picture.size.width, picture.size.height), picture.bgra.data(),
+                                 picture.size.width * 4, props, bitmaps_[k].put())))
+      return;
+  }
+  // 20 DIP rows at the default size, scaled with the font, at most 640 wide, and shrunk to the free width.
+  float x = 0, cy = 0, h = 0;
+  pos_of(l, static_cast<uint32_t>(l.text.text.size()), &x, &cy, &h);
+  if (!l.text.text.empty()) x += char_width_;
+  const float scale = line_height_ / 20.0f * std::min(1.0f, 640.0f / static_cast<float>(picture.size.width));
+  float w = static_cast<float>(picture.size.width) * scale, ht = static_cast<float>(picture.size.height) * scale;
+  const float room = layout_width() - x;
+  if (room <= 0) return;
+  if (w > room) ht *= room / w, w = room;
+  const float top = ly - static_cast<float>(l.line - *first) * line_height_;
+  rt_->DrawBitmap(bitmaps_[k].p, D2D1::RectF(kMargin + x, top, kMargin + x + w, top + ht), 1.0f,
+                  D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+  drawn_.push_back(picture.size);
+}
+
 void TextView::set_source() {
+  set_figures({}, {});
   reading_ = false;
   runs_ = {};
   reading_status_.clear();
@@ -348,6 +390,7 @@ void TextView::paint() {
   rt_->Clear(D2D1::ColorF(1.0f, 1.0f, 1.0f));
   visible_.clear();
   visible_y_.clear();
+  drawn_.clear();
   const uint64_t sel_s = ed_->sel_start(), sel_e = ed_->sel_end(), caret = ed_->caret();
   const uint64_t lines = b.line_count();
   if (top_line_ >= lines) top_line_ = lines - 1, top_row_ = 0;
@@ -384,6 +427,7 @@ void TextView::paint() {
       }
     }
     rt_->DrawTextLayout(D2D1::Point2F(kMargin, ly), l.layout.p, text_brush_.p);
+    if (!figures_.empty()) draw_figure(l, ly);
     if (caret >= l.start && caret <= l.shown_end && ed_->caret_line() == line) {
       float x = 0, cy = 0, h = 0;
       pos_of(l, unit_at(l, caret), &x, &cy, &h);

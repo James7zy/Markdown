@@ -112,6 +112,7 @@ class MainWindow {
   struct ReadingResult {
     std::expected<md::Reading, md::Error> reading;
     std::expected<std::vector<md::StyleRun>, md::Error> runs;
+    std::vector<md::Picture> pictures;  // one per reading->figures entry
   };
   std::optional<ReadingResult> reading_result_;
   bool reading_pending_ = false, reading_cancelled_ = false;
@@ -119,6 +120,7 @@ class MainWindow {
   std::unique_ptr<Editor> reading_;
   std::vector<md::StyleRun> reading_runs_;
   std::optional<md::Reading> reading_info_;  // the tree and spans behind reading_, for links and anchors
+  std::vector<md::Picture> reading_pictures_;
   std::string last_launch_;     // self-test: the web address a confirmed link would have opened
   std::string pending_anchor_;  // a heading to show once the next reading view is entered
   uint64_t source_line_ = 0;

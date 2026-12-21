@@ -69,6 +69,10 @@ struct Writer {
   bool measuring = false;
   std::vector<uint32_t> widths{}, cells{};
   size_t next_cell = 0;
+  // Pictures on the current line; their rows follow the line's end, before any other break.
+  const FigureRows* rows_of = nullptr;
+  uint32_t tables = 0;
+  std::vector<Figure> waiting{};
 
   uint32_t position() const { return static_cast<uint32_t>(out.text.size()); }
   std::string_view written(uint32_t begin) const { return std::string_view(out.text).substr(begin); }
@@ -80,11 +84,25 @@ struct Writer {
   void spaces(uint32_t n) {
     for (; n > 0; --n) append(" ");
   }
+  std::string_view bars() const { return std::string_view(prefix).substr(0, prefix.find_last_not_of(' ') + 1); }
+  void flush() {
+    for (auto& f : waiting) {
+      for (uint32_t r = 0; r < f.rows; ++r) {
+        append("\n");
+        if (r == 0) f.line = position();
+        append(bars());
+      }
+      out.figures.push_back(f);
+    }
+    waiting.clear();
+  }
   void newline() {
+    flush();
     append("\n");
     append(prefix);
   }
   void blank_line() {
+    flush();
     append("\n");
     append(std::string_view(prefix).substr(0, prefix.find_last_not_of(' ') + 1));
     newline();
@@ -98,6 +116,7 @@ struct Writer {
       const auto& n = out.source.nodes[i];
       // An empty code line keeps the bars of its quotes but no trailing space.
       if (i != first && separator == Sep::Line && n.kind == Kind::CodeLine && n.content.begin == n.content.end) {
+        flush();
         append("\n");
         append(std::string_view(prefix).substr(0, prefix.find_last_not_of(' ') + 1));
       } else if (i != first && separator == Sep::Line) {
@@ -133,6 +152,7 @@ struct Writer {
           const auto outer = prefix.size();
           prefix.append(code_points(written(begin)), ' ');
           siblings(i + 1, n.next, Sep::Line);
+          flush();
           prefix.resize(outer);
           break;
         }
@@ -144,6 +164,7 @@ struct Writer {
           const auto outer = prefix.size();
           prefix += "│ ";
           siblings(i + 1, n.next, Sep::Block);
+          flush();
           prefix.resize(outer);
           break;
         }
@@ -158,7 +179,11 @@ struct Writer {
         case K::BulletList:
           siblings(i + 1, n.next, Sep::Line);
           break;
-        case K::Table: table(i); break;
+        case K::Table:
+          ++tables;
+          table(i);
+          --tables;
+          break;
         case K::Header:
         case K::Row: row(i); break;
         case K::Image:
@@ -166,6 +191,9 @@ struct Writer {
           siblings(i + 1, n.next, Sep::None);
           if (position() == begin + 1) append("图片");
           append("]");
+          if (rows_of && *rows_of && tables == 0) {
+            if (const auto rows = (*rows_of)(out.source, i); rows > 0) waiting.push_back({i, 0, rows});
+          }
           break;
         case K::Heading:
         case K::Paragraph:
@@ -231,16 +259,24 @@ struct Writer {
 };
 }  // namespace
 
-uint32_t figure_rows(Extent) { return 0; }
+uint32_t figure_rows(Extent size) {
+  if (size.width == 0 || size.height == 0) return 1;
+  // Shown at most 640 DIPs wide, keeping the aspect ratio, on rows of 20 DIPs.
+  const uint64_t shown = std::min<uint64_t>(size.width, 640), scale = uint64_t{size.width} * 20;
+  const auto rows = (uint64_t{size.height} * shown + scale - 1) / scale;
+  return static_cast<uint32_t>(std::clamp<uint64_t>(rows, 1, 24));
+}
 
 std::expected<Reading, Error> make_reading(const ByteSource& source, const std::atomic_bool& stop,
-                                           uint32_t max_text_bytes, const FigureRows&) try {
+                                           uint32_t max_text_bytes, const FigureRows& rows) try {
   auto parsed = parse(source, stop);
   if (!parsed) return std::unexpected(parsed.error);
   const auto count = parsed.document.nodes.size();
   Reading out{std::move(parsed.document), {}, std::vector<Span>(count), {}};
   Writer writer{out, stop, std::min(max_text_bytes, 8u << 20)};
+  writer.rows_of = &rows;
   writer.siblings(0, count, Sep::Block);
+  writer.flush();
   if (stop.load()) return std::unexpected(Error::Cancelled);
   return out;
 } catch (Error e) {

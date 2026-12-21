@@ -96,6 +96,11 @@ class TextView {
   void set_reading(std::span<const md::StyleRun> runs, std::wstring status);
   void set_reading_status(std::wstring status) { reading_status_ = std::move(status); }
   void set_source();
+  // Pictures drawn over the rows the reading text reserved for them; figures[k] shows pictures[k]. Both spans
+  // must outlive the reading view.
+  void set_figures(std::span<const md::Figure> figures, std::span<const md::Picture> pictures);
+  // Self-test: the pictures the last paint drew, by their pixel size.
+  const std::vector<md::Extent>& drawn_figures() const { return drawn_; }
   // Self-test: what DirectWrite holds for the character at offset in the last painted layouts.
   struct Format {
     bool found = false, bold = false, italic = false, strike = false, underline = false, mono = false,
@@ -122,6 +127,7 @@ class TextView {
   // Hit testing with the monospace fallback (see precise()). x, y are inside the layout, in DIPs.
   void pos_of(const Layout& l, uint32_t unit, float* x, float* y, float* h) const;
   uint32_t unit_at_xy(const Layout& l, float x, float y) const;
+  void draw_figure(const Layout& l, float ly);
   float cells_x(const Layout& l, uint32_t unit) const;
   uint64_t offset_at(const Layout& l, uint32_t unit) const;
   void apply_styles(Layout& l);
@@ -134,6 +140,10 @@ class TextView {
   Com<ID2D1HwndRenderTarget> rt_;
   Com<ID2D1SolidColorBrush> text_brush_, sel_brush_, caret_brush_, status_brush_, status_text_brush_;
   Com<ID2D1SolidColorBrush> code_brush_, link_brush_, dim_brush_;
+  std::span<const md::Figure> figures_;
+  std::span<const md::Picture> pictures_;
+  std::vector<Com<ID2D1Bitmap>> bitmaps_;  // made on first paint, per device
+  std::vector<md::Extent> drawn_;
   Com<IDWriteTextFormat> format_, status_format_, reading_format_;
   std::wstring font_family_, prose_family_;
   bool reading_ = false;

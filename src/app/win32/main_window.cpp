@@ -1405,11 +1405,28 @@ void MainWindow::request_reading() {
     reading_result_.reset();
     reading_revision_ = editor_->revision();
     const bool queued = tasks_->request(
-        TaskKind::Parse, saved, [this](const ByteSource& source, const std::atomic_bool& stop) -> DocumentTasks::Publish {
-          auto reading = md::make_reading(source, stop);
+        TaskKind::Parse, saved,
+        [this, path = path_.empty() ? std::string() : to_utf8(path_)](
+            const ByteSource& source, const std::atomic_bool& stop) -> DocumentTasks::Publish {
+          // Local pictures of a saved document (ADR-0014, 2026-12-22): at most 64, with 64 MiB of pixels in all.
+          std::vector<md::Picture> pictures;
+          uint64_t pixel_bytes = 0;
+          const md::FigureRows rows = [&](const md::Document& doc, uint32_t node) -> uint32_t {
+            if (path.empty() || pictures.size() >= 64) return 0;
+            auto picture = win32::load_local_image(doc, node, path, stop);
+            if (!picture || picture->bgra.empty()) return 0;
+            const uint64_t bytes = picture->bgra.size() * sizeof(uint32_t);
+            if (bytes > (64u << 20) - pixel_bytes) return 0;
+            pixel_bytes += bytes;
+            const auto size = picture->size;
+            pictures.push_back(std::move(*picture));
+            return md::figure_rows(size);
+          };
+          auto reading = md::make_reading(source, stop, 8u << 20, rows);
           auto runs = reading ? md::style_runs(*reading, stop)
                               : std::expected<std::vector<md::StyleRun>, md::Error>(std::unexpected(reading.error()));
-          return [this, r = ReadingResult{std::move(reading), std::move(runs)}]() mutable noexcept {
+          if (!reading) pictures.clear();
+          return [this, r = ReadingResult{std::move(reading), std::move(runs), std::move(pictures)}]() mutable noexcept {
             reading_result_.emplace(std::move(r));
           };
         });
@@ -1501,6 +1518,7 @@ void MainWindow::enter_reading() {
     }
     reading_runs_ = std::move(*result.runs);
     reading_info_ = std::move(*result.reading);
+    reading_pictures_ = std::move(result.pictures);
     reading_ = std::move(doc);
   } catch (const std::bad_alloc&) {
     message(L"内存不足，无法生成阅读视图。");
@@ -1510,6 +1528,7 @@ void MainWindow::enter_reading() {
   source_row_ = view_.top_row();
   view_.set_editor(reading_.get());
   view_.set_reading(reading_runs_, reading_status());
+  view_.set_figures(reading_info_->figures, reading_pictures_);
   view_.scroll_to_line(0);
   view_.reset_preferred_x();
   ::CheckMenuItem(::GetMenu(hwnd_), ID_VIEW_READING, MF_CHECKED);
@@ -1526,6 +1545,7 @@ void MainWindow::leave_reading() {
   reading_.reset();
   reading_runs_.clear();
   reading_info_.reset();
+  reading_pictures_.clear();
   if (dragging_) ::ReleaseCapture();
   dragging_ = false;
   ::CheckMenuItem(::GetMenu(hwnd_), ID_VIEW_READING, MF_UNCHECKED);
@@ -1988,6 +2008,12 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "expect-mode") {
       const std::string mode = reading_ ? "reading" : "source";
       if (mode != arg) fail("mode is " + mode);
+    } else if (cmd == "expect-figures") {  // "<count> [<w>x<h>...]": the pictures the reading view drew
+      ::InvalidateRect(hwnd_, nullptr, FALSE);
+      pump(50);
+      std::string got = std::to_string(view_.drawn_figures().size());
+      for (const auto& e : view_.drawn_figures()) got += ' ' + std::to_string(e.width) + 'x' + std::to_string(e.height);
+      if (got != arg) fail("drew " + got);
     } else if (cmd == "expect-shown") {
       const std::string got = displayed().buffer().read(0, displayed().buffer().size());
       if (got != arg) fail("shown text is '" + got + "'");
