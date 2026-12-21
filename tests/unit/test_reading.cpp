@@ -273,6 +273,9 @@ TEST(reading_reserves_figure_rows_after_the_line_of_each_picture) {
   asked.clear();
   const auto t = make_reading(*memory_source("|![t](t.png)|\n|-|"), running, 8u << 20, two);
   CHECK(t && t->figures.empty() && asked.empty() && t->text == "[t]\n---");
+  // A table before a picture does not stop its rows (gate-2 finding).
+  const auto after = make_reading(*memory_source("|x|\n|-|\n\n![a](a.png)"), running, 8u << 20, one);
+  CHECK(after && after->figures.size() == 1 && after->text.ends_with("\n\n[a]\n"));
   const FigureRows none = [](const Document&, uint32_t) { return 0u; };
   const auto z = make_reading(*memory_source("![a](a.png)"), running, 8u << 20, none);
   CHECK(z && z->text == "[a]" && z->figures.empty());

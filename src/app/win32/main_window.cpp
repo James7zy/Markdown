@@ -2012,8 +2012,15 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       pump(50);
       std::string got = std::to_string(view_.drawn_figures().size());
-      for (const auto& e : view_.drawn_figures()) got += ' ' + std::to_string(e.width) + 'x' + std::to_string(e.height);
+      for (const auto& d : view_.drawn_figures())
+        got += ' ' + std::to_string(d.size.width) + 'x' + std::to_string(d.size.height) + (d.fits ? "" : "!");
       if (got != arg) fail("drew " + got);
+    } else if (cmd == "expect-pictures") {  // pictures the reading view holds, one per figure
+      const auto figures = reading_info_ ? reading_info_->figures.size() : 0;
+      if (figures != reading_pictures_.size() || std::to_string(figures) != arg)
+        fail("holds " + std::to_string(figures) + " figures and " + std::to_string(reading_pictures_.size()) + " pictures");
+    } else if (cmd == "scroll-to") {
+      view_.scroll_to_line(std::stoull(arg));
     } else if (cmd == "expect-shown") {
       const std::string got = displayed().buffer().read(0, displayed().buffer().size());
       if (got != arg) fail("shown text is '" + got + "'");

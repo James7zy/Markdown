@@ -51,6 +51,17 @@ open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(
                               + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 PNG
 printf 'bad' > "$work/out/bad.png"
+python3 - "$work/out" <<'PNG'  # gate-2 fixtures: a tall, a wide and a 32 MiB picture of one colour
+import struct, sys, zlib
+def png(path, w, h):
+    rows = (b"\0" + bytes((40, 120, 200, 255)) * w) * h
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+                           + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b""))
+png(sys.argv[1] + "/tall.png", 16, 2000)
+png(sys.argv[1] + "/wide.png", 4096, 64)
+png(sys.argv[1] + "/big.png", 4096, 2048)
+PNG
 python3 -c "import sys; sys.stdout.write('# 开头\\n\\n' + 'plain paragraph text with more words here ok\\n\\n' * 100000 + '## 小节\\n\\n尾\\n')" \
   > "$work/out/big2.md"  # large enough that a cancelled view is still running when the next one starts
 # Stable-source fixtures

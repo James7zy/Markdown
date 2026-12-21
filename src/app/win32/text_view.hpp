@@ -99,8 +99,13 @@ class TextView {
   // Pictures drawn over the rows the reading text reserved for them; figures[k] shows pictures[k]. Both spans
   // must outlive the reading view.
   void set_figures(std::span<const md::Figure> figures, std::span<const md::Picture> pictures);
-  // Self-test: the pictures the last paint drew, by their pixel size.
-  const std::vector<md::Extent>& drawn_figures() const { return drawn_; }
+  // Self-test: the pictures the last paint drew, by their pixel size, and whether each stayed inside its rows
+  // and the free width.
+  struct Drawn {
+    md::Extent size;
+    bool fits;
+  };
+  const std::vector<Drawn>& drawn_figures() const { return drawn_; }
   // Self-test: what DirectWrite holds for the character at offset in the last painted layouts.
   struct Format {
     bool found = false, bold = false, italic = false, strike = false, underline = false, mono = false,
@@ -143,7 +148,7 @@ class TextView {
   std::span<const md::Figure> figures_;
   std::span<const md::Picture> pictures_;
   std::vector<Com<ID2D1Bitmap>> bitmaps_;  // made on first paint, per device
-  std::vector<md::Extent> drawn_;
+  std::vector<Drawn> drawn_;
   Com<IDWriteTextFormat> format_, status_format_, reading_format_;
   std::wstring font_family_, prose_family_;
   bool reading_ = false;

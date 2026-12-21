@@ -235,7 +235,7 @@ void TextView::draw_figure(const Layout& l, float ly) {
   const float top = ly - static_cast<float>(l.line - *first) * line_height_;
   rt_->DrawBitmap(bitmaps_[k].p, D2D1::RectF(kMargin + x, top, kMargin + x + w, top + ht), 1.0f,
                   D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-  drawn_.push_back(picture.size);
+  drawn_.push_back({picture.size, ht <= static_cast<float>(f.rows) * line_height_ + 0.01f && x + w <= layout_width() + 0.01f});
 }
 
 void TextView::set_source() {
