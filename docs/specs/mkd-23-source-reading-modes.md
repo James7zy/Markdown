@@ -31,4 +31,4 @@
 
 ## 当前状态
 
-[0.1.4 包](../reports/mkd-46-beta-014.md)已验证 MKD-54 解析和 MKD-15 内容策略。[0.1.5 第一片](../reports/mkd-23-reading-text.md)已能从未保存快照生成阅读正文与格式范围。[第二片](../reports/mkd-23-reading-window.md)已在 Windows 窗口用 Ctrl+/ 切换到只读阅读视图，并显示行内样式。[第三片](../reports/mkd-23-reading-blocks.md)加入段间距、引用和列表缩进、表格对齐与分割线。[第四片](../reports/mkd-23-reading-links.md)支持网页和锚点链接，[4b](../reports/mkd-23-reading-documents.md)支持目录内的相对文档。尚缺本地图片像素和 0.1.5 打包；完成后按上文记录 Windows 11 实机反馈。
+[0.1.4 包](../reports/mkd-46-beta-014.md)已验证 MKD-54 解析和 MKD-15 内容策略。[0.1.5 第一片](../reports/mkd-23-reading-text.md)已能从未保存快照生成阅读正文与格式范围。[第二片](../reports/mkd-23-reading-window.md)已在 Windows 窗口用 Ctrl+/ 切换到只读阅读视图，并显示行内样式。[第三片](../reports/mkd-23-reading-blocks.md)加入段间距、引用和列表缩进、表格对齐与分割线。[第四片](../reports/mkd-23-reading-links.md)支持网页和锚点链接，[4b](../reports/mkd-23-reading-documents.md)支持目录内的相对文档，[第五片](../reports/mkd-23-reading-images.md)绘制本地图片。尚缺 0.1.5 打包；完成后按上文记录 Windows 11 实机反馈。
