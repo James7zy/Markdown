@@ -484,6 +484,28 @@ expect-mode reading
 expect-shown 标题\n粗 斜 删 码 链 [图]\n引\ncode\n末
 reading
 expect-mode source
+# Cancelling a restart that still waits in the queue ends it (gate-2 recheck)
+begin-reading
+reading-ready
+key escape
+begin-reading
+key escape
+await-reading
+expect-mode source
+expect-idle
+expect-no-message
+# Cancelling a view queued behind a search ends it too
+begin-find nothing-here-zz
+find-ready
+begin-reading
+key escape
+await-reading
+await-find
+expect-mode source
+expect-idle
+reading
+expect-mode reading
+reading
 # A file changed on disk stops the view
 saveas @DIR@/out/reading.md
 begin-reading

@@ -1807,6 +1807,12 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       else hold_messages = true;
     } else if (cmd == "await-reading") {
       await_reading();
+    } else if (cmd == "reading-ready") {  // the worker is done but nothing is collected yet
+      const auto start = ::GetTickCount64();
+      while (tasks_ && !tasks_->ready() && ::GetTickCount64() - start < 5000) ::Sleep(1);
+      if (!tasks_ || !tasks_->ready()) fail("no reading result waiting");
+    } else if (cmd == "expect-idle") {
+      if (reading_pending_ || find_timer_ || task_timer_) fail("still polling background work");
     } else if (cmd == "expect-mode") {
       const std::string mode = reading_ ? "reading" : "source";
       if (mode != arg) fail("mode is " + mode);
