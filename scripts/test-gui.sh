@@ -41,6 +41,7 @@ sleep 1
 work=$(mktemp -d "${TMPDIR:-/tmp}/markdow-gui.XXXXXX")
 mkdir -p "$work/out"
 printf '# 另一篇\n\n## 小节\n\n正文\n' > "$work/out/other.md"  # MKD-23 4b relative link target
+printf '\xff\xfe#\x00 \x00' > "$work/out/utf16.md"  # a link target the editor refuses
 # Stable-source fixtures
 # MKD-57 fixtures
 python3 - "$work" <<'FIX'
