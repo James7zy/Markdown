@@ -61,7 +61,7 @@ std::shared_ptr<const ByteSource> open_file_source(const std::string& path) {
 }
 
 std::shared_ptr<const ByteSource> open_document_resource(std::string_view document, std::string_view relative,
-                                                         FileVersion*) {
+                                                         FileVersion* opened) {
   if (!document.starts_with('/')) return nullptr;
   auto path = detail::resource_path(document.substr(1), relative);
   if (path.empty()) return nullptr;
@@ -87,6 +87,12 @@ std::shared_ptr<const ByteSource> open_document_resource(std::string_view docume
   if (::fstat(current.fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink != 1 || st.st_size < 0)
     return nullptr;
   auto result = std::make_shared<PosixFileSource>(current.fd, static_cast<uint64_t>(st.st_size));
+  if (opened) {  // the same fields as file_version()
+    const auto time = st.st_mtim;
+    *opened = {FileState::Present, static_cast<uint64_t>(st.st_dev), static_cast<uint64_t>(st.st_ino),
+               static_cast<uint64_t>(st.st_size),
+               static_cast<uint64_t>(time.tv_sec) * 1000000000u + static_cast<uint64_t>(time.tv_nsec)};
+  }
   current.fd = -1;
   return result;
 }

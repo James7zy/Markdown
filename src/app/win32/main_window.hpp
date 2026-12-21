@@ -10,6 +10,7 @@
 #include "editor/editor.hpp"
 #include "editor/document_open.hpp"
 #include "editor/document_tasks.hpp"
+#include "editor/document_source.hpp"
 #include "editor/recovery.hpp"
 #include "markdown/reading.hpp"
 #include "platform/platform.hpp"
@@ -49,6 +50,8 @@ class MainWindow {
   bool save_as();
   bool save_to(const std::wstring& path);
   bool load(const std::wstring& path);
+  bool adopt(const std::wstring& path, DocumentSource input);  // the shared end of a synchronous open
+  void open_linked(const std::string& relative, const std::string& anchor);
   Editor& displayed() { return preview_ ? *preview_ : reading_ ? *reading_ : *editor_; }
   // Reading mode (MKD-23): a read-only editor over the reading text; the source editor stays untouched.
   void cmd_reading();
@@ -116,7 +119,8 @@ class MainWindow {
   std::unique_ptr<Editor> reading_;
   std::vector<md::StyleRun> reading_runs_;
   std::optional<md::Reading> reading_info_;  // the tree and spans behind reading_, for links and anchors
-  std::string last_launch_;  // self-test: the web address a confirmed link would have opened
+  std::string last_launch_;
+  std::string pending_anchor_;  // a heading to show once the next reading view is entered  // self-test: the web address a confirmed link would have opened
   uint64_t source_line_ = 0;
   uint32_t source_row_ = 0;
   // Find (ADR-0004 §5: byte-exact, optional ASCII case-insensitive).

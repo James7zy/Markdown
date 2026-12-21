@@ -992,8 +992,12 @@ bool MainWindow::load(const std::wstring& path) {
   }
   const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
   auto input = open_document_source(name);
+  ::SetCursor(old);
+  return adopt(path, std::move(input));
+}
+
+bool MainWindow::adopt(const std::wstring& path, DocumentSource input) {
   if (!input.source) {
-    ::SetCursor(old);
     if (input.error == SourceError::CopyFailed)
       message(L"无法创建编辑副本，请检查文件读取权限和临时目录的可用空间。\n" + path);
     else if (input.error == SourceError::Changed)
@@ -1003,7 +1007,6 @@ bool MainWindow::load(const std::wstring& path) {
     return false;
   }
   const bool ok = editor_->open(std::move(input.source));
-  ::SetCursor(old);
   if (!ok) {
     text_error(path, editor_->last_open_result());
     return false;
@@ -1435,16 +1438,32 @@ void MainWindow::cancel_reading() {
 void MainWindow::finish_reading(const TaskEvent& event) {
   const bool cancelled = reading_cancelled_;
   reading_cancelled_ = false;
+  auto anchor = std::move(pending_anchor_);  // only this view may follow it
+  pending_anchor_.clear();
   update_title();
   if (cancelled || event.state == TaskState::Cancelled) {
     reading_result_.reset();
     return;
   }
   switch (event.state) {
-    case TaskState::Published: enter_reading(); return;
+    case TaskState::Published:
+      enter_reading();
+      if (reading_ && !anchor.empty()) {
+        if (const auto heading = md::heading_for_anchor(*reading_info_, anchor)) {
+          reading_->set_caret(reading_info_->visible[*heading].begin, false);
+          view_.ensure_caret_visible();
+          after_edit(false);
+        } else {
+          message(L"找不到标题“" + to_wide(anchor) + L"”。");
+        }
+      }
+      return;
     case TaskState::Stale:
       // Edits made while it ran: start again on the new text. Otherwise the file on disk moved on.
-      if (editor_->revision() != reading_revision_) return request_reading();
+      if (editor_->revision() != reading_revision_) {
+        pending_anchor_ = std::move(anchor);
+        return request_reading();
+      }
       message(L"文件在磁盘上已变化或无法核对，已停止生成阅读视图。");
       return;
     case TaskState::SnapshotFailed:
@@ -1564,11 +1583,48 @@ bool MainWindow::activate_link(uint64_t offset) {
       after_edit(false);
       return true;
     }
-    case md::LinkKind::Markdown:
-      message(L"本版本暂不支持从阅读视图打开其他文档：\n" + to_wide(link->destination));
-      return true;
+    case md::LinkKind::Markdown: open_linked(link->destination, link->anchor); return true;
   }
   return true;
+}
+
+// ADR-0014 (2026-12-22): read only the checked handle; use the name only after it proves to be the same file.
+void MainWindow::open_linked(const std::string& relative, const std::string& anchor) {
+  if (!confirm_discard()) return;
+  const auto missing = [&] {
+    message(L"无法打开链接的文档。它可能不存在、不是普通文件，或位于符号链接、快捷方式之后：\n" + to_wide(relative),
+            MB_ICONWARNING);
+  };
+  if (path_.empty()) return missing();  // a Save As in the prompt above cannot leave it empty, but stay safe
+  platform::FileVersion opened;
+  const auto live = platform::open_document_resource(to_utf8(path_), relative, &opened);
+  if (!live) return missing();
+  std::wstring full = path_.substr(0, path_.find_last_of(L"\\/") + 1) + to_wide(relative);
+  std::replace(full.begin(), full.end(), L'/', L'\\');
+  if (live->size() > (64ull << 20)) {
+    message(L"链接的文档超过 64 MiB，请用“文件 → 打开”打开：\n" + full);
+    return;
+  }
+  const auto changed = [&] { message(L"链接的文档在打开期间发生了变化，请重试：\n" + full, MB_ICONWARNING); };
+  const auto before = platform::file_version(to_utf8(full));
+  if (!before.same_file(opened) || before.size != live->size()) return changed();
+  const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
+  auto stable = stable_copy(*live);
+  const auto after = platform::file_version(to_utf8(full));
+  ::SetCursor(old);
+  if (!stable) {
+    message(L"无法创建编辑副本，请检查文件读取权限和临时目录的可用空间。\n" + full);
+    return;
+  }
+  if (!after.matches(before)) return changed();
+  cancel_find();
+  leave_reading();
+  high_surrogate_ = 0;
+  if (dragging_) ::ReleaseCapture();
+  dragging_ = false;
+  if (!adopt(full, {std::move(stable), before})) return;
+  pending_anchor_ = anchor;
+  request_reading();
 }
 
 // ---- self-test (ADR-0005 §7) ---------------------------------------------------------------------

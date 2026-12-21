@@ -114,8 +114,12 @@ std::shared_ptr<const ByteSource> open_file_source(const std::string& path) {
   return std::make_shared<Win32FileSource>(h, static_cast<uint64_t>(size.QuadPart));
 }
 
+namespace {
+FileVersion version_from_info(const BY_HANDLE_FILE_INFORMATION& info);
+}  // namespace
+
 std::shared_ptr<const ByteSource> open_document_resource(std::string_view document, std::string_view relative,
-                                                         FileVersion*) {
+                                                         FileVersion* opened) {
   if (document.size() < 4 || document.size() > 4 * 32767 || document[1] != ':' ||
       (document[2] != '/' && document[2] != '\\')) return nullptr;
   const char drive = document[0];
@@ -151,6 +155,7 @@ std::shared_ptr<const ByteSource> open_document_resource(std::string_view docume
       const auto size = (uint64_t(info.nFileSizeHigh) << 32) | info.nFileSizeLow;
       auto result = std::make_shared<Win32FileSource>(h, size);
       handle.release();
+      if (opened) *opened = version_from_info(info);  // the same fields as file_version()
       return result;
     }
     parents.push_back(std::move(handle));
