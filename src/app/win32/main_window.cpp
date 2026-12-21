@@ -1903,9 +1903,9 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (!tasks_ || !tasks_->ready()) fail("no reading result waiting");
     } else if (cmd == "expect-idle") {
       if (reading_pending_ || find_timer_ || task_timer_) fail("still polling background work");
-    } else if (cmd == "click" || cmd == "ctrl-click" || cmd == "ctrl-click-end") {
+    } else if (cmd == "click" || cmd == "ctrl-click" || cmd == "ctrl-click-end" || cmd == "ctrl-click-before") {
       // A real mouse click on the first shown <text>: inside its first character, or for "-end" inside the right
-      // half of its last character.
+      // half of its last character, for "-before" 4 px left of its first character.
       last_message_.clear();
       last_launch_.clear();
       const std::string shown = displayed().buffer().read(0, displayed().buffer().size());
@@ -1919,7 +1919,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         ::InvalidateRect(hwnd_, nullptr, FALSE);
         pump(50);
         const POINT p = view_.caret_point_px();
-        const LPARAM where = MAKELPARAM(p.x + (end ? -2 : 2), p.y + static_cast<int>(view_.line_height_px() / 2));
+        const int dx = end ? -2 : cmd == "ctrl-click-before" ? -4 : 2;
+        const LPARAM where = MAKELPARAM(p.x + dx, p.y + static_cast<int>(view_.line_height_px() / 2));
         const WPARAM mods = cmd == "click" ? 0 : MK_CONTROL;
         ::SendMessageW(hwnd_, WM_LBUTTONDOWN, MK_LBUTTON | mods, where);
         ::SendMessageW(hwnd_, WM_LBUTTONUP, mods, where);

@@ -611,6 +611,14 @@ ctrl-click-end 锚
 expect-caret-at 目标
 reading
 cmd new
+# The margin before a link at the document start is no character (gate-2 recheck)
+type [锚](#目标)\n\n# 目标
+reading
+ctrl-click-before 锚
+expect-caret-at 锚
+expect-no-message
+reading
+cmd new
 # End MKD-23 reading mode
 # MKD-50 background find
 new
