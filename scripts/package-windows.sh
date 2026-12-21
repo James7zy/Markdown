@@ -18,9 +18,13 @@ fi
 XVFB=$TC/root/usr/bin/Xvfb
 [[ -x "$XVFB" ]] || fail "Xvfb missing; run scripts/bootstrap-toolchain.sh"
 
-scripts/build-windows.sh >/dev/null
 VERSION=$(sed -n 's/^project(markdow VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 [[ -n "$VERSION" ]] || fail "no project version in CMakeLists.txt"
+# A delivered version stays byte-for-byte: testers check it against its SHA-256 list and roll back to it.
+if [[ -f dist/markdow-$VERSION-SHA256SUMS.txt && "${MARKDOW_REPACK:-}" != 1 ]]; then
+  fail "dist already holds the $VERSION packages; raise the version in CMakeLists.txt (MARKDOW_REPACK=1 rebuilds them)"
+fi
+scripts/build-windows.sh >/dev/null
 stage=build-win/stage
 rm -rf "$stage" && mkdir -p "$stage" dist
 cp build-win/markdow.exe packaging/windows/内测说明.txt src/app/win32/markdow.ico "$stage/"
