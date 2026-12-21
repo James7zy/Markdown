@@ -1824,7 +1824,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       pump(50);
       if (view_.last_status().find(to_wide(arg)) == std::wstring::npos) fail("status is '" + to_utf8(view_.last_status()) + "'");
-    } else if (cmd == "expect-format") {  // "expect-format <shown text>|bold,italic,strike,underline,mono,dim,large"
+    } else if (cmd == "expect-format") {  // "<shown text>|bold,italic,strike,underline,mono,code,dim,large"
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       pump(50);
       const auto bar = arg.find('|');
@@ -1836,9 +1836,11 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       for (std::string attr; std::getline(wanted, attr, ',');) {
         // Headings grow only with precise layout; the grid estimate must keep the body size instead.
         const bool have = attr == "bold" ? f.bold : attr == "italic" ? f.italic : attr == "strike" ? f.strike
-                        : attr == "underline" ? f.underline : attr == "mono" ? f.mono : attr == "dim" ? f.dim
+                        : attr == "underline" ? f.underline : attr == "mono" ? f.mono : attr == "code" ? f.code
+                        : attr == "dim" ? f.dim
                         : attr == "large" ? f.large == view_.precise() : false;
         if (attr == "large" && !view_.precise()) log << "note imprecise layout: heading checked at body size\n";
+        if (attr == "mono" && !view_.precise()) log << "note imprecise layout: all reading text is fixed-pitch\n";
         if (!have) fail("missing " + attr);
       }
     } else if (cmd == "goto") {

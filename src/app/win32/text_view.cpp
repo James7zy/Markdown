@@ -234,8 +234,11 @@ void TextView::apply_styles(Layout& l) {
         t->SetUnderline(TRUE, range);
         effect(link_brush_);
         break;
+      case K::Table: t->SetFontFamilyName(font_family_.c_str(), range); break;  // padded columns need a fixed pitch
+      case K::Header: t->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, range); break;
       case K::Image:
-      case K::Quote: effect(dim_brush_); break;
+      case K::Quote:
+      case K::Rule: effect(dim_brush_); break;
       default: break;
     }
   }
@@ -266,7 +269,8 @@ TextView::Format TextView::format_at(uint64_t offset) const {
     f.strike = strike;
     f.underline = underline;
     f.large = size > font_size_ + 0.5f;
-    f.mono = font_family_ == family && code_brush_ && drawn.p == static_cast<IUnknown*>(code_brush_.p);
+    f.mono = font_family_ == family;
+    f.code = f.mono && code_brush_ && drawn.p == static_cast<IUnknown*>(code_brush_.p);
     f.dim = dim_brush_ && drawn.p == static_cast<IUnknown*>(dim_brush_.p);
     break;
   }

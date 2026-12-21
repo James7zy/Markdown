@@ -96,7 +96,7 @@ class TextView {
   // Self-test: what DirectWrite holds for the character at offset in the last painted layouts.
   struct Format {
     bool found = false, bold = false, italic = false, strike = false, underline = false, mono = false,
-         dim = false, large = false;
+         code = false, dim = false, large = false;  // mono: fixed-pitch family; code: mono with the code colour
   };
   Format format_at(uint64_t offset) const;
   const std::wstring& last_status() const { return last_status_; }

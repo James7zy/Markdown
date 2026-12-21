@@ -7,8 +7,10 @@
 #include "markdown/parser.hpp"
 
 namespace markdow::md {
-// visible[i] covers the rendered UTF-8 bytes of source.nodes[i], including its children.
-// A style may span zero bytes. Link and image targets stay in the original document.
+// visible[i] covers the rendered UTF-8 bytes of source.nodes[i], including its children and the line prefixes
+// and padding it writes. Blocks of the document and of a quote are separated by an empty line; quote lines carry
+// "│ ", list item continuations are indented under the item's text, table columns are padded to their widest
+// cell. A style may span zero bytes. Link and image targets stay in the original document.
 struct Reading {
   Document source;
   std::string text;
@@ -26,7 +28,8 @@ struct StyleRun {
   uint32_t value = 0;  // Heading level
   bool operator==(const StyleRun&) const = default;
 };
-// Heading, Quote, CodeLine, Code, Emphasis, Strong, Strike, Link and Image only; empty parts are dropped.
+// Heading, Quote, CodeLine, Code, Emphasis, Strong, Strike, Link, Image, Rule, Table and Header only; empty
+// parts are dropped.
 // More than max_runs parts fail with Limit, never a truncated list.
 std::expected<std::vector<StyleRun>, Error> style_runs(const Reading& reading, const std::atomic_bool& stop,
                                                        uint32_t max_runs = 1u << 20);

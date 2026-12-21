@@ -330,7 +330,7 @@ TEST(reading_snapshot_only_publishes_current_unsaved_text_and_preserves_selectio
   const auto revision = e.revision();
   if (!submit()) return;
   CHECK_EQ(tasks.pump(false, {}).state, S::Published);
-  CHECK(result && result->text == "草稿 甲\n🙂");
+  CHECK(result && result->text == "草稿 甲\n\n🙂");
   CHECK(result && result->source.bytes == "# **草稿** 甲\r\n🙂");
   CHECK(e.dirty() && e.revision() == revision && e.anchor() == 10 && e.caret() == 4);
   e.undo();

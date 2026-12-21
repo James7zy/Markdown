@@ -73,11 +73,11 @@ TEST(reading_list_markers_and_table_columns) {
   check("8. 一\n8. [x] 二\n   - 子\n   - [ ] 空\n9. 三", "8. 一\n9. ☑ 二\n     • 子\n     ☐ 空\n10. 三",
         {{Kind::Item, "8. 一"}, {Kind::Task, "9. ☑ 二\n     • 子\n     ☐ 空"}, {Kind::BulletList, "• 子\n     ☐ 空"}});
   // Columns are padded to their widest cell by alignment; the last column gets no trailing padding.
-  check("|甲|乙|丙|\n|:-|:-:|-:|\n|*A*||B|\n|C|", "甲 │ 乙 │ 丙\n───┼────┼───\nA  │    │  B\nC  │    │   ",
-        {{Kind::Header, "甲 │ 乙 │ 丙"}, {Kind::Row, "A  │    │  B"}, {Kind::Cell, "A"},
-         {Kind::Cell, ""}, {Kind::Cell, "B"}, {Kind::Row, "C  │    │   "}});
-  check("|a|长|\n|-:|-|\n|一🙂|x|", "   a │ 长\n─────┼───\n一🙂 │ x",
-        {{Kind::Table, "   a │ 长\n─────┼───\n一🙂 │ x"}, {Kind::Header, "   a │ 长"}, {Kind::Cell, "a"}});
+  check("|甲|乙|丙|\n|:-|:-:|-:|\n|*A*||B|\n|C|", "甲 | 乙 | 丙\n---+----+---\nA  |    |  B\nC  |    |   ",
+        {{Kind::Header, "甲 | 乙 | 丙"}, {Kind::Row, "A  |    |  B"}, {Kind::Cell, "A"},
+         {Kind::Cell, ""}, {Kind::Cell, "B"}, {Kind::Row, "C  |    |   "}});
+  check("|a|长|\n|-:|-|\n|一🙂|x|", "   a | 长\n-----+---\n一🙂 | x",
+        {{Kind::Table, "   a | 长\n-----+---\n一🙂 | x"}, {Kind::Header, "   a | 长"}, {Kind::Cell, "a"}});
 }
 
 TEST(reading_link_and_picture_keep_distinct_labels_and_targets) {
@@ -143,8 +143,8 @@ TEST(reading_style_runs_mark_tables_headers_and_rules) {
   const auto r = make_reading(*memory_source("|甲|\n|-|\n|乙|\n\n---"), running);
   CHECK(r);
   if (!r) return;
-  CHECK_EQ(r->text, "甲\n──\n乙\n\n" + kRule);
+  CHECK_EQ(r->text, "甲\n--\n乙\n\n" + kRule);
   const auto runs = style_runs(*r, running);
-  CHECK(runs && *runs == (std::vector<StyleRun>{{0, 3, Kind::Table}, {0, 3, Kind::Header}, {4, 10, Kind::Table},
-                                                 {11, 14, Kind::Table}, {16, 64, Kind::Rule}}));
+  CHECK(runs && *runs == (std::vector<StyleRun>{{0, 3, Kind::Table}, {0, 3, Kind::Header}, {4, 6, Kind::Table},
+                                                 {7, 10, Kind::Table}, {12, 60, Kind::Rule}}));
 }

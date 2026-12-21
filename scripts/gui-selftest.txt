@@ -425,11 +425,11 @@ expect-format 标题|bold,large
 expect-format 粗|bold
 expect-format 斜|italic
 expect-format 删|strike
-expect-format 码|mono
+expect-format 码|code
 expect-format 链|underline
 expect-format [图]|dim
 expect-format 引|dim
-expect-format code|mono
+expect-format code|code
 shot reading
 type x
 key back
@@ -525,14 +525,15 @@ expect-text
 type |表头|b|\n|-|-|\n|格|x|\n\n---
 reading
 expect-mode reading
-expect-shown 表头 │ b\n─────┼──\n格   │ x\n\n────────────────
+expect-shown 表头 | b\n-----+--\n格   | x\n\n────────────────
 expect-format 表头|bold,mono
 expect-format 格|mono
-expect-format ─────┼|mono
+expect-format -----+|mono
 expect-format ────────────────|dim
+shot blocks
 cmd selectall
 cmd copy
-expect-clip 表头 │ b\n─────┼──\n格   │ x\n\n────────────────
+expect-clip 表头 | b\n-----+--\n格   | x\n\n────────────────
 cmd new
 expect-mode source
 # No reading view while a file is still opening
