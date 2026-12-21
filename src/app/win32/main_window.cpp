@@ -346,19 +346,14 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       if (opening_ && !preview_) return 0;
       ::SetFocus(hwnd_);
       if (reading_ && m == WM_LBUTTONDOWN && (w & MK_CONTROL)) {  // Ctrl+click opens a link, no drag
-        const uint64_t off = view_.offset_at_point(GET_X_LPARAM(l), GET_Y_LPARAM(l));
-        // The nearest caret gap may sit after the character under the pointer; take that character instead.
-        displayed().set_caret(off, false);
-        uint64_t under = off;
-        if (reading_info_ && off > 0 && GET_X_LPARAM(l) < view_.caret_point_px().x) {
-          const std::string_view text = reading_info_->text;
-          do --under;
-          while (under > 0 && (static_cast<unsigned char>(text[under]) & 0xC0) == 0x80);
-        }
-        if (reading_info_ && md::link_at(*reading_info_, static_cast<uint32_t>(under))) {
+        // The character under the pointer decides, not the nearest caret gap.
+        const auto under = view_.char_at_point(GET_X_LPARAM(l), GET_Y_LPARAM(l));
+        if (under && reading_info_ && *under <= UINT32_MAX &&
+            md::link_at(*reading_info_, static_cast<uint32_t>(*under))) {
+          displayed().set_caret(view_.offset_at_point(GET_X_LPARAM(l), GET_Y_LPARAM(l)), false);
           view_.reset_preferred_x();
           after_edit(false);
-          activate_link(under);
+          activate_link(*under);
           return 0;
         }
       }

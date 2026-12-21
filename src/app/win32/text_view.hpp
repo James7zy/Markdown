@@ -72,6 +72,9 @@ class TextView {
 
   // Pointer mapping. x, y are client pixels.
   uint64_t offset_at_point(int x, int y);
+  // The start of the character drawn under the point, if any: unlike offset_at_point it never moves to the
+  // nearest caret gap, so the right half of a character or the end of a wrapped row stays on that character.
+  std::optional<uint64_t> char_at_point(int x, int y);
   POINT caret_point_px();  // top-left of the caret, client pixels (for the IME window)
   float line_height_px() const { return line_height_ * dpi_ / 96.0f; }
 

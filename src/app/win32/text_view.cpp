@@ -501,6 +501,32 @@ uint64_t TextView::offset_at_point(int x_px, int y_px) {
   return offset_at(l, unit_at_xy(l, x - kMargin, std::max(0.0f, y - visible_y_[i])));
 }
 
+std::optional<uint64_t> TextView::char_at_point(int x_px, int y_px) {
+  if (visible_.empty()) paint();
+  if (visible_.empty()) return std::nullopt;
+  const float x = static_cast<float>(x_px) * 96.0f / static_cast<float>(dpi_) - kMargin;
+  const float y = static_cast<float>(y_px) * 96.0f / static_cast<float>(dpi_);
+  size_t i = 0;
+  while (i + 1 < visible_.size() && y >= visible_y_[i] + visible_[i].height) ++i;
+  const Layout& l = visible_[i];
+  if (x < 0 || y < visible_y_[i] || y >= visible_y_[i] + l.height) return std::nullopt;
+  const auto n = static_cast<uint32_t>(l.text.text.size());
+  if (hit_ok_) {
+    BOOL trailing = FALSE, inside = FALSE;
+    DWRITE_HIT_TEST_METRICS m{};
+    if (FAILED(l.layout->HitTestPoint(x, y - visible_y_[i], &trailing, &inside, &m)) || !inside || m.textPosition >= n)
+      return std::nullopt;
+    return offset_at(l, m.textPosition);
+  }
+  for (uint32_t u = 0; u < n;) {  // the grid cell that holds x; a surrogate pair is one cell
+    const uint32_t next = u + (l.text.text[u] >= 0xD800 && l.text.text[u] <= 0xDBFF && u + 1 < n ? 2 : 1);
+    if (x < cells_x(l, u)) break;
+    if (x < cells_x(l, next)) return offset_at(l, u);
+    u = next;
+  }
+  return std::nullopt;
+}
+
 POINT TextView::caret_point_px() {
   for (size_t i = 0; i < visible_.size(); ++i) {
     Layout& l = visible_[i];
