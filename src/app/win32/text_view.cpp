@@ -10,6 +10,16 @@ namespace {
 
 const wchar_t* const kFontCandidates[] = {L"Consolas", L"Cascadia Mono", L"Noto Sans Mono CJK SC", L"DejaVu Sans Mono",
                                           L"Courier New"};
+const wchar_t* const kProseCandidates[] = {L"Microsoft YaHei UI", L"Segoe UI", L"Noto Sans CJK SC", L"DejaVu Sans"};
+
+const wchar_t* first_installed(IDWriteFontCollection* fonts, std::span<const wchar_t* const> names) {
+  for (const wchar_t* name : names) {
+    UINT32 index = 0;
+    BOOL exists = FALSE;
+    if (fonts && SUCCEEDED(fonts->FindFamilyName(name, &index, &exists)) && exists) return name;
+  }
+  return names.front();
+}
 
 const wchar_t* as_w(const std::u16string& s) { return reinterpret_cast<const wchar_t*>(s.c_str()); }
 
@@ -24,15 +34,8 @@ bool TextView::init(HWND hwnd) {
   // First installed candidate; DirectWrite's system fallback supplies CJK glyphs (Microsoft YaHei on Windows).
   Com<IDWriteFontCollection> fonts;
   dw_->GetSystemFontCollection(fonts.put(), FALSE);
-  font_family_ = kFontCandidates[0];
-  for (const wchar_t* name : kFontCandidates) {
-    UINT32 index = 0;
-    BOOL exists = FALSE;
-    if (fonts && SUCCEEDED(fonts->FindFamilyName(name, &index, &exists)) && exists) {
-      font_family_ = name;
-      break;
-    }
-  }
+  font_family_ = first_installed(fonts.p, kFontCandidates);
+  prose_family_ = first_installed(fonts.p, kProseCandidates);
   dpi_ = ::GetDpiForWindow(hwnd);
   if (!zoom(0)) return false;
   return true;
@@ -64,6 +67,12 @@ bool TextView::zoom(int steps) {
   }
   char_width_ = m.widthIncludingTrailingWhitespace > 0 ? m.widthIncludingTrailingWhitespace : font_size_ * 0.6f;
   format_->SetIncrementalTabStop(char_width_ * 4);
+  // Reading text is proportional only where hit testing works; the monospace estimate needs a fixed pitch.
+  reading_format_.reset();
+  if (SUCCEEDED(dw_->CreateTextFormat(hit_ok_ ? prose_family_.c_str() : font_family_.c_str(), nullptr,
+                                      DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                      size, L"zh-cn", reading_format_.put())))
+    reading_format_->SetIncrementalTabStop(char_width_ * 4);
   visible_.clear();
   return true;
 }
@@ -83,6 +92,10 @@ bool TextView::create_device() {
   rt_->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f), caret_brush_.put());
   rt_->CreateSolidColorBrush(D2D1::ColorF(0.94f, 0.94f, 0.94f), status_brush_.put());
   rt_->CreateSolidColorBrush(D2D1::ColorF(0.3f, 0.3f, 0.3f), status_text_brush_.put());
+  rt_->CreateSolidColorBrush(D2D1::ColorF(0.55f, 0.15f, 0.1f), code_brush_.put());
+  rt_->CreateSolidColorBrush(D2D1::ColorF(0.05f, 0.35f, 0.75f), link_brush_.put());
+  rt_->CreateSolidColorBrush(D2D1::ColorF(0.45f, 0.45f, 0.45f), dim_brush_.put());
+  visible_.clear();  // layouts made before the device lack the style brushes
   return true;
 }
 
@@ -92,6 +105,9 @@ void TextView::discard_device() {
   caret_brush_.reset();
   status_brush_.reset();
   status_text_brush_.reset();
+  code_brush_.reset();
+  link_brush_.reset();
+  dim_brush_.reset();
   rt_.reset();
 }
 
@@ -162,14 +178,99 @@ bool TextView::make_layout(uint64_t line, Layout* out) {
   std::u16string shown = out->text.text;
   if (out->truncated) shown += u"  …";
   const bool wrap = want_wrap && !out->truncated;
-  if (FAILED(dw_->CreateTextLayout(as_w(shown), static_cast<UINT32>(shown.size()), format_.p,
+  IDWriteTextFormat* format = reading_ && reading_format_ ? reading_format_.p : format_.p;
+  if (FAILED(dw_->CreateTextLayout(as_w(shown), static_cast<UINT32>(shown.size()), format,
                                    wrap ? layout_width() : 1.0e7f, 1.0e7f, out->layout.put())))
     return false;
   out->layout->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
+  if (reading_) apply_styles(*out);
   DWRITE_TEXT_METRICS m{};
   out->layout->GetMetrics(&m);
   out->height = std::max(m.height, line_height_);
   return true;
+}
+
+void TextView::set_reading(std::span<const md::StyleRun> runs, std::wstring status) {
+  reading_ = true;
+  runs_ = runs;
+  reading_status_ = std::move(status);
+  visible_.clear();
+}
+
+void TextView::set_source() {
+  reading_ = false;
+  runs_ = {};
+  reading_status_.clear();
+  visible_.clear();
+}
+
+void TextView::apply_styles(Layout& l) {
+  using K = md::Kind;
+  for (const auto& run : md::runs_in(runs_, static_cast<uint32_t>(l.start), static_cast<uint32_t>(l.shown_end))) {
+    const uint32_t us = unit_at(l, run.begin), ue = unit_at(l, std::min<uint64_t>(run.end, l.shown_end));
+    if (ue <= us) continue;
+    const DWRITE_TEXT_RANGE range{us, ue - us};
+    IDWriteTextLayout* t = l.layout.p;
+    const auto effect = [&](const Com<ID2D1SolidColorBrush>& brush) {
+      if (brush) t->SetDrawingEffect(brush.p, range);
+    };
+    switch (run.kind) {
+      case K::Heading: {
+        t->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, range);
+        // Larger rows only where hit testing measures them; the grid estimate assumes one row height.
+        static constexpr float kScale[] = {1.0f, 1.6f, 1.4f, 1.2f};
+        if (hit_ok_ && run.value < std::size(kScale)) t->SetFontSize(font_size_ * kScale[run.value], range);
+        break;
+      }
+      case K::Strong: t->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, range); break;
+      case K::Emphasis: t->SetFontStyle(DWRITE_FONT_STYLE_ITALIC, range); break;
+      case K::Strike: t->SetStrikethrough(TRUE, range); break;
+      case K::Code:
+      case K::CodeLine:
+        t->SetFontFamilyName(font_family_.c_str(), range);
+        effect(code_brush_);
+        break;
+      case K::Link:
+        t->SetUnderline(TRUE, range);
+        effect(link_brush_);
+        break;
+      case K::Image:
+      case K::Quote: effect(dim_brush_); break;
+      default: break;
+    }
+  }
+}
+
+TextView::Format TextView::format_at(uint64_t offset) const {
+  Format f;
+  for (const auto& l : visible_) {
+    if (offset < l.start || offset >= l.shown_end || !l.layout) continue;
+    const uint32_t unit = unit_at(l, offset);
+    IDWriteTextLayout* t = l.layout.p;
+    DWRITE_FONT_WEIGHT weight{};
+    DWRITE_FONT_STYLE style{};
+    BOOL strike = FALSE, underline = FALSE;
+    FLOAT size = 0;
+    WCHAR family[128] = {};
+    Com<IUnknown> drawn;
+    t->GetFontWeight(unit, &weight);
+    t->GetFontStyle(unit, &style);
+    t->GetStrikethrough(unit, &strike);
+    t->GetUnderline(unit, &underline);
+    t->GetFontSize(unit, &size);
+    t->GetFontFamilyName(unit, family, static_cast<UINT32>(std::size(family)));
+    t->GetDrawingEffect(unit, drawn.put());
+    f.found = true;
+    f.bold = weight >= DWRITE_FONT_WEIGHT_SEMI_BOLD;
+    f.italic = style != DWRITE_FONT_STYLE_NORMAL;
+    f.strike = strike;
+    f.underline = underline;
+    f.large = size > font_size_ + 0.5f;
+    f.mono = font_family_ == family && code_brush_ && drawn.p == static_cast<IUnknown*>(code_brush_.p);
+    f.dim = dim_brush_ && drawn.p == static_cast<IUnknown*>(dim_brush_.p);
+    break;
+  }
+  return f;
 }
 
 std::vector<float> TextView::row_tops(Layout& l) {
@@ -299,6 +400,12 @@ void TextView::draw_status() {
   const float w = static_cast<float>(width_px_) * 96.0f / static_cast<float>(dpi_);
   const float h = static_cast<float>(height_px_) * 96.0f / static_cast<float>(dpi_);
   rt_->FillRectangle(D2D1::RectF(0, h - kStatusHeight, w, h), status_brush_.p);
+  if (reading_) {
+    last_status_ = reading_status_;
+    rt_->DrawText(last_status_.c_str(), static_cast<UINT32>(last_status_.size()), status_format_.p,
+                  D2D1::RectF(0, h - kStatusHeight, w, h), status_text_brush_.p);
+    return;
+  }
   const TextBuffer& b = ed_->buffer();
   const uint64_t line = ed_->caret_line();
   wchar_t col[32] = L"—";
@@ -310,6 +417,7 @@ void TextView::draw_status() {
                 static_cast<unsigned long long>(line + 1), col,
                 ed_->line_ending() == LineEnding::CrLf ? L"CRLF" : L"LF", static_cast<unsigned long long>(b.size()),
                 wrap_ && hit_ok_ ? L"自动换行" : L"不换行", ed_->dirty() ? L"    |    已修改" : L"");
+  last_status_ = text;
   rt_->DrawText(text, static_cast<UINT32>(wcslen(text)), status_format_.p, D2D1::RectF(0, h - kStatusHeight, w, h),
                 status_text_brush_.p);
 }

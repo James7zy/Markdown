@@ -9,11 +9,13 @@
 #include <dwrite.h>
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "editor/editor.hpp"
 #include "editor/line_text.hpp"
+#include "markdown/reading.hpp"
 
 namespace markdow::app {
 
@@ -86,6 +88,19 @@ class TextView {
   bool precise() const { return hit_ok_; }
   float max_visible_layout_width() const;  // self-test: widest line layout on screen, in DIPs
 
+  // Reading mode (MKD-23): the shown editor holds reading text; runs are its per-line styles, borrowed
+  // until set_source(). The status line shows `status` instead of the caret position.
+  void set_reading(std::span<const md::StyleRun> runs, std::wstring status);
+  void set_reading_status(std::wstring status) { reading_status_ = std::move(status); }
+  void set_source();
+  // Self-test: what DirectWrite holds for the character at offset in the last painted layouts.
+  struct Format {
+    bool found = false, bold = false, italic = false, strike = false, underline = false, mono = false,
+         dim = false, large = false;
+  };
+  Format format_at(uint64_t offset) const;
+  const std::wstring& last_status() const { return last_status_; }
+
  private:
   struct Layout {
     uint64_t line = 0;
@@ -106,6 +121,7 @@ class TextView {
   uint32_t unit_at_xy(const Layout& l, float x, float y) const;
   float cells_x(const Layout& l, uint32_t unit) const;
   uint64_t offset_at(const Layout& l, uint32_t unit) const;
+  void apply_styles(Layout& l);
   void draw_status();
 
   HWND hwnd_ = nullptr;
@@ -114,8 +130,12 @@ class TextView {
   Com<IDWriteFactory> dw_;
   Com<ID2D1HwndRenderTarget> rt_;
   Com<ID2D1SolidColorBrush> text_brush_, sel_brush_, caret_brush_, status_brush_, status_text_brush_;
-  Com<IDWriteTextFormat> format_, status_format_;
-  std::wstring font_family_;
+  Com<ID2D1SolidColorBrush> code_brush_, link_brush_, dim_brush_;
+  Com<IDWriteTextFormat> format_, status_format_, reading_format_;
+  std::wstring font_family_, prose_family_;
+  bool reading_ = false;
+  std::span<const md::StyleRun> runs_;
+  std::wstring reading_status_, last_status_;
   UINT width_px_ = 0, height_px_ = 0, dpi_ = 96;
   float font_size_ = 15.0f, default_font_size_ = 15.0f, line_height_ = 20.0f, char_width_ = 8.0f;
   bool wrap_ = true;

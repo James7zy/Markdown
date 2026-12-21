@@ -102,9 +102,42 @@ std::expected<Reading, Error> make_reading(const ByteSource& source, const std::
   return std::unexpected(Error::NoMemory);
 }
 
-std::expected<std::vector<StyleRun>, Error> style_runs(const Reading&, const std::atomic_bool&, uint32_t) {
+std::expected<std::vector<StyleRun>, Error> style_runs(const Reading& reading, const std::atomic_bool& stop,
+                                                       uint32_t max_runs) try {
+  std::vector<StyleRun> runs;
+  const std::string_view text = reading.text;
+  for (size_t i = 0; i < reading.source.nodes.size(); ++i) {
+    if (stop.load(std::memory_order_relaxed)) return std::unexpected(Error::Cancelled);
+    const auto& node = reading.source.nodes[i];
+    using K = Kind;
+    switch (node.kind) {
+      case K::Heading: case K::Quote: case K::CodeLine: case K::Code: case K::Emphasis:
+      case K::Strong: case K::Strike: case K::Link: case K::Image:
+        break;
+      default:
+        continue;
+    }
+    // Only this node's own bytes are searched, so a long line is never rescanned per node.
+    for (auto [begin, end] = reading.visible[i]; begin < end;) {
+      const auto lf = text.substr(begin, end - begin).find('\n');
+      const uint32_t part = lf == std::string_view::npos ? end : begin + static_cast<uint32_t>(lf);
+      if (part > begin) {
+        if (runs.size() >= max_runs) return std::unexpected(Error::Limit);
+        runs.push_back({begin, part, node.kind, node.kind == K::Heading ? node.value : 0});
+      }
+      begin = part + 1;
+    }
+  }
+  // Preorder emits outer nodes first; a stable sort keeps that order between runs with the same start.
+  std::ranges::stable_sort(runs, {}, &StyleRun::begin);
+  return runs;
+} catch (const std::bad_alloc&) {
   return std::unexpected(Error::NoMemory);
 }
 
-std::span<const StyleRun> runs_in(std::span<const StyleRun>, uint32_t, uint32_t) { return {}; }
+std::span<const StyleRun> runs_in(std::span<const StyleRun> runs, uint32_t begin, uint32_t end) {
+  const auto first = std::ranges::lower_bound(runs, begin, {}, &StyleRun::begin);
+  const auto last = std::ranges::lower_bound(first, runs.end(), end, {}, &StyleRun::begin);
+  return {first, last};
+}
 }  // namespace markdow::md

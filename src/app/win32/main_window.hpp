@@ -11,6 +11,7 @@
 #include "editor/document_open.hpp"
 #include "editor/document_tasks.hpp"
 #include "editor/recovery.hpp"
+#include "markdown/reading.hpp"
 #include "platform/platform.hpp"
 
 namespace markdow::app {
@@ -48,7 +49,18 @@ class MainWindow {
   bool save_as();
   bool save_to(const std::wstring& path);
   bool load(const std::wstring& path);
-  Editor& displayed() { return preview_ ? *preview_ : *editor_; }
+  Editor& displayed() { return preview_ ? *preview_ : reading_ ? *reading_ : *editor_; }
+  // Reading mode (MKD-23): a read-only editor over the reading text; the source editor stays untouched.
+  void cmd_reading();
+  void request_reading();
+  void cancel_reading();
+  void finish_reading(const TaskEvent& event);
+  void enter_reading();
+  void leave_reading();
+  std::wstring reading_status() const;
+  bool start_task_timer();
+  void pump_tasks();
+  void finish_find(const TaskEvent& event);
   void pump_open();
   void cancel_open();
   void end_preview(bool adopt);
@@ -61,7 +73,6 @@ class MainWindow {
   static UINT_PTR CALLBACK search_hook(HWND dialog, UINT m, WPARAM w, LPARAM l);
   void cmd_find_next(bool forward, std::optional<std::string_view> replacement = {}, bool all = false);
   void cancel_find();
-  void pump_find();
   void cmd_goto_line();
   int message(const std::wstring& text, UINT flags = MB_ICONWARNING);  // MessageBoxW result
   bool key_down(int vk) const;  // modifier state (faked in self-test)
@@ -91,9 +102,22 @@ class MainWindow {
   std::optional<platform::FileVersion> notified_disk_;
   bool dragging_ = false;
   wchar_t high_surrogate_ = 0;
-  // Find (ADR-0004 §5: byte-exact, optional ASCII case-insensitive).
+  // Background work on editor_ (ADR-0010). One timer polls both find and reading.
   std::optional<DocumentTasks> tasks_;
-  bool find_timer_ = false;
+  bool task_timer_ = false;
+  struct ReadingResult {
+    std::expected<md::Reading, md::Error> reading;
+    std::expected<std::vector<md::StyleRun>, md::Error> runs;
+  };
+  std::optional<ReadingResult> reading_result_;
+  bool reading_pending_ = false, reading_cancelled_ = false;
+  uint64_t reading_revision_ = 0;
+  std::unique_ptr<Editor> reading_;
+  std::vector<md::StyleRun> reading_runs_;
+  uint64_t source_line_ = 0;
+  uint32_t source_row_ = 0;
+  // Find (ADR-0004 §5: byte-exact, optional ASCII case-insensitive).
+  bool find_timer_ = false;  // a search or replacement is outstanding
   bool find_cancelled_ = false;
   FindState find_result_ = FindState::Invalid;
   bool replace_dialog_ = false;

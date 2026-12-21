@@ -26,7 +26,7 @@ namespace markdow::app {
 namespace {
 
 constexpr UINT_PTR kOpenTimer = 2;
-constexpr UINT_PTR kFindTimer = 1;
+constexpr UINT_PTR kTaskTimer = 1;
 constexpr uint64_t kFindSnapshotBytes = 72ull << 20;
 constexpr wchar_t kClass[] = L"markdow.main";
 constexpr wchar_t kAppName[] = L"markdow";
@@ -78,6 +78,8 @@ HMENU build_menu() {
   ::AppendMenuW(edit, MF_STRING, ID_EDIT_FIND_PREV, L"查找上一个(&V)\tShift+F3");
   ::AppendMenuW(edit, MF_STRING, ID_EDIT_GOTO, L"转到行(&G)…\tCtrl+G");
   HMENU view = ::CreatePopupMenu();
+  ::AppendMenuW(view, MF_STRING, ID_VIEW_READING, L"阅读模式(&M)\tCtrl+/");
+  ::AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
   ::AppendMenuW(view, MF_STRING | MF_CHECKED, ID_VIEW_WRAP, L"自动换行(&W)");
   ::AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
   ::AppendMenuW(view, MF_STRING, ID_VIEW_ZOOM_IN, L"放大(&I)\tCtrl+滚轮");
@@ -112,6 +114,8 @@ HACCEL build_accelerators() {
       {FVIRTKEY | FSHIFT, VK_F3, ID_EDIT_FIND_PREV},
       {FVIRTKEY | FCONTROL, 'G', ID_EDIT_GOTO},
       {FVIRTKEY | FCONTROL, '0', ID_VIEW_ZOOM_RESET},
+      {FVIRTKEY | FCONTROL, VK_OEM_2, ID_VIEW_READING},
+      {FVIRTKEY | FCONTROL, VK_DIVIDE, ID_VIEW_READING},
       {FVIRTKEY | FCONTROL, VK_NUMPAD0, ID_VIEW_ZOOM_RESET},
   };
   return ::CreateAcceleratorTableW(a, static_cast<int>(std::size(a)));
@@ -243,6 +247,10 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
     } else if (fr->Flags & (FR_FINDNEXT | FR_REPLACE | FR_REPLACEALL)) {
       cancel_find();
       if (opening_ || !find_dlg_) return 0;
+      if (reading_) {
+        ::MessageBeep(MB_ICONWARNING);
+        return 0;
+      }
       // Notifications can round-trip through ANSI on some systems. Use the live Unicode controls.
       const bool replace = (fr->Flags & (FR_REPLACE | FR_REPLACEALL)) != 0;
       const auto field = [&](int id, auto& buffer) {
@@ -320,7 +328,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       return 0;
     case WM_TIMER:
       if (w == kOpenTimer) pump_open();
-      if (w == kFindTimer) pump_find();
+      if (w == kTaskTimer) pump_tasks();
       return 0;
     case WM_KEYDOWN:
       on_key(w);
@@ -425,6 +433,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
     case WM_CLOSE:
       cancel_open();
       cancel_find();
+      cancel_reading();
       if (confirm_discard()) {
         clear_drafts();
         ::DestroyWindow(hwnd_);
@@ -444,8 +453,8 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
     case WM_DESTROY:
       ::KillTimer(hwnd_, kOpenTimer);
       opening_.reset();
-      if (find_timer_) ::KillTimer(hwnd_, kFindTimer);
-      find_timer_ = false;
+      if (task_timer_) ::KillTimer(hwnd_, kTaskTimer);
+      task_timer_ = find_timer_ = reading_pending_ = false;
       tasks_.reset();
       ::PostQuitMessage(exit_code_);
       return 0;
@@ -475,6 +484,11 @@ void MainWindow::update_title() {
     t = file_name(pending_path_) + (preview_ ? L" - 只读预览，Esc 取消 - " : L" - 正在打开，Esc 取消 - ") + kAppName;
   else if (replacing_ && find_timer_ && !find_cancelled_)
     t = L"正在替换，Esc 取消 - " + t;
+  else if (reading_)
+    t = (editor_->dirty() ? L"*" : L"") + document_name() + L" - 阅读模式 - " + kAppName;
+  else if (reading_pending_ && !reading_cancelled_)
+    t = L"正在生成阅读视图，Esc 取消 - " + t;
+  if (reading_) view_.set_reading_status(reading_status());
   ::SetWindowTextW(hwnd_, t.c_str());
 }
 
@@ -523,7 +537,10 @@ void MainWindow::on_key(WPARAM vk) {
   Editor& e = displayed();
   bool vertical = false;
   switch (vk) {
-    case VK_ESCAPE: cancel_find(); return;
+    case VK_ESCAPE:
+      cancel_find();
+      cancel_reading();
+      return;
     case VK_LEFT: ctrl ? e.move_word_left(shift) : e.move_left(shift); break;
     case VK_RIGHT: ctrl ? e.move_word_right(shift) : e.move_right(shift); break;
     case VK_UP:
@@ -547,9 +564,14 @@ void MainWindow::on_key(WPARAM vk) {
     }
     case VK_HOME: ctrl ? e.move_doc_start(shift) : e.move_line_start(shift); break;
     case VK_END: ctrl ? e.move_doc_end(shift) : e.move_line_end(shift); break;
-    case VK_DELETE: e.delete_forward(); break;
+    case VK_DELETE:
     case VK_BACK:
-      if (e.backspace() == EditResult::NoChange) ::MessageBeep(MB_OK);
+      if (reading_) {
+        ::MessageBeep(MB_ICONWARNING);
+        return;
+      }
+      if (vk == VK_DELETE) e.delete_forward();
+      else if (e.backspace() == EditResult::NoChange) ::MessageBeep(MB_OK);
       break;
     default:
       return;
@@ -559,7 +581,7 @@ void MainWindow::on_key(WPARAM vk) {
 }
 
 void MainWindow::on_char(wchar_t ch) {
-  if (opening_) {
+  if (opening_ || reading_) {
     if (ch >= 0x20 || ch == L'\r' || ch == L'\t') ::MessageBeep(MB_ICONWARNING);
     return;
   }
@@ -598,6 +620,14 @@ void MainWindow::on_command(int id) {
   // Cancel before a modal command can run a nested message loop.
   cancel_find();
   Editor& e = *editor_;
+  if (reading_) {
+    switch (id) {
+      case ID_EDIT_UNDO: case ID_EDIT_REDO: case ID_EDIT_CUT: case ID_EDIT_PASTE: case ID_EDIT_FIND:
+      case ID_EDIT_REPLACE: case ID_EDIT_FIND_NEXT: case ID_EDIT_FIND_PREV: case ID_EDIT_GOTO:
+        ::MessageBeep(MB_ICONWARNING);  // reading text is not a second editable document
+        return;
+    }
+  }
   switch (id) {
     case ID_FILE_NEW: cmd_new(); break;
     case ID_FILE_OPEN: cmd_open(); break;
@@ -610,7 +640,7 @@ void MainWindow::on_command(int id) {
     case ID_EDIT_CUT: cmd_copy(true); break;
     case ID_EDIT_COPY: cmd_copy(false); return;
     case ID_EDIT_PASTE: cmd_paste(); break;
-    case ID_EDIT_SELECT_ALL: e.select_all(); after_edit(false); return;
+    case ID_EDIT_SELECT_ALL: displayed().select_all(); after_edit(false); return;
     case ID_EDIT_FIND: cmd_find_dialog(); return;
     case ID_EDIT_REPLACE: cmd_find_dialog(true); return;
     case ID_EDIT_FIND_NEXT: cmd_find_next(true); return;
@@ -624,8 +654,9 @@ void MainWindow::on_command(int id) {
     case ID_VIEW_ZOOM_IN: view_.zoom(1); break;
     case ID_VIEW_ZOOM_OUT: view_.zoom(-1); break;
     case ID_VIEW_ZOOM_RESET: view_.zoom(0); break;
+    case ID_VIEW_READING: cmd_reading(); return;
     case ID_HELP_ABOUT: {
-      message(L"markdow " MARKDOW_VERSION_W L"（" MARKDOW_COMMIT_W L"）\n\n面向超大文档的原生 Markdown 编辑器。\n首版内测：源码编辑。\n\n本地草稿以明文保存在 %LOCALAPPDATA%\\markdow\\recovery。\n原文件仍需手动保存。",
+      message(L"markdow " MARKDOW_VERSION_W L"（" MARKDOW_COMMIT_W L"）\n\n面向超大文档的原生 Markdown 编辑器。\n首版内测：源码编辑与只读阅读模式。\n\n本地草稿以明文保存在 %LOCALAPPDATA%\\markdow\\recovery。\n原文件仍需手动保存。",
               MB_ICONINFORMATION);
       return;
     }
@@ -694,6 +725,7 @@ void MainWindow::sync_draft() {
 }
 
 void MainWindow::check_drafts(bool startup) try {
+  leave_reading();
   if (!journal_) return;
   auto ids = platform::DraftFile::list(draft_root_);
   if (!ids) {
@@ -788,6 +820,7 @@ bool MainWindow::confirm_discard() {
 }
 
 void MainWindow::cmd_new() {
+  leave_reading();
   if (!confirm_discard()) return;
   editor_->new_document();
   clear_drafts();
@@ -918,6 +951,7 @@ void MainWindow::pump_open() {
 bool MainWindow::load(const std::wstring& path) {
   if (opening_) return false;
   cancel_find();
+  leave_reading();
   high_surrogate_ = 0;
   if (dragging_) ::ReleaseCapture();
   dragging_ = false;
@@ -1058,12 +1092,13 @@ bool MainWindow::save_to(const std::wstring& path) {
 // ---- clipboard ---------------------------------------------------------------------------------
 
 void MainWindow::cmd_copy(bool cut) {
-  if (!editor_->has_selection()) return;
-  if (editor_->sel_end() - editor_->sel_start() > kMaxPasteBytes) {
+  const Editor& shown = displayed();  // reading text in reading mode; cut never gets here then
+  if (!shown.has_selection()) return;
+  if (shown.sel_end() - shown.sel_start() > kMaxPasteBytes) {
     message(L"选区超过 64 MiB，无法放入剪贴板。");
     return;
   }
-  const std::wstring w = to_wide(editor_->selected_text());
+  const std::wstring w = to_wide(shown.selected_text());
   if (!::OpenClipboard(hwnd_)) return;
   ::EmptyClipboard();
   HGLOBAL g = ::GlobalAlloc(GMEM_MOVEABLE, (w.size() + 1) * sizeof(wchar_t));
@@ -1186,6 +1221,10 @@ void MainWindow::cancel_find() {
 
 void MainWindow::cmd_find_next(bool forward, std::optional<std::string_view> replacement, bool all) {
   if (opening_) return;
+  if (reading_) {
+    ::MessageBeep(MB_ICONWARNING);
+    return;
+  }
   cancel_find();
   if (find_utf8_.empty()) {
     cmd_find_dialog();
@@ -1207,7 +1246,7 @@ void MainWindow::cmd_find_next(bool forward, std::optional<std::string_view> rep
     message(L"无法启动后台查找或替换，请稍后重试。");
     return;
   }
-  if (!find_timer_ && !::SetTimer(hwnd_, kFindTimer, 15, nullptr)) {
+  if (!start_task_timer()) {
     tasks_->cancel(TaskKind::Search);
     message(L"无法启动查找计时器。");
     return;
@@ -1217,18 +1256,36 @@ void MainWindow::cmd_find_next(bool forward, std::optional<std::string_view> rep
   replacing_ = replacement.has_value();
   replace_all_ = all;
   if (replacing_) update_title();
-  pump_find();
+  pump_tasks();
 }
 
-void MainWindow::pump_find() {
-  if (!find_timer_ || !::IsWindowEnabled(hwnd_) || HIWORD(::GetQueueStatus(QS_INPUT))) return;
+bool MainWindow::start_task_timer() {
+  if (!task_timer_) task_timer_ = ::SetTimer(hwnd_, kTaskTimer, 15, nullptr) != 0;
+  return task_timer_;
+}
+
+// Each terminal event names its kind; the other kind's work stays queued or running.
+void MainWindow::pump_tasks() {
+  if (!task_timer_ || !::IsWindowEnabled(hwnd_) || HIWORD(::GetQueueStatus(QS_INPUT))) return;
   DocumentTasks::Disk disk;
   if (!path_.empty()) disk = platform::file_version(to_utf8(path_));
   const auto event = tasks_->pump(false, disk);
-  if (event.state == TaskState::Started || event.state == TaskState::Working || tasks_->pending()) return;
+  const bool terminal = event.kind && event.state != TaskState::Started && event.state != TaskState::Working;
+  const bool reading_done = reading_pending_ && terminal && *event.kind == TaskKind::Parse;
+  const bool find_done = find_timer_ && !tasks_->busy(TaskKind::Search);
+  if (reading_done) reading_pending_ = false;
+  if (find_done) find_timer_ = false;
+  // Stop polling before a handler can show a message box and run a nested message loop.
+  if (!find_timer_ && !reading_pending_) {
+    ::KillTimer(hwnd_, kTaskTimer);
+    task_timer_ = false;
+  }
+  if (reading_done) finish_reading(event);
+  // A search dropped while queued has no event of its own; only a cancelled one is dropped that way.
+  if (find_done) finish_find(terminal && *event.kind == TaskKind::Search ? event : TaskEvent{TaskState::Cancelled});
+}
 
-  ::KillTimer(hwnd_, kFindTimer);
-  find_timer_ = false;
+void MainWindow::finish_find(const TaskEvent& event) {
   if (find_cancelled_) return;
   if (replacing_) {
     update_title();
@@ -1300,6 +1357,132 @@ void MainWindow::cmd_goto_line() {
   }
   view_.reset_preferred_x();
   after_edit();
+}
+
+// ---- reading mode (MKD-23) ---------------------------------------------------------------------
+
+std::wstring MainWindow::reading_status() const {
+  return std::wstring(L"  阅读模式（只读）    |    Ctrl+/ 返回源码    |    ") +
+         (editor_->dirty() ? L"源码已修改，未保存" : L"源码未修改");
+}
+
+void MainWindow::cmd_reading() {
+  if (reading_) return leave_reading();
+  if (reading_pending_) return cancel_reading();
+  request_reading();
+}
+
+void MainWindow::request_reading() {
+  try {
+    if (!tasks_) tasks_.emplace(*editor_, kFindSnapshotBytes);
+    const DocumentTasks::Disk saved = path_.empty() ? std::nullopt : DocumentTasks::Disk(saved_disk_);
+    reading_result_.reset();
+    reading_revision_ = editor_->revision();
+    const bool queued = tasks_->request(
+        TaskKind::Parse, saved, [this](const ByteSource& source, const std::atomic_bool& stop) -> DocumentTasks::Publish {
+          auto reading = md::make_reading(source, stop);
+          auto runs = reading ? md::style_runs(*reading, stop)
+                              : std::expected<std::vector<md::StyleRun>, md::Error>(std::unexpected(reading.error()));
+          return [this, r = ReadingResult{std::move(reading), std::move(runs)}]() mutable noexcept {
+            reading_result_.emplace(std::move(r));
+          };
+        });
+    if (!queued || !start_task_timer()) {
+      tasks_->cancel(TaskKind::Parse);
+      message(L"无法启动阅读视图，请稍后重试。");
+      return;
+    }
+  } catch (const std::exception&) {
+    message(L"无法启动阅读视图，请稍后重试。");
+    return;
+  }
+  reading_pending_ = true;
+  reading_cancelled_ = false;
+  update_title();
+  pump_tasks();
+}
+
+void MainWindow::cancel_reading() {
+  if (!reading_pending_ || reading_cancelled_) return;
+  reading_cancelled_ = true;  // Keep polling until the worker has returned the snapshot.
+  tasks_->cancel(TaskKind::Parse);
+  update_title();
+}
+
+void MainWindow::finish_reading(const TaskEvent& event) {
+  const bool cancelled = reading_cancelled_;
+  reading_cancelled_ = false;
+  update_title();
+  if (cancelled || event.state == TaskState::Cancelled) {
+    reading_result_.reset();
+    return;
+  }
+  switch (event.state) {
+    case TaskState::Published: enter_reading(); return;
+    case TaskState::Stale:
+      // Edits made while it ran: start again on the new text. Otherwise the file on disk moved on.
+      if (editor_->revision() != reading_revision_) return request_reading();
+      message(L"文件在磁盘上已变化或无法核对，已停止生成阅读视图。");
+      return;
+    case TaskState::SnapshotFailed:
+      message(event.error == SnapshotError::BudgetExceeded ? L"文档超过阅读模式的内存预算，已保持源码模式。"
+                                                         : L"无法创建阅读快照，请稍后重试。");
+      return;
+    default: message(L"生成阅读视图失败，已保持源码模式。"); return;
+  }
+}
+
+void MainWindow::enter_reading() {
+  if (!reading_result_) {
+    message(L"生成阅读视图失败，已保持源码模式。");
+    return;
+  }
+  auto result = std::move(*reading_result_);
+  reading_result_.reset();
+  const auto error = !result.reading ? result.reading.error() : !result.runs ? result.runs.error() : md::Error::None;
+  switch (error) {
+    case md::Error::None: break;
+    case md::Error::Cancelled: return;
+    case md::Error::Limit: message(L"文档超过阅读模式的 8 MiB 正文或结构上限，已保持源码模式。"); return;
+    case md::Error::InvalidText: message(L"文档含有无法解析的文字，已保持源码模式。"); return;
+    case md::Error::ReadFailed: message(L"读取文档失败，已保持源码模式。"); return;
+    default: message(L"内存不足，无法生成阅读视图。"); return;
+  }
+  try {
+    auto doc = std::make_unique<Editor>([] { return std::make_unique<PieceTree>(); });
+    if (!doc->open(memory_source(std::move(result.reading->text)))) {
+      message(L"无法显示阅读正文，已保持源码模式。");
+      return;
+    }
+    reading_runs_ = std::move(*result.runs);
+    reading_ = std::move(doc);
+  } catch (const std::bad_alloc&) {
+    message(L"内存不足，无法生成阅读视图。");
+    return;
+  }
+  source_line_ = view_.top_line();
+  source_row_ = view_.top_row();
+  view_.set_editor(reading_.get());
+  view_.set_reading(reading_runs_, reading_status());
+  view_.scroll_to_line(0);
+  view_.reset_preferred_x();
+  ::CheckMenuItem(::GetMenu(hwnd_), ID_VIEW_READING, MF_CHECKED);
+  after_edit(false);
+}
+
+void MainWindow::leave_reading() {
+  cancel_reading();
+  if (!reading_) return;
+  view_.set_source();
+  view_.set_editor(editor_.get());
+  view_.scroll_to_line(source_line_, source_row_);
+  view_.reset_preferred_x();
+  reading_.reset();
+  reading_runs_.clear();
+  if (dragging_) ::ReleaseCapture();
+  dragging_ = false;
+  ::CheckMenuItem(::GetMenu(hwnd_), ID_VIEW_READING, MF_UNCHECKED);
+  after_edit(false);
 }
 
 // ---- self-test (ADR-0005 §7) ---------------------------------------------------------------------
@@ -1383,6 +1566,12 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     log << "FAIL " << line << " :: " << what << "\n";
   };
   bool hold_messages = false;
+  auto await_reading = [&] {
+    hold_messages = false;
+    const auto start = ::GetTickCount64();
+    while (reading_pending_ && ::GetTickCount64() - start < 10000) pump(10);
+    if (reading_pending_) fail("reading view did not finish");
+  };
   auto await_find = [&] {
     hold_messages = false;
     const auto start = ::GetTickCount64();
@@ -1603,12 +1792,45 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
           ::TranslateMessage(&input);
           ::DispatchMessageW(&input);
         }
-        pump_find();
+        pump_tasks();
       }
       while (tasks_ && !tasks_->ready() && ::GetTickCount64() - start < 5000) ::Sleep(1);
       if (!tasks_ || !tasks_->ready()) fail("no result waiting to be published");
     } else if (cmd == "await-find") {
       await_find();
+    } else if (cmd == "reading" || cmd == "begin-reading") {
+      last_message_.clear();
+      ::SendMessageW(hwnd_, WM_COMMAND, ID_VIEW_READING, 0);
+      if (cmd == "reading") await_reading();
+      else hold_messages = true;
+    } else if (cmd == "await-reading") {
+      await_reading();
+    } else if (cmd == "expect-mode") {
+      const std::string mode = reading_ ? "reading" : "source";
+      if (mode != arg) fail("mode is " + mode);
+    } else if (cmd == "expect-shown") {
+      const std::string got = displayed().buffer().read(0, displayed().buffer().size());
+      if (got != arg) fail("shown text is '" + got + "'");
+    } else if (cmd == "expect-status") {
+      ::InvalidateRect(hwnd_, nullptr, FALSE);
+      pump(50);
+      if (view_.last_status().find(to_wide(arg)) == std::wstring::npos) fail("status is '" + to_utf8(view_.last_status()) + "'");
+    } else if (cmd == "expect-format") {  // "expect-format <shown text>|bold,italic,strike,underline,mono,dim,large"
+      ::InvalidateRect(hwnd_, nullptr, FALSE);
+      pump(50);
+      const auto bar = arg.find('|');
+      const std::string shown = displayed().buffer().read(0, displayed().buffer().size());
+      const auto at = shown.find(arg.substr(0, bar));
+      const auto f = at == std::string::npos ? TextView::Format{} : view_.format_at(at);
+      if (!f.found) fail("text not painted");
+      std::stringstream wanted(arg.substr(bar + 1));
+      for (std::string attr; std::getline(wanted, attr, ',');) {
+        const bool have = attr == "bold" ? f.bold : attr == "italic" ? f.italic : attr == "strike" ? f.strike
+                        : attr == "underline" ? f.underline : attr == "mono" ? f.mono : attr == "dim" ? f.dim
+                        : attr == "large" ? f.large || !view_.precise() : false;
+        if (attr == "large" && !view_.precise()) log << "note large not checked: imprecise layout\n";
+        if (!have) fail("missing " + attr);
+      }
     } else if (cmd == "goto") {
       if (!editor_->goto_line(std::stoull(arg))) fail("goto failed");
       after_edit();

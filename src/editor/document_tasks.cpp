@@ -126,7 +126,10 @@ size_t DocumentTasks::pending() const {
   return count;
 }
 
-bool DocumentTasks::busy(TaskKind) const { return false; }
+bool DocumentTasks::busy(TaskKind kind) const {
+  const auto index = static_cast<size_t>(kind);
+  return (index < pending_.size() && pending_[index]) || (active_ && active_->kind == kind);
+}
 
 bool DocumentTasks::ready() const { return phase_.load() == Phase::Ready; }
 

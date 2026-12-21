@@ -1,6 +1,9 @@
 #pragma once
 
 #include <expected>
+#include <span>
+#include <vector>
+
 #include "markdown/parser.hpp"
 
 namespace markdow::md {
