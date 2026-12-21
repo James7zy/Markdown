@@ -1,6 +1,7 @@
 #pragma once
 
 #include <expected>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -35,4 +36,11 @@ std::expected<std::vector<StyleRun>, Error> style_runs(const Reading& reading, c
                                                        uint32_t max_runs = 1u << 20);
 // The runs that start in [begin, end), e.g. one line's runs.
 std::span<const StyleRun> runs_in(std::span<const StyleRun> runs, uint32_t begin, uint32_t end);
+
+// The innermost link node whose visible text contains offset, i.e. begin <= offset < end.
+std::optional<uint32_t> link_at(const Reading& reading, uint32_t offset);
+// The heading node whose GitHub-style anchor equals anchor with ASCII letters lowered. Anchors lower ASCII letters,
+// turn spaces into '-', drop ASCII and common CJK punctuation, keep other text, '-' and '_', and number repeats
+// "-1", "-2" in document order.
+std::optional<uint32_t> heading_for_anchor(const Reading& reading, std::string_view anchor);
 }  // namespace markdow::md

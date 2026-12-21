@@ -169,3 +169,60 @@ TEST(reading_style_runs_cover_the_prefix_of_every_table_line) {
                                                  {11, 21, Kind::Quote}, {11, 21, Kind::Table},
                                                  {22, 31, Kind::Quote}, {22, 31, Kind::Table}}));
 }
+
+namespace {
+std::vector<uint32_t> nodes_of(const Reading& r, Kind kind) {
+  std::vector<uint32_t> out;
+  for (uint32_t i = 0; i < r.source.nodes.size(); ++i)
+    if (r.source.nodes[i].kind == kind) out.push_back(i);
+  return out;
+}
+}  // namespace
+
+TEST(reading_link_at_finds_the_innermost_link_under_an_offset) {
+  const auto r = make_reading(*memory_source("前[**粗**链](a)[乙](b) 后\n\n- [项](c)\n\n> [引](d)\n\n[]()"), running);
+  CHECK(r);
+  if (!r) return;
+  CHECK_EQ(r->text, "前粗链乙 后\n\n• 项\n\n│ 引\n\n");
+  const auto links = nodes_of(*r, Kind::Link);
+  CHECK_EQ(links.size(), 5u);
+  if (links.size() != 5) return;
+  using O = std::optional<uint32_t>;
+  CHECK(link_at(*r, 0) == O{});
+  CHECK(link_at(*r, 3) == O{links[0]});
+  CHECK(link_at(*r, 6) == O{links[0]});
+  CHECK(link_at(*r, 8) == O{links[0]});
+  CHECK(link_at(*r, 9) == O{links[1]});
+  CHECK(link_at(*r, 11) == O{links[1]});
+  CHECK(link_at(*r, 12) == O{});
+  CHECK(link_at(*r, 21) == O{});
+  CHECK(link_at(*r, 22) == O{links[2]});
+  CHECK(link_at(*r, 31) == O{links[3]});
+  CHECK(link_at(*r, 36) == O{});
+  CHECK(link_at(*r, 1000) == O{});
+  // A picture inside a link belongs to that link.
+  const auto pic = make_reading(*memory_source("[![图](p)](u)"), running);
+  CHECK(pic && link_at(*pic, 1) == O{nodes_of(*pic, Kind::Link).at(0)});
+}
+
+TEST(reading_heading_for_anchor_follows_github_slugs) {
+  const auto r = make_reading(*memory_source("# Hello, World!\n\n## 你好，世界\n\n# Hello World\n\n### A_b-c  d\n\n"
+                                             "# hello world\n\n# `代码` 与 **粗**\n\n正文"),
+                              running);
+  CHECK(r);
+  if (!r) return;
+  const auto h = nodes_of(*r, Kind::Heading);
+  CHECK_EQ(h.size(), 6u);
+  if (h.size() != 6) return;
+  using O = std::optional<uint32_t>;
+  CHECK(heading_for_anchor(*r, "hello-world") == O{h[0]});
+  CHECK(heading_for_anchor(*r, "你好世界") == O{h[1]});
+  CHECK(heading_for_anchor(*r, "hello-world-1") == O{h[2]});
+  CHECK(heading_for_anchor(*r, "a_b-c--d") == O{h[3]});
+  CHECK(heading_for_anchor(*r, "hello-world-2") == O{h[4]});
+  CHECK(heading_for_anchor(*r, "代码-与-粗") == O{h[5]});
+  CHECK(heading_for_anchor(*r, "Hello-World") == O{h[0]});
+  CHECK(heading_for_anchor(*r, "hello-world-3") == O{});
+  CHECK(heading_for_anchor(*r, "正文") == O{});
+  CHECK(heading_for_anchor(*r, "") == O{});
+}

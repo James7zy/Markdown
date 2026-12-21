@@ -551,6 +551,49 @@ type y
 expect-dirty 1
 answer no
 cmd new
+# Links: Ctrl+click or Enter, never a plain click; the web asks first (MKD-23 4a)
+type # 目标\n\n[网](https://example.org/a?b=1) [锚](#目标) [坏](javascript:alert(1)) [外](../x.md) [文](other.md) [缺](#无此)
+reading
+expect-mode reading
+expect-status Ctrl+单击或回车打开链接
+click 网
+expect-launch none
+expect-no-message
+answer no
+ctrl-click 网
+expect-message https://example.org/a?b=1
+expect-launch none
+answer yes
+ctrl-click 网
+expect-launch https://example.org/a?b=1
+answer no
+click 锚
+key return
+expect-caret-at 目标
+expect-mode reading
+ctrl-click 坏
+expect-message 不允许
+expect-launch none
+ctrl-click 外
+expect-message 目录之外
+ctrl-click 文
+expect-message 尚未保存
+ctrl-click 缺
+expect-message 找不到标题
+click 目标
+key return
+expect-launch none
+reading
+expect-mode source
+expect-text # 目标\n\n[网](https://example.org/a?b=1) [锚](#目标) [坏](javascript:alert(1)) [外](../x.md) [文](other.md) [缺](#无此)
+expect-dirty 1
+saveas @DIR@/out/links.md
+reading
+ctrl-click 文
+expect-message 暂不支持
+expect-launch none
+reading
+cmd new
 # End MKD-23 reading mode
 # MKD-50 background find
 new

@@ -290,4 +290,7 @@ std::span<const StyleRun> runs_in(std::span<const StyleRun> runs, uint32_t begin
   const auto last = std::ranges::lower_bound(first, runs.end(), end, {}, &StyleRun::begin);
   return {first, last};
 }
+std::optional<uint32_t> link_at(const Reading&, uint32_t) { return std::nullopt; }
+
+std::optional<uint32_t> heading_for_anchor(const Reading&, std::string_view) { return std::nullopt; }
 }  // namespace markdow::md
