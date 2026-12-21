@@ -2,17 +2,38 @@
 
 #include <algorithm>
 #include <charconv>
+#include <iterator>
+#include <utility>
 
 namespace markdow::md {
 namespace {
 constexpr std::string_view kRule = "────────────────";
 
+// East Asian Wide and Fullwidth ranges of Unicode 15 (EastAsianWidth.txt), merged where adjacent; emoji
+// with default emoji presentation are W there too.
+constexpr std::pair<uint32_t, uint32_t> kWide[] = {
+    {0x1100, 0x115F},   {0x231A, 0x231B},   {0x2329, 0x232A},   {0x23E9, 0x23EC},   {0x23F0, 0x23F0},
+    {0x23F3, 0x23F3},   {0x25FD, 0x25FE},   {0x2614, 0x2615},   {0x2648, 0x2653},   {0x267F, 0x267F},
+    {0x2693, 0x2693},   {0x26A1, 0x26A1},   {0x26AA, 0x26AB},   {0x26BD, 0x26BE},   {0x26C4, 0x26C5},
+    {0x26CE, 0x26CE},   {0x26D4, 0x26D4},   {0x26EA, 0x26EA},   {0x26F2, 0x26F3},   {0x26F5, 0x26F5},
+    {0x26FA, 0x26FA},   {0x26FD, 0x26FD},   {0x2705, 0x2705},   {0x270A, 0x270B},   {0x2728, 0x2728},
+    {0x274C, 0x274C},   {0x274E, 0x274E},   {0x2753, 0x2755},   {0x2757, 0x2757},   {0x2795, 0x2797},
+    {0x27B0, 0x27B0},   {0x27BF, 0x27BF},   {0x2B1B, 0x2B1C},   {0x2B50, 0x2B50},   {0x2B55, 0x2B55},
+    {0x2E80, 0x303E},   {0x3041, 0x33FF},   {0x3400, 0x4DBF},   {0x4E00, 0x9FFF},   {0xA000, 0xA4CF},
+    {0xA960, 0xA97F},   {0xAC00, 0xD7A3},   {0xF900, 0xFAFF},   {0xFE10, 0xFE19},   {0xFE30, 0xFE6F},
+    {0xFF00, 0xFF60},   {0xFFE0, 0xFFE6},   {0x16FE0, 0x18CFF}, {0x1B000, 0x1B2FF}, {0x1F004, 0x1F004},
+    {0x1F0CF, 0x1F0CF}, {0x1F18E, 0x1F18E}, {0x1F191, 0x1F19A}, {0x1F200, 0x1F2FF}, {0x1F300, 0x1F320},
+    {0x1F32D, 0x1F335}, {0x1F337, 0x1F37C}, {0x1F37E, 0x1F393}, {0x1F3A0, 0x1F3CA}, {0x1F3CF, 0x1F3D3},
+    {0x1F3E0, 0x1F3F0}, {0x1F3F4, 0x1F3F4}, {0x1F3F8, 0x1F43E}, {0x1F440, 0x1F440}, {0x1F442, 0x1F4FC},
+    {0x1F4FF, 0x1F53D}, {0x1F54B, 0x1F54E}, {0x1F550, 0x1F567}, {0x1F57A, 0x1F57A}, {0x1F595, 0x1F596},
+    {0x1F5A4, 0x1F5A4}, {0x1F5FB, 0x1F64F}, {0x1F680, 0x1F6C5}, {0x1F6CC, 0x1F6CC}, {0x1F6D0, 0x1F6D2},
+    {0x1F6D5, 0x1F6D7}, {0x1F6DC, 0x1F6DF}, {0x1F6EB, 0x1F6EC}, {0x1F6F4, 0x1F6FC}, {0x1F7E0, 0x1F7EB},
+    {0x1F7F0, 0x1F7F0}, {0x1F90C, 0x1F93A}, {0x1F93C, 0x1F945}, {0x1F947, 0x1F9FF}, {0x1FA70, 0x1FAFF},
+    {0x20000, 0x3FFFD}};
+
 bool wide(uint32_t c) {
-  return (c >= 0x1100 && c <= 0x115F) || (c >= 0x2E80 && c <= 0x303E) || (c >= 0x3041 && c <= 0x33FF) ||
-         (c >= 0x3400 && c <= 0x4DBF) || (c >= 0x4E00 && c <= 0x9FFF) || (c >= 0xA000 && c <= 0xA4CF) ||
-         (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFE30 && c <= 0xFE4F) ||
-         (c >= 0xFF00 && c <= 0xFF60) || (c >= 0xFFE0 && c <= 0xFFE6) || (c >= 0x1F300 && c <= 0x1F64F) ||
-         (c >= 0x1F900 && c <= 0x1F9FF) || (c >= 0x20000 && c <= 0x3FFFD);
+  const auto it = std::ranges::upper_bound(kWide, c, {}, &std::pair<uint32_t, uint32_t>::first);
+  return it != std::begin(kWide) && c <= std::prev(it)->second;
 }
 
 // Display columns of valid UTF-8: East Asian wide characters and pictographs take two.
@@ -72,9 +93,15 @@ struct Writer {
   void siblings(uint32_t first, uint32_t end, Sep separator, bool ordered = false, uint32_t number = 0) {
     for (auto i = first; i < end; i = out.source.nodes[i].next) {
       if (stop.load(std::memory_order_relaxed)) throw Error::Cancelled;
-      if (i != first && separator == Sep::Line) newline();
-      if (i != first && separator == Sep::Block) blank_line();
       const auto& n = out.source.nodes[i];
+      // An empty code line keeps the bars of its quotes but no trailing space.
+      if (i != first && separator == Sep::Line && n.kind == Kind::CodeLine && n.content.begin == n.content.end) {
+        append("\n");
+        append(std::string_view(prefix).substr(0, prefix.find_last_not_of(' ') + 1));
+      } else if (i != first && separator == Sep::Line) {
+        newline();
+      }
+      if (i != first && separator == Sep::Block) blank_line();
       const auto begin = position();
       using K = Kind;
       switch (n.kind) {
@@ -226,8 +253,15 @@ std::expected<std::vector<StyleRun>, Error> style_runs(const Reading& reading, c
       default:
         continue;
     }
+    auto [begin, end] = reading.visible[i];
+    // A table's first line starts after a quote or item prefix; widen it to the line start like its other lines,
+    // so every row is fixed-pitch from the same x.
+    if (node.kind == K::Table && begin < end) {
+      const auto lf = text.substr(0, begin).rfind('\n');
+      begin = lf == std::string_view::npos ? 0 : static_cast<uint32_t>(lf) + 1;
+    }
     // Only this node's own bytes are searched, so a long line is never rescanned per node.
-    for (auto [begin, end] = reading.visible[i]; begin < end;) {
+    while (begin < end) {
       const auto lf = text.substr(begin, end - begin).find('\n');
       const uint32_t part = lf == std::string_view::npos ? end : begin + static_cast<uint32_t>(lf);
       if (part > begin) {
