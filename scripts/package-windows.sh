@@ -21,15 +21,24 @@ XVFB=$TC/root/usr/bin/Xvfb
 VERSION=$(sed -n 's/^project(markdow VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
 [[ -n "$VERSION" ]] || fail "no project version in CMakeLists.txt"
 # A delivered version stays byte-for-byte: testers check it against its SHA-256 list and roll back to it.
-if [[ -f dist/markdow-$VERSION-SHA256SUMS.txt && "${MARKDOW_REPACK:-}" != 1 ]]; then
-  fail "dist already holds the $VERSION packages; raise the version in CMakeLists.txt (MARKDOW_REPACK=1 rebuilds them)"
-fi
+for f in setup.exe portable.zip SHA256SUMS.txt; do
+  if [[ -e dist/markdow-$VERSION-$f && "${MARKDOW_REPACK:-}" != 1 ]]; then
+    fail "dist already holds markdow-$VERSION-$f; raise the version in CMakeLists.txt (MARKDOW_REPACK=1 rebuilds it)"
+  fi
+done
+# About and crash records name the commit, so the package must be built from exactly that commit.
+inputs=(src packaging scripts cmake CMakeLists.txt)
+git diff --quiet HEAD -- "${inputs[@]}" || fail "uncommitted changes in the build inputs; commit them first"
+[[ -z "$(git ls-files --others --exclude-standard -- "${inputs[@]}")" ]] || fail "untracked files in the build inputs"
 scripts/build-windows.sh >/dev/null
+commit=$(git rev-parse --short HEAD)
+grep -q "MARKDOW_COMMIT_STR \"$commit\"" build-win/generated/app/win32/version.h || fail "the build is not stamped $commit"
 stage=build-win/stage
-rm -rf "$stage" && mkdir -p "$stage" dist
+out=build-win/release  # moved into dist/ only after every check passed
+rm -rf "$stage" "$out" && mkdir -p "$stage" "$out"
 cp build-win/markdow.exe packaging/windows/内测说明.txt src/app/win32/markdow.ico "$stage/"
-setup=dist/markdow-$VERSION-setup.exe
-portable=dist/markdow-$VERSION-portable.zip
+setup=$out/markdow-$VERSION-setup.exe
+portable=$out/markdow-$VERSION-portable.zip
 "$MAKENSIS" -V2 -DVERSION="$VERSION" -DSRCDIR="$(realpath "$stage")" -DOUTFILE="$(realpath -m "$setup")" \
   packaging/windows/installer.nsi >/dev/null || fail "makensis failed"
 python3 scripts/check-windows-version.py "$VERSION" "$stage/markdow.exe" "$setup"
@@ -185,6 +194,10 @@ if reg_has 'HKCU\Software\Classes\.markdown'; then fail "uninstall left the .mar
 reg_has 'HKCU\Software\Classes\.md\OpenWithProgids' other.md || fail "uninstall removed another program's .md entry"
 [[ "$(reg_default 'HKCU\Software\Classes\.md')" == other.md ]] || fail "uninstall changed the default program for .md"
 
-(cd dist && sha256sum "markdow-$VERSION-portable.zip" "markdow-$VERSION-setup.exe" >"markdow-$VERSION-SHA256SUMS.txt")
+(cd "$out" && sha256sum "markdow-$VERSION-portable.zip" "markdow-$VERSION-setup.exe" >"markdow-$VERSION-SHA256SUMS.txt")
+mkdir -p dist
+mv -f "$out"/markdow-"$VERSION"-* dist/
+setup=dist/markdow-$VERSION-setup.exe
+portable=dist/markdow-$VERSION-portable.zip
 ls -l "$setup" "$portable" | awk '{print $5, $9}'
 echo "PASS: Windows packages built and install/uninstall checked under Wine"
