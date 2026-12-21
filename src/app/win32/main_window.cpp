@@ -1409,14 +1409,19 @@ void MainWindow::request_reading() {
         [this, path = path_.empty() ? std::string() : to_utf8(path_)](
             const ByteSource& source, const std::atomic_bool& stop) -> DocumentTasks::Publish {
           // Local pictures of a saved document (ADR-0014, 2026-12-22): at most 64, with 64 MiB of pixels in all.
-          // The remaining pixels bound each decode; 128 attempts bound the reads of failing references.
+          // The remaining pixels bound each decode; 128 loads bound the reads of failing references. A reference the
+          // policy refuses opens no file and does not count.
           std::vector<md::Picture> pictures;
-          uint32_t pixels_left = 16u << 20, attempts = 0;
+          uint32_t pixels_left = 16u << 20, loads = 0;
           const md::FigureRows rows = [&](const md::Document& doc, uint32_t node) -> uint32_t {
-            if (path.empty() || pictures.size() >= 64 || pixels_left == 0 || ++attempts > 128) return 0;
+            if (path.empty() || pictures.size() >= 64 || pixels_left == 0 || loads >= 128) return 0;
             md::ImageLimits limits;
             limits.pixels = std::min(limits.pixels, pixels_left);
             auto picture = win32::load_local_image(doc, node, path, stop, limits);
+            using E = md::ResourceError;
+            if (picture || (picture.error() != E::Blocked && picture.error() != E::OutsideRoot &&
+                            picture.error() != E::InvalidTarget && picture.error() != E::NoDirectory))
+              ++loads;
             if (!picture || picture->bgra.empty() || picture->bgra.size() > pixels_left) return 0;
             pixels_left -= static_cast<uint32_t>(picture->bgra.size());
             const auto size = picture->size;
