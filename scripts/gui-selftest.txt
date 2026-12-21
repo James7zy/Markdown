@@ -420,7 +420,7 @@ reading
 expect-mode reading
 expect-title *未命名 - 阅读模式 - markdow
 expect-status 阅读模式（只读）
-expect-shown 标题\n粗 斜 删 码 链 [图]\n引\ncode
+expect-shown 标题\n\n粗 斜 删 码 链 [图]\n\n│ 引\n\ncode
 expect-format 标题|bold,large
 expect-format 粗|bold
 expect-format 斜|italic
@@ -440,7 +440,7 @@ cmd cut
 cmd undo
 cmd redo
 cmd findnext
-expect-shown 标题\n粗 斜 删 码 链 [图]\n引\ncode
+expect-shown 标题\n\n粗 斜 删 码 链 [图]\n\n│ 引\n\ncode
 expect-text # 标题\n\n**粗** *斜* ~~删~~ `码` [链](u) ![图](p)\n\n> 引\n\n```\ncode\n```
 expect-dirty 1
 key ctrl+home
@@ -449,7 +449,7 @@ cmd copy
 expect-clip 标题
 cmd selectall
 cmd copy
-expect-clip 标题\n粗 斜 删 码 链 [图]\n引\ncode
+expect-clip 标题\n\n粗 斜 删 码 链 [图]\n\n│ 引\n\ncode
 cmd zoomin
 cmd zoomreset
 reading
@@ -466,7 +466,7 @@ begin-reading
 type \n\n末
 await-reading
 expect-mode reading
-expect-shown 标题\n粗 斜 删 码 链 [图]\n引\ncode\n末
+expect-shown 标题\n\n粗 斜 删 码 链 [图]\n\n│ 引\n\ncode\n\n末
 reading
 expect-mode source
 # Esc cancels without a message
@@ -481,7 +481,7 @@ begin-reading
 begin-reading
 await-reading
 expect-mode reading
-expect-shown 标题\n粗 斜 删 码 链 [图]\n引\ncode\n末
+expect-shown 标题\n\n粗 斜 删 码 链 [图]\n\n│ 引\n\ncode\n\n末
 reading
 expect-mode source
 # Cancelling a restart that still waits in the queue ends it (gate-2 recheck)
@@ -521,6 +521,20 @@ expect-mode reading
 cmd new
 expect-mode source
 expect-text
+# Tables and rules are laid out in the reading text
+type |表头|b|\n|-|-|\n|格|x|\n\n---
+reading
+expect-mode reading
+expect-shown 表头 │ b\n─────┼──\n格   │ x\n\n────────────────
+expect-format 表头|bold,mono
+expect-format 格|mono
+expect-format ─────┼|mono
+expect-format ────────────────|dim
+cmd selectall
+cmd copy
+expect-clip 表头 │ b\n─────┼──\n格   │ x\n\n────────────────
+cmd new
+expect-mode source
 # No reading view while a file is still opening
 begin-open @DIR@/preview.md
 begin-reading

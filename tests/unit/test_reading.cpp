@@ -7,6 +7,11 @@ using namespace markdow;
 using namespace markdow::md;
 namespace {
 const std::atomic_bool running{false};
+const std::string kRule = [] {
+  std::string s;
+  for (int i = 0; i < 16; ++i) s += "─";
+  return s;
+}();
 
 bool nested(const Reading& r, size_t i, size_t end, Span parent) {
   while (i < end) {
@@ -47,21 +52,32 @@ void check(std::string input, std::string_view text,
 TEST(reading_visible_ranges_cover_nested_and_repeated_styles) {
   check("", "");
   check("\xef\xbb\xbf# 猫🙂\r\n# 猫🙂\r\n\r\n> **粗 *斜* 体** ~~旧~~\r\n> 换  \r\n> 行",
-        "猫🙂\n猫🙂\n粗 斜 体 旧 换\n行",
-        {{Kind::Heading, "猫🙂"}, {Kind::Heading, "猫🙂"}, {Kind::Quote, "粗 斜 体 旧 换\n行"},
+        "猫🙂\n\n猫🙂\n\n│ 粗 斜 体 旧 换\n│ 行",
+        {{Kind::Heading, "猫🙂"}, {Kind::Heading, "猫🙂"}, {Kind::Quote, "│ 粗 斜 体 旧 换\n│ 行"},
          {Kind::Strong, "粗 斜 体"}, {Kind::Emphasis, "斜"}, {Kind::Strike, "旧"},
-         {Kind::SoftBreak, " "}, {Kind::HardBreak, "\n"}});
+         {Kind::SoftBreak, " "}, {Kind::HardBreak, "\n│ "}});
   check("\\*星\\* `*码*` <b>文字</b>\n\n---\n\n```cpp\r\n# a\r\n\r\n  b\r\n```",
-        "*星* *码* <b>文字</b>\n───\n# a\n\n  b",
-        {{Kind::Code, "*码*"}, {Kind::Rule, "───"}, {Kind::CodeBlock, "# a\n\n  b"}});
+        "*星* *码* <b>文字</b>\n\n" + kRule + "\n\n# a\n\n  b",
+        {{Kind::Code, "*码*"}, {Kind::Rule, kRule}, {Kind::CodeBlock, "# a\n\n  b"}});
+}
+
+TEST(reading_blocks_are_spaced_and_nested_lines_carry_prefixes) {
+  check("> ```\n> x\n> y\n> ```\n>\n> 后", "│ x\n│ y\n│\n│ 后",
+        {{Kind::Quote, "│ x\n│ y\n│\n│ 后"}, {Kind::CodeBlock, "x\n│ y"}, {Kind::Paragraph, "后"}});
+  check("- 甲  \n  续\n- 乙", "• 甲\n  续\n• 乙", {{Kind::Item, "• 甲\n  续"}, {Kind::HardBreak, "\n  "}});
+  check("- 甲\n\n  > 引\n- 乙", "• 甲\n  │ 引\n• 乙", {{Kind::Quote, "│ 引"}});
+  check("1. 甲\n\n   段二\n2. 乙", "1. 甲\n   段二\n2. 乙", {{Kind::Paragraph, "甲"}, {Kind::Paragraph, "段二"}});
 }
 
 TEST(reading_list_markers_and_table_columns) {
-  check("8. 一\n8. [x] 二\n   - 子\n   - [ ] 空\n9. 三", "8. 一\n9. ☑ 二\n• 子\n☐ 空\n10. 三",
-        {{Kind::Item, "8. 一"}, {Kind::Task, "9. ☑ 二\n• 子\n☐ 空"}, {Kind::BulletList, "• 子\n☐ 空"}});
-  check("|甲|乙|丙|\n|:-|:-:|-:|\n|*A*||B|\n|C|", "甲\t乙\t丙\nA\t\tB\nC\t\t",
-        {{Kind::Header, "甲\t乙\t丙"}, {Kind::Row, "A\t\tB"}, {Kind::Cell, "A"},
-         {Kind::Cell, ""}, {Kind::Cell, "B"}, {Kind::Row, "C\t\t"}});
+  check("8. 一\n8. [x] 二\n   - 子\n   - [ ] 空\n9. 三", "8. 一\n9. ☑ 二\n     • 子\n     ☐ 空\n10. 三",
+        {{Kind::Item, "8. 一"}, {Kind::Task, "9. ☑ 二\n     • 子\n     ☐ 空"}, {Kind::BulletList, "• 子\n     ☐ 空"}});
+  // Columns are padded to their widest cell by alignment; the last column gets no trailing padding.
+  check("|甲|乙|丙|\n|:-|:-:|-:|\n|*A*||B|\n|C|", "甲 │ 乙 │ 丙\n───┼────┼───\nA  │    │  B\nC  │    │   ",
+        {{Kind::Header, "甲 │ 乙 │ 丙"}, {Kind::Row, "A  │    │  B"}, {Kind::Cell, "A"},
+         {Kind::Cell, ""}, {Kind::Cell, "B"}, {Kind::Row, "C  │    │   "}});
+  check("|a|长|\n|-:|-|\n|一🙂|x|", "   a │ 长\n─────┼───\n一🙂 │ x",
+        {{Kind::Table, "   a │ 长\n─────┼───\n一🙂 │ x"}, {Kind::Header, "   a │ 长"}, {Kind::Cell, "a"}});
 }
 
 TEST(reading_link_and_picture_keep_distinct_labels_and_targets) {
@@ -91,20 +107,20 @@ TEST(reading_style_runs_split_at_line_breaks_with_outer_first) {
       *memory_source("# 题\n\n> **粗 *斜***  \n> ~~删~~ `码` [链](u)\n\n```\na\nb\n```\n\n![图](p) []()"), running);
   CHECK(r);
   if (!r) return;
-  CHECK_EQ(r->text, "题\n粗 斜\n删 码 链\na\nb\n[图] ");
+  CHECK_EQ(r->text, "题\n\n│ 粗 斜\n│ 删 码 链\n\na\nb\n\n[图] ");
   const auto runs = style_runs(*r, running);
   CHECK(runs);
   if (!runs) return;
   using K = Kind;
   const std::vector<StyleRun> expected{
-      {0, 3, K::Heading, 1},  {4, 11, K::Quote},  {4, 11, K::Strong},    {8, 11, K::Emphasis},
-      {12, 23, K::Quote},     {12, 15, K::Strike}, {16, 19, K::Code},     {20, 23, K::Link},
-      {24, 25, K::CodeLine},  {26, 27, K::CodeLine}, {28, 33, K::Image}};
+      {0, 3, K::Heading, 1},  {5, 16, K::Quote},   {9, 16, K::Strong},    {13, 16, K::Emphasis},
+      {17, 32, K::Quote},     {21, 24, K::Strike}, {25, 28, K::Code},     {29, 32, K::Link},
+      {34, 35, K::CodeLine},  {36, 37, K::CodeLine}, {39, 44, K::Image}};
   CHECK(*runs == expected);
-  const auto line = runs_in(*runs, 12, 23);
+  const auto line = runs_in(*runs, 17, 32);
   CHECK(std::vector<StyleRun>(line.begin(), line.end()) ==
         std::vector<StyleRun>(expected.begin() + 4, expected.begin() + 8));
-  CHECK(runs_in(*runs, 23, 24).empty());
+  CHECK(runs_in(*runs, 32, 34).empty());
   CHECK(runs_in(*runs, 0, 1).size() == 1);
   CHECK(style_runs(*r, running, 11));
   CHECK(style_runs(*r, running, 10) == std::unexpected(Error::Limit));
@@ -115,10 +131,20 @@ TEST(reading_style_runs_split_nested_quotes_per_line) {
   const auto r = make_reading(*memory_source("> 甲\n>\n> > 乙\n> > 丙\n\n## 二"), running);
   CHECK(r);
   if (!r) return;
-  CHECK_EQ(r->text, "甲\n乙 丙\n二");
+  CHECK_EQ(r->text, "│ 甲\n│\n│ │ 乙 丙\n\n二");
   const auto runs = style_runs(*r, running);
-  CHECK(runs && *runs == (std::vector<StyleRun>{{0, 3, Kind::Quote}, {4, 11, Kind::Quote}, {4, 11, Kind::Quote},
-                                                 {12, 15, Kind::Heading, 2}}));
+  CHECK(runs && *runs == (std::vector<StyleRun>{{0, 7, Kind::Quote}, {8, 11, Kind::Quote}, {12, 27, Kind::Quote},
+                                                 {16, 27, Kind::Quote}, {29, 32, Kind::Heading, 2}}));
   const auto empty = make_reading(*memory_source(""), running);
   CHECK(empty && style_runs(*empty, running, 0) && style_runs(*empty, running)->empty());
+}
+
+TEST(reading_style_runs_mark_tables_headers_and_rules) {
+  const auto r = make_reading(*memory_source("|甲|\n|-|\n|乙|\n\n---"), running);
+  CHECK(r);
+  if (!r) return;
+  CHECK_EQ(r->text, "甲\n──\n乙\n\n" + kRule);
+  const auto runs = style_runs(*r, running);
+  CHECK(runs && *runs == (std::vector<StyleRun>{{0, 3, Kind::Table}, {0, 3, Kind::Header}, {4, 10, Kind::Table},
+                                                 {11, 14, Kind::Table}, {16, 64, Kind::Rule}}));
 }
