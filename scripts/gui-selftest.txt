@@ -696,6 +696,11 @@ cmd zoomin
 cmd zoomin
 cmd zoomin
 cmd zoomin
+cmd zoomin
+cmd zoomin
+cmd zoomin
+cmd zoomin
+cmd zoomin
 expect-figures 2 4096x64 16x2000
 cmd zoomreset
 reading

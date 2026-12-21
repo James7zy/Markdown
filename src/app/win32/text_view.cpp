@@ -229,9 +229,10 @@ void TextView::draw_figure(const Layout& l, float ly) {
   if (!l.text.text.empty()) x += char_width_;
   const float scale = line_height_ / 20.0f * std::min(1.0f, 640.0f / static_cast<float>(picture.size.width));
   float w = static_cast<float>(picture.size.width) * scale, ht = static_cast<float>(picture.size.height) * scale;
-  const float room = layout_width() - x;
+  const float room = layout_width() - x, rows = static_cast<float>(f.rows) * line_height_;
   if (room <= 0) return;
   if (w > room) ht *= room / w, w = room;
+  if (ht > rows) w *= rows / ht, ht = rows;  // taller than the reserved rows (at most 24)
   const float top = ly - static_cast<float>(l.line - *first) * line_height_;
   rt_->DrawBitmap(bitmaps_[k].p, D2D1::RectF(kMargin + x, top, kMargin + x + w, top + ht), 1.0f,
                   D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
