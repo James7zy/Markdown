@@ -102,7 +102,7 @@ struct Writer {
         newline();
       }
       if (i != first && separator == Sep::Block) blank_line();
-      const auto begin = position();
+      auto begin = position();
       using K = Kind;
       switch (n.kind) {
         case K::Text:
@@ -145,8 +145,15 @@ struct Writer {
           prefix.resize(outer);
           break;
         }
-        case K::BulletList:
         case K::CodeBlock:
+          // The prefix before an empty first line was written by the container; drop its trailing spaces too.
+          if (i + 1 < n.next && out.source.nodes[i + 1].content.begin == out.source.nodes[i + 1].content.end) {
+            while (!out.text.empty() && out.text.back() == ' ') out.text.pop_back();
+            begin = position();
+          }
+          siblings(i + 1, n.next, Sep::Line);
+          break;
+        case K::BulletList:
           siblings(i + 1, n.next, Sep::Line);
           break;
         case K::Table: table(i); break;
