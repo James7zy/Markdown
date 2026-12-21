@@ -328,6 +328,15 @@ TEST(resources_seeded_remote_rejection_and_determinism) {
   CHECK_EQ(f.opens, 1);
 }
 
+// Direction controls can make a confirmed address read differently from what opens (gate-2 finding, MKD-23 4a).
+TEST(resources_web_refuses_raw_bidirectional_controls) {
+  for (auto control : {"\u061c", "\u200e", "\u200f", "\u202a", "\u202b", "\u202c", "\u202d", "\u202e",
+                       "\u2066", "\u2067", "\u2068", "\u2069"})
+    CHECK(!activated(std::string("https://a.example/") + control + "gpj.exe"));
+  auto encoded = activated("https://a.example/%E2%80%AEgpj.exe");
+  CHECK(encoded && encoded->kind == LinkKind::Web);
+}
+
 TEST(resources_web_unicode_separators_and_encoded_controls) {
   for (auto separator : {" ", "\u00a0", "\u1680", "\u2000", "\u2002", "\u200a", "\u2028", "\u2029", "\u202f",
                          "\u205f", "\u3000", "\u0080", "\u0085", "\u009f", "%C2%85", "%5C"}) {

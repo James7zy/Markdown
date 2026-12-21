@@ -592,6 +592,23 @@ reading
 ctrl-click 文
 expect-message 暂不支持
 expect-launch none
+# Saving does not change the text, so the view stays current (gate-2 finding)
+cmd save
+click 锚
+key return
+expect-caret-at 目标
+expect-no-message
+# The character under the pointer decides, not the nearest caret gap (gate-2 finding)
+ctrl-click-end 网
+expect-message https://example.org/a?b=1
+reading
+cmd new
+type # 目标\n\nX[锚](#目标)
+reading
+ctrl-click-end X
+expect-caret-at 锚
+ctrl-click-end 锚
+expect-caret-at 目标
 reading
 cmd new
 # End MKD-23 reading mode
