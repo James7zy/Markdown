@@ -59,6 +59,10 @@ void check_web(View raw, size_t prefix) {
        {"\u00a0", "\u1680", "\u2000", "\u2001", "\u2002", "\u2003", "\u2004", "\u2005", "\u2006", "\u2007",
         "\u2008", "\u2009", "\u200a", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000"})
     if (raw.contains(space)) throw E::Blocked;
+  // Bidirectional controls can make the confirmed address read differently from the one that opens.
+  for (View control : {"\u061c", "\u200e", "\u200f", "\u202a", "\u202b", "\u202c", "\u202d", "\u202e",
+                       "\u2066", "\u2067", "\u2068", "\u2069"})
+    if (raw.contains(control)) throw E::Blocked;
   auto rest = raw.substr(prefix);
   auto authority = rest.substr(0, rest.find_first_of("/?#"));
   auto colon = authority.find(':');

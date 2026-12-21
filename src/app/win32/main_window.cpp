@@ -347,11 +347,18 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       ::SetFocus(hwnd_);
       if (reading_ && m == WM_LBUTTONDOWN && (w & MK_CONTROL)) {  // Ctrl+click opens a link, no drag
         const uint64_t off = view_.offset_at_point(GET_X_LPARAM(l), GET_Y_LPARAM(l));
-        if (reading_info_ && md::link_at(*reading_info_, static_cast<uint32_t>(off))) {
-          displayed().set_caret(off, false);
+        // The nearest caret gap may sit after the character under the pointer; take that character instead.
+        displayed().set_caret(off, false);
+        uint64_t under = off;
+        if (reading_info_ && off > 0 && GET_X_LPARAM(l) < view_.caret_point_px().x) {
+          const std::string_view text = reading_info_->text;
+          do --under;
+          while (under > 0 && (static_cast<unsigned char>(text[under]) & 0xC0) == 0x80);
+        }
+        if (reading_info_ && md::link_at(*reading_info_, static_cast<uint32_t>(under))) {
           view_.reset_preferred_x();
           after_edit(false);
-          activate_link(off);
+          activate_link(under);
           return 0;
         }
       }
@@ -1097,7 +1104,10 @@ bool MainWindow::save_to(const std::wstring& path) {
   path_ = path;
   saved_disk_ = written;
   notified_disk_.reset();
+  // Saving changes the revision but not the text: a reading view of that text stays current.
+  const bool reading_current = reading_ && editor_->revision() == reading_revision_;
   editor_->mark_saved();
+  if (reading_current) reading_revision_ = editor_->revision();
   clear_drafts();
   update_title();
   ::InvalidateRect(hwnd_, nullptr, FALSE);
@@ -1893,7 +1903,9 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (!tasks_ || !tasks_->ready()) fail("no reading result waiting");
     } else if (cmd == "expect-idle") {
       if (reading_pending_ || find_timer_ || task_timer_) fail("still polling background work");
-    } else if (cmd == "click" || cmd == "ctrl-click") {  // a real mouse click on the first shown <text>
+    } else if (cmd == "click" || cmd == "ctrl-click" || cmd == "ctrl-click-end") {
+      // A real mouse click on the first shown <text>: inside its first character, or for "-end" inside the right
+      // half of its last character.
       last_message_.clear();
       last_launch_.clear();
       const std::string shown = displayed().buffer().read(0, displayed().buffer().size());
@@ -1901,13 +1913,14 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (at == std::string::npos) {
         fail("text not shown");
       } else {
-        displayed().set_caret(at, false);
+        const bool end = cmd == "ctrl-click-end";
+        displayed().set_caret(end ? at + arg.size() : at, false);
         view_.ensure_caret_visible();
         ::InvalidateRect(hwnd_, nullptr, FALSE);
         pump(50);
         const POINT p = view_.caret_point_px();
-        const LPARAM where = MAKELPARAM(p.x + 2, p.y + static_cast<int>(view_.line_height_px() / 2));
-        const WPARAM mods = cmd == "ctrl-click" ? MK_CONTROL : 0;
+        const LPARAM where = MAKELPARAM(p.x + (end ? -2 : 2), p.y + static_cast<int>(view_.line_height_px() / 2));
+        const WPARAM mods = cmd == "click" ? 0 : MK_CONTROL;
         ::SendMessageW(hwnd_, WM_LBUTTONDOWN, MK_LBUTTON | mods, where);
         ::SendMessageW(hwnd_, WM_LBUTTONUP, mods, where);
       }
