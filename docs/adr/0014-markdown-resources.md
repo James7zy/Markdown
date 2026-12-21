@@ -37,3 +37,12 @@ Windows 首版只接收绝对盘符形式的本地固定盘路径。逐级使用
 [图片验收](../specs/mkd-15-images.md) 采用 L4 的 Win32 图片适配器，绑定文档目录并调用 L1 受限打开，复用 L3 图片预算和取消策略。L3 在进入像素解码前读 [PNG IHDR](https://www.w3.org/TR/png-3/) 或 [JPEG 帧头](https://www.w3.org/Graphics/JPEG/itu-t81.pdf) 校验声明尺寸，避免为超限像素启动解码。首版支持静态 PNG、常规与渐进 JPEG，其他编码可拒绝。预检不代替解码器的内容校验。
 
 使用系统 Windows Imaging Component，按指定格式实例化内置解码器，不枚举第三方解码器，不传入文件名。输入由调用方持有，所有 [内存流](https://learn.microsoft.com/en-us/windows/win32/api/wincodec/nf-wincodec-iwicstream-initializefrommemory) 和 COM 对象在本次调用内释放。核对实际帧数和尺寸后，用 [CopyPixels](https://learn.microsoft.com/en-us/windows/win32/api/wincodec/nf-wincodec-iwicbitmapsource-copypixels) 直接写入预分配的[预乘 BGRA](https://learn.microsoft.com/en-us/windows/win32/wic/-wic-codec-native-pixel-formats) 缓冲。内存数字仅约束输入与输出。没有解码器时局部失败，无网络或 Shell 回退。沿用适配器，无需新增插件工厂。
+
+## 2026-12-21 · 窗口激活网页和锚点链接
+
+[阅读链接验收](../specs/mkd-23-reading-links.md) 在阅读视图中由用户主动操作（Ctrl+单击或回车）激活链接，激活前核对阅读视图对应的文档版本。
+- **网页**：用 `resolve_link` 返回的原样 URI，弹窗显示完整网址并要求确认，确认后才交给系统默认的 http/https 处理程序（`ShellExecuteW` 的 `open` 动作）。没有确认就不启动任何程序。只交出 `LinkKind::Web` 的目标，本地路径、相对文档和其他协议一律不交给 Shell。
+- **锚点**：在当前阅读视图内跳到对应的标题，不访问文件。
+- **相对文档**：留到下一片。届时由平台层报告已校验句柄的文件身份，窗口核对按名称查到的是同一文件后，再交给内部打开流程。
+
+这一条细化了上文“只返回带类型的跳转意图，不自动启动程序”：解析层仍只返回意图，网页的启动由界面在用户确认后执行。
