@@ -1415,10 +1415,12 @@ void MainWindow::request_reading() {
         });
     if (!queued || !start_task_timer()) {
       tasks_->cancel(TaskKind::Parse);
+      pending_anchor_.clear();
       message(L"无法启动阅读视图，请稍后重试。");
       return;
     }
   } catch (const std::exception&) {
+    pending_anchor_.clear();
     message(L"无法启动阅读视图，请稍后重试。");
     return;
   }
@@ -1429,6 +1431,7 @@ void MainWindow::request_reading() {
 }
 
 void MainWindow::cancel_reading() {
+  pending_anchor_.clear();  // a later view, even of this document, must not inherit it
   if (!reading_pending_ || reading_cancelled_) return;
   reading_cancelled_ = true;  // Keep polling until the worker has returned the snapshot.
   tasks_->cancel(TaskKind::Parse);
@@ -1622,8 +1625,8 @@ void MainWindow::open_linked(const std::string& relative, const std::string& anc
   high_surrogate_ = 0;
   if (dragging_) ::ReleaseCapture();
   dragging_ = false;
-  if (!adopt(full, {std::move(stable), before})) return;
-  pending_anchor_ = anchor;
+  // A refused text leaves the old document untouched (Editor::open is transactional): show it again.
+  if (adopt(full, {std::move(stable), before})) pending_anchor_ = anchor;
   request_reading();
 }
 
