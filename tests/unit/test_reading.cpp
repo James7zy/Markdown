@@ -85,3 +85,40 @@ TEST(reading_limits_cancel_and_invalid_text_are_atomic) {
   CHECK(make_reading(*memory_source("\xff"), running) == std::unexpected(Error::InvalidText));
   CHECK(make_reading(*memory_source(std::string((8u << 20) + 1, 'x')), running) == std::unexpected(Error::Limit));
 }
+
+TEST(reading_style_runs_split_at_line_breaks_with_outer_first) {
+  const auto r = make_reading(
+      *memory_source("# 题\n\n> **粗 *斜***  \n> ~~删~~ `码` [链](u)\n\n```\na\nb\n```\n\n![图](p) []()"), running);
+  CHECK(r);
+  if (!r) return;
+  CHECK_EQ(r->text, "题\n粗 斜\n删 码 链\na\nb\n[图] ");
+  const auto runs = style_runs(*r, running);
+  CHECK(runs);
+  if (!runs) return;
+  using K = Kind;
+  const std::vector<StyleRun> expected{
+      {0, 3, K::Heading, 1},  {4, 11, K::Quote},  {4, 11, K::Strong},    {8, 11, K::Emphasis},
+      {12, 23, K::Quote},     {12, 15, K::Strike}, {16, 19, K::Code},     {20, 23, K::Link},
+      {24, 25, K::CodeLine},  {26, 27, K::CodeLine}, {28, 33, K::Image}};
+  CHECK(*runs == expected);
+  const auto line = runs_in(*runs, 12, 23);
+  CHECK(std::vector<StyleRun>(line.begin(), line.end()) ==
+        std::vector<StyleRun>(expected.begin() + 4, expected.begin() + 8));
+  CHECK(runs_in(*runs, 23, 24).empty());
+  CHECK(runs_in(*runs, 0, 1).size() == 1);
+  CHECK(style_runs(*r, running, 11));
+  CHECK(style_runs(*r, running, 10) == std::unexpected(Error::Limit));
+  CHECK(style_runs(*r, std::atomic_bool{true}) == std::unexpected(Error::Cancelled));
+}
+
+TEST(reading_style_runs_split_nested_quotes_per_line) {
+  const auto r = make_reading(*memory_source("> 甲\n>\n> > 乙\n> > 丙\n\n## 二"), running);
+  CHECK(r);
+  if (!r) return;
+  CHECK_EQ(r->text, "甲\n乙 丙\n二");
+  const auto runs = style_runs(*r, running);
+  CHECK(runs && *runs == (std::vector<StyleRun>{{0, 3, Kind::Quote}, {4, 11, Kind::Quote}, {4, 11, Kind::Quote},
+                                                 {12, 15, Kind::Heading, 2}}));
+  const auto empty = make_reading(*memory_source(""), running);
+  CHECK(empty && style_runs(*empty, running, 0) && style_runs(*empty, running)->empty());
+}

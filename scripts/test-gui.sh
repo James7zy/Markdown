@@ -52,6 +52,7 @@ for name in ("preview", "truncate", "invalid"):
 FIX
 # End MKD-57 fixtures
 printf 'a\r\n中\n' > "$work/source.md"
+head -c 9437184 /dev/zero | tr '\0' x > "$work/nine.md"  # MKD-23: over the 8 MiB reading limit
 printf 'destination' > "$work/target.md"
 printf '%1048575s中\r\nend' '' > "$work/large-source.md"
 { printf E; cat "$work/large-source.md"; } > "$work/expected.md"

@@ -337,3 +337,28 @@ TEST(reading_snapshot_only_publishes_current_unsaved_text_and_preserves_selectio
   CHECK(!e.dirty());
   CHECK_EQ(e.buffer().read(0, e.buffer().size()), "甲\r\n🙂");
 }
+
+TEST(document_tasks_busy_reports_each_kind_until_its_event_is_collected) {
+  auto e = document();
+  DocumentTasks tasks(e, 1 << 20);
+  int parsed = 0, searched = 0;
+  CHECK(!tasks.busy(K::Search) && !tasks.busy(K::Parse));
+  CHECK(tasks.request(K::Parse, {}, record(parsed, 1)));
+  CHECK(tasks.busy(K::Parse) && !tasks.busy(K::Search));
+  CHECK(tasks.request(K::Search, {}, record(searched, 2)));
+  CHECK(tasks.busy(K::Search));
+  tasks.cancel(K::Search);
+  CHECK(!tasks.busy(K::Search) && tasks.busy(K::Parse));
+  if (!start(tasks, K::Parse)) return;
+  CHECK(tasks.busy(K::Parse) && !tasks.busy(K::Search));
+  if (!ready(tasks)) return;
+  CHECK(tasks.busy(K::Parse));
+  CHECK_EQ(tasks.pump(false, {}).state, S::Published);
+  CHECK(!tasks.busy(K::Parse) && parsed == 1 && searched == 0);
+  CHECK(tasks.request(K::Parse, {}, record(parsed, 3)));
+  if (!start(tasks, K::Parse) || !ready(tasks)) return;
+  tasks.cancel(K::Parse);
+  CHECK(tasks.busy(K::Parse) && !tasks.busy(K::Search));
+  CHECK_EQ(tasks.pump(false, {}).state, S::Cancelled);
+  CHECK(!tasks.busy(K::Parse) && parsed == 1);
+}

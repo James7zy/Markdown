@@ -410,6 +410,102 @@ cmd undo
 expect-text ??? 猫🙂
 new
 # End MKD-50 replace dialog
+# MKD-23 reading mode
+new
+type # 标题\n\n**粗** *斜* ~~删~~ `码` [链](u) ![图](p)\n\n> 引\n\n```\ncode\n```
+key ctrl+home
+key shift+end
+expect-selection # 标题
+reading
+expect-mode reading
+expect-title *未命名 - 阅读模式 - markdow
+expect-status 阅读模式（只读）
+expect-shown 标题\n粗 斜 删 码 链 [图]\n引\ncode
+expect-format 标题|bold,large
+expect-format 粗|bold
+expect-format 斜|italic
+expect-format 删|strike
+expect-format 码|mono
+expect-format 链|underline
+expect-format [图]|dim
+expect-format 引|dim
+expect-format code|mono
+shot reading
+type x
+key back
+key delete
+clip 剪贴板
+cmd paste
+cmd cut
+cmd undo
+cmd redo
+cmd findnext
+expect-shown 标题\n粗 斜 删 码 链 [图]\n引\ncode
+expect-text # 标题\n\n**粗** *斜* ~~删~~ `码` [链](u) ![图](p)\n\n> 引\n\n```\ncode\n```
+expect-dirty 1
+key ctrl+home
+key shift+end
+cmd copy
+expect-clip 标题
+cmd selectall
+cmd copy
+expect-clip 标题\n粗 斜 删 码 链 [图]\n引\ncode
+cmd zoomin
+cmd zoomreset
+reading
+expect-mode source
+expect-title *未命名 - markdow
+expect-selection # 标题
+expect-dirty 1
+cmd undo
+cmd redo
+expect-text # 标题\n\n**粗** *斜* ~~删~~ `码` [链](u) ![图](p)\n\n> 引\n\n```\ncode\n```
+# Editing while the view is generated starts it again on the new text
+key ctrl+end
+begin-reading
+type \n\n末
+await-reading
+expect-mode reading
+expect-shown 标题\n粗 斜 删 码 链 [图]\n引\ncode\n末
+reading
+expect-mode source
+# Esc cancels without a message
+begin-reading
+key escape
+await-reading
+expect-mode source
+expect-no-message
+# A file changed on disk stops the view
+saveas @DIR@/out/reading.md
+begin-reading
+external-replace changed
+await-reading
+expect-mode source
+expect-message 磁盘
+# A new document leaves reading mode first
+cmd new
+type # 新
+reading
+expect-mode reading
+cmd new
+expect-mode source
+expect-text
+# No reading view while a file is still opening
+begin-open @DIR@/preview.md
+begin-reading
+expect-mode source
+key escape
+await-open 0
+# Over the limits the source stays editable
+open @DIR@/nine.md
+reading
+expect-mode source
+expect-message 8 MiB
+type y
+expect-dirty 1
+answer no
+cmd new
+# End MKD-23 reading mode
 # MKD-50 background find
 new
 type Abc 猫🙂 abc

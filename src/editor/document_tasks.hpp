@@ -51,6 +51,8 @@ class DocumentTasks {
   void cancel(TaskKind kind);
   void cancel_all();
   size_t pending() const;
+  // Queued, running, or finished but not yet returned by pump(). Cancelled work stays busy until then.
+  bool busy(TaskKind kind) const;
   bool ready() const;
   // Check for input first. Otherwise dispatch or collect at most one task, with freshly checked disk metadata.
   TaskEvent pump(bool input_pending, Disk disk_now);

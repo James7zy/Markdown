@@ -101,4 +101,10 @@ std::expected<Reading, Error> make_reading(const ByteSource& source, const std::
 } catch (const std::bad_alloc&) {
   return std::unexpected(Error::NoMemory);
 }
+
+std::expected<std::vector<StyleRun>, Error> style_runs(const Reading&, const std::atomic_bool&, uint32_t) {
+  return std::unexpected(Error::NoMemory);
+}
+
+std::span<const StyleRun> runs_in(std::span<const StyleRun>, uint32_t, uint32_t) { return {}; }
 }  // namespace markdow::md

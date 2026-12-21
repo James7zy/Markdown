@@ -126,6 +126,8 @@ size_t DocumentTasks::pending() const {
   return count;
 }
 
+bool DocumentTasks::busy(TaskKind) const { return false; }
+
 bool DocumentTasks::ready() const { return phase_.load() == Phase::Ready; }
 
 TaskEvent DocumentTasks::pump(bool input_pending, Disk disk_now) {
