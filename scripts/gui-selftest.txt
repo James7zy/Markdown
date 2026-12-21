@@ -475,6 +475,15 @@ key escape
 await-reading
 expect-mode source
 expect-no-message
+# Starting again after a cancel queues a new view even before the old one returns
+begin-reading
+begin-reading
+begin-reading
+await-reading
+expect-mode reading
+expect-shown 标题\n粗 斜 删 码 链 [图]\n引\ncode\n末
+reading
+expect-mode source
 # A file changed on disk stops the view
 saveas @DIR@/out/reading.md
 begin-reading
