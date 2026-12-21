@@ -67,6 +67,9 @@ TEST(reading_blocks_are_spaced_and_nested_lines_carry_prefixes) {
   check("- 甲  \n  续\n- 乙", "• 甲\n  续\n• 乙", {{Kind::Item, "• 甲\n  续"}, {Kind::HardBreak, "\n  "}});
   check("- 甲\n\n  > 引\n- 乙", "• 甲\n  │ 引\n• 乙", {{Kind::Quote, "│ 引"}});
   check("1. 甲\n\n   段二\n2. 乙", "1. 甲\n   段二\n2. 乙", {{Kind::Paragraph, "甲"}, {Kind::Paragraph, "段二"}});
+  // An empty code line keeps no trailing prefix space (gate-2 finding).
+  check("> ```\n> a\n>\n> b\n> ```", "│ a\n│\n│ b", {{Kind::CodeBlock, "a\n│\n│ b"}});
+  check("- x\n\n  ```\n  a\n\n  b\n  ```", "• x\n  a\n\n  b", {{Kind::CodeBlock, "a\n\n  b"}});
 }
 
 TEST(reading_list_markers_and_table_columns) {
@@ -78,6 +81,9 @@ TEST(reading_list_markers_and_table_columns) {
          {Kind::Cell, ""}, {Kind::Cell, "B"}, {Kind::Row, "C  |    |   "}});
   check("|a|长|\n|-:|-|\n|一🙂|x|", "   a | 长\n-----+---\n一🙂 | x",
         {{Kind::Table, "   a | 长\n-----+---\n一🙂 | x"}, {Kind::Header, "   a | 长"}, {Kind::Cell, "a"}});
+  // Emoji outside the CJK blocks are two columns as well (gate-2 finding).
+  check("|🚀|x|\n|-|-|\n|ab|y|", "🚀 | x\n---+--\nab | y");
+  check("|✅|🫠|\n|-|-|\n|ab|cd|", "✅ | 🫠\n---+---\nab | cd");
 }
 
 TEST(reading_link_and_picture_keep_distinct_labels_and_targets) {
@@ -147,4 +153,16 @@ TEST(reading_style_runs_mark_tables_headers_and_rules) {
   const auto runs = style_runs(*r, running);
   CHECK(runs && *runs == (std::vector<StyleRun>{{0, 3, Kind::Table}, {0, 3, Kind::Header}, {4, 6, Kind::Table},
                                                  {7, 10, Kind::Table}, {12, 60, Kind::Rule}}));
+}
+
+// Every table line is fixed-pitch from its start, so a quote or item prefix shifts all rows alike (gate-2 finding).
+TEST(reading_style_runs_cover_the_prefix_of_every_table_line) {
+  const auto r = make_reading(*memory_source("> |a|bb|\n> |-|-|\n> |1|2|"), running);
+  CHECK(r);
+  if (!r) return;
+  CHECK_EQ(r->text, "│ a | bb\n│ --+---\n│ 1 | 2");
+  const auto runs = style_runs(*r, running);
+  CHECK(runs && *runs == (std::vector<StyleRun>{{0, 10, Kind::Quote}, {0, 10, Kind::Table}, {4, 10, Kind::Header},
+                                                 {11, 21, Kind::Quote}, {11, 21, Kind::Table},
+                                                 {22, 31, Kind::Quote}, {22, 31, Kind::Table}}));
 }
