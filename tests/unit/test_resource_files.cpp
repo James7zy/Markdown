@@ -108,6 +108,26 @@ TEST(resource_files_long_empty_and_replaced) {
   CHECK(matches(open_document_resource(doc, "note.md"), "B"));
 }
 
+TEST(resource_files_report_the_identity_of_the_opened_file) {
+  auto root = mt::fixtures.root() / "resource-identity";
+  fs::create_directories(root);
+  CHECK(platform::write_file(utf8(root / "note.md"), "甲乙"));
+  const auto doc = utf8(root / "doc.md");
+  platform::FileVersion opened;
+  const auto a = open_document_resource(doc, "note.md", &opened);
+  CHECK(matches(a, "甲乙"));
+  CHECK(opened.matches(platform::file_version(utf8(root / "note.md"))));
+  CHECK_EQ(opened.size, 6u);
+  // Once the name points at another file, only the handle keeps the identity that was checked.
+  fs::rename(root / "note.md", root / "old.md");
+  CHECK(platform::write_file(utf8(root / "note.md"), "丙"));
+  CHECK(!opened.same_file(platform::file_version(utf8(root / "note.md"))));
+  CHECK(opened.same_file(platform::file_version(utf8(root / "old.md"))));
+  platform::FileVersion untouched;
+  CHECK(!open_document_resource(doc, "missing.md", &untouched));
+  CHECK(untouched.state == platform::FileState::Unavailable);
+}
+
 TEST(resource_files_only_normalized_inputs) {
   auto root = mt::fixtures.root() / "resource-input";
   fs::create_directories(root / "sub");

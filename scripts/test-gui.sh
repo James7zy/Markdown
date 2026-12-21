@@ -40,6 +40,7 @@ sleep 1
 # Fixtures in a fresh directory that Wine sees as a Windows path.
 work=$(mktemp -d "${TMPDIR:-/tmp}/markdow-gui.XXXXXX")
 mkdir -p "$work/out"
+printf '# 另一篇\n\n## 小节\n\n正文\n' > "$work/out/other.md"  # MKD-23 4b relative link target
 # Stable-source fixtures
 # MKD-57 fixtures
 python3 - "$work" <<'FIX'

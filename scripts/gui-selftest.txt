@@ -552,7 +552,7 @@ expect-dirty 1
 answer no
 cmd new
 # Links: Ctrl+click or Enter, never a plain click; the web asks first (MKD-23 4a)
-type # 目标\n\n[网](https://example.org/a?b=1) [锚](#目标) [坏](javascript:alert(1)) [外](../x.md) [文](other.md) [缺](#无此)
+type # 目标\n\n[网](https://example.org/a?b=1) [锚](#目标) [坏](javascript:alert(1)) [外](../x.md) [文](other.md) [缺](#无此) [节](other.md#小节) [无](missing.md)
 reading
 expect-mode reading
 expect-status Ctrl+单击或回车打开链接
@@ -585,12 +585,13 @@ key return
 expect-launch none
 reading
 expect-mode source
-expect-text # 目标\n\n[网](https://example.org/a?b=1) [锚](#目标) [坏](javascript:alert(1)) [外](../x.md) [文](other.md) [缺](#无此)
+expect-text # 目标\n\n[网](https://example.org/a?b=1) [锚](#目标) [坏](javascript:alert(1)) [外](../x.md) [文](other.md) [缺](#无此) [节](other.md#小节) [无](missing.md)
 expect-dirty 1
 saveas @DIR@/out/links.md
 reading
-ctrl-click 文
-expect-message 暂不支持
+ctrl-click 无
+expect-message missing.md
+expect-title links.md - 阅读模式 - markdow
 expect-launch none
 # Saving does not change the text, so the view stays current (gate-2 finding)
 cmd save
@@ -601,6 +602,29 @@ expect-no-message
 # The character under the pointer decides, not the nearest caret gap (gate-2 finding)
 ctrl-click-end 网
 expect-message https://example.org/a?b=1
+# A relative document opens in the reading view (MKD-23 4b)
+ctrl-click 文
+await-reading
+expect-mode reading
+expect-title other.md - 阅读模式 - markdow
+expect-shown 另一篇\n\n小节\n\n正文
+reading
+expect-text # 另一篇\n\n## 小节\n\n正文\n
+expect-dirty 0
+# Unsaved edits ask first: cancel stays, no discards and follows the anchor
+open @DIR@/out/links.md
+type x
+reading
+answer cancel
+ctrl-click 节
+expect-mode reading
+expect-title *links.md - 阅读模式 - markdow
+answer no
+ctrl-click 节
+await-reading
+expect-mode reading
+expect-title other.md - 阅读模式 - markdow
+expect-caret-at 小节
 reading
 cmd new
 type # 目标\n\nX[锚](#目标)

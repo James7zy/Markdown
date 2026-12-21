@@ -60,7 +60,8 @@ std::shared_ptr<const ByteSource> open_file_source(const std::string& path) {
   return std::make_shared<PosixFileSource>(fd, static_cast<uint64_t>(st.st_size));
 }
 
-std::shared_ptr<const ByteSource> open_document_resource(std::string_view document, std::string_view relative) {
+std::shared_ptr<const ByteSource> open_document_resource(std::string_view document, std::string_view relative,
+                                                         FileVersion*) {
   if (!document.starts_with('/')) return nullptr;
   auto path = detail::resource_path(document.substr(1), relative);
   if (path.empty()) return nullptr;

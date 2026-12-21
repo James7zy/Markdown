@@ -114,7 +114,8 @@ std::shared_ptr<const ByteSource> open_file_source(const std::string& path) {
   return std::make_shared<Win32FileSource>(h, static_cast<uint64_t>(size.QuadPart));
 }
 
-std::shared_ptr<const ByteSource> open_document_resource(std::string_view document, std::string_view relative) {
+std::shared_ptr<const ByteSource> open_document_resource(std::string_view document, std::string_view relative,
+                                                         FileVersion*) {
   if (document.size() < 4 || document.size() > 4 * 32767 || document[1] != ':' ||
       (document[2] != '/' && document[2] != '\\')) return nullptr;
   const char drive = document[0];
