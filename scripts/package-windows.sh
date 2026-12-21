@@ -101,7 +101,8 @@ with zipfile.ZipFile(archive) as z:
     notes = z.read(names[1])
     if not notes.startswith(f"\ufeffmarkdow {version} 内测".encode()) or b"\n" in notes.replace(b"\r\n", b""):
         sys.exit("FAIL: portable instructions version, BOM or line endings")
-    for term in ("Ctrl+H ", "后台", "Esc", "一次撤销", "手动保存", "回退", "Markdown 自测", "本地 PNG", "阅读模式尚未提供"):
+    for term in ("Ctrl+H ", "后台", "Esc", "一次撤销", "手动保存", "回退", "Ctrl+/", "阅读模式（只读）", "本地 PNG",
+                 "先确认", "同一目录", "8 MiB", "远程图片"):
         if term.encode() not in notes:
             sys.exit(f"FAIL: portable instructions missing {term}")
     z.extractall(work)
@@ -141,6 +142,7 @@ echo "PASS: installed Unicode replace, undo, redo, save and reopen ($summary)"
 
 for exe in "$inst/markdow.exe" "$work/markdow/markdow.exe"; do
   EXE="$exe" bash scripts/check-gui-markdown.sh
+  EXE="$exe" bash scripts/check-gui-reading.sh
 done
 
 EXE="$inst/markdow.exe" bash scripts/check-gui-crash.sh "$work" "$wdir"
