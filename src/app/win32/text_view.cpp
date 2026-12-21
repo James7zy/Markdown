@@ -218,7 +218,7 @@ void TextView::apply_styles(Layout& l) {
       case K::Heading: {
         t->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, range);
         // Larger rows only where hit testing measures them; the grid estimate assumes one row height.
-        static constexpr float kScale[] = {1.0f, 1.6f, 1.4f, 1.2f};
+        static constexpr float kScale[] = {1.0f, 1.6f, 1.4f, 1.25f, 1.1f};  // levels 5 and 6: body size
         if (hit_ok_ && run.value < std::size(kScale)) t->SetFontSize(font_size_ * kScale[run.value], range);
         break;
       }

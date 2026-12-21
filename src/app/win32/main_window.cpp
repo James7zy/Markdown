@@ -1271,7 +1271,9 @@ void MainWindow::pump_tasks() {
   if (!path_.empty()) disk = platform::file_version(to_utf8(path_));
   const auto event = tasks_->pump(false, disk);
   const bool terminal = event.kind && event.state != TaskState::Started && event.state != TaskState::Working;
-  const bool reading_done = reading_pending_ && terminal && *event.kind == TaskKind::Parse;
+  // A cancelled view's event is dropped while a newer request still waits in the Parse slot.
+  const bool reading_done =
+      reading_pending_ && terminal && *event.kind == TaskKind::Parse && !tasks_->busy(TaskKind::Parse);
   const bool find_done = find_timer_ && !tasks_->busy(TaskKind::Search);
   if (reading_done) reading_pending_ = false;
   if (find_done) find_timer_ = false;
@@ -1368,8 +1370,8 @@ std::wstring MainWindow::reading_status() const {
 
 void MainWindow::cmd_reading() {
   if (reading_) return leave_reading();
-  if (reading_pending_) return cancel_reading();
-  request_reading();
+  if (reading_pending_ && !reading_cancelled_) return cancel_reading();
+  request_reading();  // after a cancel too: the new request replaces the old one in the Parse slot
 }
 
 void MainWindow::request_reading() {
@@ -1825,10 +1827,11 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (!f.found) fail("text not painted");
       std::stringstream wanted(arg.substr(bar + 1));
       for (std::string attr; std::getline(wanted, attr, ',');) {
+        // Headings grow only with precise layout; the grid estimate must keep the body size instead.
         const bool have = attr == "bold" ? f.bold : attr == "italic" ? f.italic : attr == "strike" ? f.strike
                         : attr == "underline" ? f.underline : attr == "mono" ? f.mono : attr == "dim" ? f.dim
-                        : attr == "large" ? f.large || !view_.precise() : false;
-        if (attr == "large" && !view_.precise()) log << "note large not checked: imprecise layout\n";
+                        : attr == "large" ? f.large == view_.precise() : false;
+        if (attr == "large" && !view_.precise()) log << "note imprecise layout: heading checked at body size\n";
         if (!have) fail("missing " + attr);
       }
     } else if (cmd == "goto") {
