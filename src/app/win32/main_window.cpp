@@ -1271,9 +1271,9 @@ void MainWindow::pump_tasks() {
   if (!path_.empty()) disk = platform::file_version(to_utf8(path_));
   const auto event = tasks_->pump(false, disk);
   const bool terminal = event.kind && event.state != TaskState::Started && event.state != TaskState::Working;
-  // A cancelled view's event is dropped while a newer request still waits in the Parse slot.
-  const bool reading_done =
-      reading_pending_ && terminal && *event.kind == TaskKind::Parse && !tasks_->busy(TaskKind::Parse);
+  // Like find: reading ends once nothing of its kind is queued or running. A cancelled view's event is
+  // dropped while a newer request still waits, and a request cancelled while queued has no event at all.
+  const bool reading_done = reading_pending_ && !tasks_->busy(TaskKind::Parse);
   const bool find_done = find_timer_ && !tasks_->busy(TaskKind::Search);
   if (reading_done) reading_pending_ = false;
   if (find_done) find_timer_ = false;
@@ -1282,7 +1282,8 @@ void MainWindow::pump_tasks() {
     ::KillTimer(hwnd_, kTaskTimer);
     task_timer_ = false;
   }
-  if (reading_done) finish_reading(event);
+  if (reading_done)
+    finish_reading(terminal && *event.kind == TaskKind::Parse ? event : TaskEvent{TaskState::Cancelled});
   // A search dropped while queued has no event of its own; only a cancelled one is dropped that way.
   if (find_done) finish_find(terminal && *event.kind == TaskKind::Search ? event : TaskEvent{TaskState::Cancelled});
 }
