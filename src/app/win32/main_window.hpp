@@ -57,6 +57,7 @@ class MainWindow {
   void finish_reading(const TaskEvent& event);
   void enter_reading();
   void leave_reading();
+  bool activate_link(uint64_t offset);  // false when no link is there
   std::wstring reading_status() const;
   bool start_task_timer();
   void pump_tasks();
@@ -114,6 +115,8 @@ class MainWindow {
   uint64_t reading_revision_ = 0;
   std::unique_ptr<Editor> reading_;
   std::vector<md::StyleRun> reading_runs_;
+  std::optional<md::Reading> reading_info_;  // the tree and spans behind reading_, for links and anchors
+  std::string last_launch_;  // self-test: the web address a confirmed link would have opened
   uint64_t source_line_ = 0;
   uint32_t source_row_ = 0;
   // Find (ADR-0004 §5: byte-exact, optional ASCII case-insensitive).

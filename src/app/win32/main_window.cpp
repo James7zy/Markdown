@@ -345,6 +345,16 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
     case WM_LBUTTONDBLCLK: {
       if (opening_ && !preview_) return 0;
       ::SetFocus(hwnd_);
+      if (reading_ && m == WM_LBUTTONDOWN && (w & MK_CONTROL)) {  // Ctrl+click opens a link, no drag
+        const uint64_t off = view_.offset_at_point(GET_X_LPARAM(l), GET_Y_LPARAM(l));
+        if (reading_info_ && md::link_at(*reading_info_, static_cast<uint32_t>(off))) {
+          displayed().set_caret(off, false);
+          view_.reset_preferred_x();
+          after_edit(false);
+          activate_link(off);
+          return 0;
+        }
+      }
       ::SetCapture(hwnd_);
       dragging_ = true;
       const uint64_t off = view_.offset_at_point(GET_X_LPARAM(l), GET_Y_LPARAM(l));
@@ -536,6 +546,10 @@ void MainWindow::on_key(WPARAM vk) {
   }
   Editor& e = displayed();
   bool vertical = false;
+  if (reading_ && vk == VK_RETURN) {
+    if (!activate_link(e.caret())) ::MessageBeep(MB_ICONWARNING);
+    return;
+  }
   switch (vk) {
     case VK_ESCAPE:
       cancel_find();
@@ -582,7 +596,8 @@ void MainWindow::on_key(WPARAM vk) {
 
 void MainWindow::on_char(wchar_t ch) {
   if (opening_ || reading_) {
-    if (ch >= 0x20 || ch == L'\r' || ch == L'\t') ::MessageBeep(MB_ICONWARNING);
+    // Enter in reading mode was handled as a key: it opens the link under the caret.
+    if (ch >= 0x20 || (ch == L'\r' && !reading_) || ch == L'\t') ::MessageBeep(MB_ICONWARNING);
     return;
   }
   if (ch >= 0xD800 && ch <= 0xDBFF) {  // high surrogate: wait for its pair
@@ -1365,7 +1380,7 @@ void MainWindow::cmd_goto_line() {
 // ---- reading mode (MKD-23) ---------------------------------------------------------------------
 
 std::wstring MainWindow::reading_status() const {
-  return std::wstring(L"  阅读模式（只读）    |    Ctrl+/ 返回源码    |    ") +
+  return std::wstring(L"  阅读模式（只读）    |    Ctrl+/ 返回源码    |    Ctrl+单击或回车打开链接    |    ") +
          (editor_->dirty() ? L"源码已修改，未保存" : L"源码未修改");
 }
 
@@ -1453,11 +1468,12 @@ void MainWindow::enter_reading() {
   }
   try {
     auto doc = std::make_unique<Editor>([] { return std::make_unique<PieceTree>(); });
-    if (!doc->open(memory_source(std::move(result.reading->text)))) {
+    if (!doc->open(memory_source(std::string(result.reading->text)))) {
       message(L"无法显示阅读正文，已保持源码模式。");
       return;
     }
     reading_runs_ = std::move(*result.runs);
+    reading_info_ = std::move(*result.reading);
     reading_ = std::move(doc);
   } catch (const std::bad_alloc&) {
     message(L"内存不足，无法生成阅读视图。");
@@ -1482,10 +1498,72 @@ void MainWindow::leave_reading() {
   view_.reset_preferred_x();
   reading_.reset();
   reading_runs_.clear();
+  reading_info_.reset();
   if (dragging_) ::ReleaseCapture();
   dragging_ = false;
   ::CheckMenuItem(::GetMenu(hwnd_), ID_VIEW_READING, MF_UNCHECKED);
   after_edit(false);
+}
+
+namespace {
+std::wstring link_refusal(md::ResourceError error) {
+  using E = md::ResourceError;
+  switch (error) {
+    case E::OutsideRoot: return L"链接指向文档目录之外，已拒绝。";
+    case E::NoDirectory: return L"文档尚未保存，无法打开相对链接。";
+    case E::Limit: return L"链接路径过长或层级过多，已拒绝。";
+    case E::NoMemory: return L"内存不足，无法打开链接。";
+    case E::Blocked:
+    case E::InvalidTarget: return L"此链接的目标不允许打开。只支持 http、https、文内标题和文档目录内的 Markdown 文件。";
+    default: return L"无法打开此链接。";
+  }
+}
+}  // namespace
+
+// ADR-0014 (2026-12-21): only a user gesture on the reading view of the current version activates a link.
+bool MainWindow::activate_link(uint64_t offset) {
+  if (!reading_ || !reading_info_ || offset > UINT32_MAX) return false;
+  const auto node = md::link_at(*reading_info_, static_cast<uint32_t>(offset));
+  if (!node) return false;
+  if (editor_->revision() != reading_revision_) {
+    message(L"阅读视图已过期，请按 Ctrl+/ 重新进入阅读模式。");
+    return true;
+  }
+  const auto link = md::resolve_link(reading_info_->source, *node, md::LinkAction::Activate, !path_.empty());
+  if (!link) {
+    message(link_refusal(link.error()), MB_ICONWARNING);
+    return true;
+  }
+  switch (link->kind) {
+    case md::LinkKind::Web: {
+      const auto url = to_wide(link->destination);
+      if (message(L"是否在浏览器中打开以下网址？\n\n" + url, MB_YESNO | MB_ICONQUESTION) != IDYES) return true;
+      if (quiet_) {  // self-test: record instead of starting a browser
+        last_launch_ = link->destination;
+        return true;
+      }
+      const auto started = reinterpret_cast<INT_PTR>(
+          ::ShellExecuteW(hwnd_, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+      if (started <= 32) message(L"无法打开浏览器：\n" + url, MB_ICONWARNING);
+      return true;
+    }
+    case md::LinkKind::Fragment: {
+      const auto heading = md::heading_for_anchor(*reading_info_, link->anchor);
+      if (!heading) {
+        message(L"找不到标题“" + to_wide(link->anchor) + L"”。");
+        return true;
+      }
+      reading_->set_caret(reading_info_->visible[*heading].begin, false);
+      view_.ensure_caret_visible();
+      view_.reset_preferred_x();
+      after_edit(false);
+      return true;
+    }
+    case md::LinkKind::Markdown:
+      message(L"本版本暂不支持从阅读视图打开其他文档：\n" + to_wide(link->destination));
+      return true;
+  }
+  return true;
 }
 
 // ---- self-test (ADR-0005 §7) ---------------------------------------------------------------------
@@ -1669,7 +1747,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       }
       static const std::pair<const char*, WPARAM> keys[] = {
           {"escape", VK_ESCAPE}, {"left", VK_LEFT}, {"right", VK_RIGHT}, {"up", VK_UP},     {"down", VK_DOWN},     {"home", VK_HOME},
-          {"end", VK_END},   {"pgup", VK_PRIOR},  {"pgdn", VK_NEXT}, {"back", VK_BACK},     {"delete", VK_DELETE}};
+          {"end", VK_END},   {"pgup", VK_PRIOR},  {"pgdn", VK_NEXT}, {"back", VK_BACK},     {"delete", VK_DELETE},
+          {"return", VK_RETURN}};
       bool found = false;
       for (const auto& [name, vk] : keys)
         if (k == name) ::SendMessageW(hwnd_, WM_KEYDOWN, vk, 0), found = true;
@@ -1814,6 +1893,30 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (!tasks_ || !tasks_->ready()) fail("no reading result waiting");
     } else if (cmd == "expect-idle") {
       if (reading_pending_ || find_timer_ || task_timer_) fail("still polling background work");
+    } else if (cmd == "click" || cmd == "ctrl-click") {  // a real mouse click on the first shown <text>
+      last_message_.clear();
+      last_launch_.clear();
+      const std::string shown = displayed().buffer().read(0, displayed().buffer().size());
+      const auto at = shown.find(arg);
+      if (at == std::string::npos) {
+        fail("text not shown");
+      } else {
+        displayed().set_caret(at, false);
+        view_.ensure_caret_visible();
+        ::InvalidateRect(hwnd_, nullptr, FALSE);
+        pump(50);
+        const POINT p = view_.caret_point_px();
+        const LPARAM where = MAKELPARAM(p.x + 2, p.y + static_cast<int>(view_.line_height_px() / 2));
+        const WPARAM mods = cmd == "ctrl-click" ? MK_CONTROL : 0;
+        ::SendMessageW(hwnd_, WM_LBUTTONDOWN, MK_LBUTTON | mods, where);
+        ::SendMessageW(hwnd_, WM_LBUTTONUP, mods, where);
+      }
+    } else if (cmd == "expect-launch") {
+      const std::string got = last_launch_.empty() ? "none" : last_launch_;
+      if (got != arg) fail("launch is " + got);
+    } else if (cmd == "expect-caret-at") {
+      const std::string shown = displayed().buffer().read(0, displayed().buffer().size());
+      if (displayed().caret() != shown.find(arg)) fail("caret is at " + std::to_string(displayed().caret()));
     } else if (cmd == "expect-mode") {
       const std::string mode = reading_ ? "reading" : "source";
       if (mode != arg) fail("mode is " + mode);

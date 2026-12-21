@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <charconv>
 #include <iterator>
+#include <string>
+#include <unordered_map>
 #include <utility>
 
 namespace markdow::md {
@@ -61,11 +63,11 @@ struct Writer {
   Reading& out;
   const std::atomic_bool& stop;
   uint32_t limit;
-  std::string prefix;  // follows every LF inside quotes and list items
+  std::string prefix{};  // follows every LF inside quotes and list items
   // ASCII separators stay one column wide in every font, so rows line up even where box drawing falls back to
   // a full-width CJK font. A table is written twice: the first pass measures each cell, the second pads columns to their widest cell.
   bool measuring = false;
-  std::vector<uint32_t> widths, cells;
+  std::vector<uint32_t> widths{}, cells{};
   size_t next_cell = 0;
 
   uint32_t position() const { return static_cast<uint32_t>(out.text.size()); }
@@ -290,7 +292,57 @@ std::span<const StyleRun> runs_in(std::span<const StyleRun> runs, uint32_t begin
   const auto last = std::ranges::lower_bound(first, runs.end(), end, {}, &StyleRun::begin);
   return {first, last};
 }
-std::optional<uint32_t> link_at(const Reading&, uint32_t) { return std::nullopt; }
+std::optional<uint32_t> link_at(const Reading& reading, uint32_t offset) {
+  std::optional<uint32_t> found;  // preorder: a later match is nested deeper
+  for (uint32_t i = 0; i < reading.source.nodes.size(); ++i) {
+    const auto span = reading.visible[i];
+    if (reading.source.nodes[i].kind == Kind::Link && span.begin <= offset && offset < span.end) found = i;
+  }
+  return found;
+}
 
-std::optional<uint32_t> heading_for_anchor(const Reading&, std::string_view) { return std::nullopt; }
+namespace {
+bool punctuation(uint32_t c) {
+  return (c >= 0x2000 && c <= 0x206F) || (c >= 0x3000 && c <= 0x303F) || (c >= 0xFF01 && c <= 0xFF0F) ||
+         (c >= 0xFF1A && c <= 0xFF20) || (c >= 0xFF3B && c <= 0xFF40) || (c >= 0xFF5B && c <= 0xFF65);
+}
+
+std::string slug(std::string_view text) {
+  std::string out;
+  for (size_t i = 0; i < text.size();) {
+    const auto lead = static_cast<unsigned char>(text[i]);
+    if (lead < 0x80) {
+      const char c = static_cast<char>(lead);
+      if (c >= 'A' && c <= 'Z') out += static_cast<char>(c - 'A' + 'a');
+      else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') out += c;
+      else if (c == ' ') out += '-';
+      ++i;
+      continue;
+    }
+    const size_t length = lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+    uint32_t c = lead & (0x7F >> length);
+    for (size_t k = 1; k < length && i + k < text.size(); ++k) c = c << 6 | (static_cast<unsigned char>(text[i + k]) & 0x3F);
+    if (!punctuation(c)) out += text.substr(i, length);
+    i += length;
+  }
+  return out;
+}
+}  // namespace
+
+std::optional<uint32_t> heading_for_anchor(const Reading& reading, std::string_view anchor) {
+  if (anchor.empty()) return std::nullopt;
+  std::string wanted(anchor);
+  for (auto& c : wanted)
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+  std::unordered_map<std::string, uint32_t> seen;  // slug and how often it came before
+  for (uint32_t i = 0; i < reading.source.nodes.size(); ++i) {
+    if (reading.source.nodes[i].kind != Kind::Heading) continue;
+    const auto [begin, end] = reading.visible[i];
+    auto name = slug(std::string_view(reading.text).substr(begin, end - begin));
+    const auto repeat = seen[name]++;
+    if (repeat > 0) name += "-" + std::to_string(repeat);
+    if (name == wanted) return i;
+  }
+  return std::nullopt;
+}
 }  // namespace markdow::md
