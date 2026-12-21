@@ -665,6 +665,24 @@ expect-caret-at 锚
 expect-no-message
 reading
 cmd new
+# Pictures: drawn only for a saved document, on rows reserved under their line (MKD-23 pictures)
+type # 图\n\n![猫](pic.png)\n\n> ![引](pic.png)\n\n![坏](bad.png) ![缺](gone.png)
+reading
+expect-shown 图\n\n[猫]\n\n│ [引]\n\n[坏] [缺]
+expect-figures 0
+reading
+saveas @DIR@/out/pics.md
+reading
+expect-shown 图\n\n[猫]\n\n\n\n\n│ [引]\n│\n│\n│\n\n[坏] [缺]
+expect-figures 2 64x48 64x48
+shot pictures
+cmd zoomin
+expect-figures 2 64x48 64x48
+cmd zoomreset
+reading
+expect-text # 图\n\n![猫](pic.png)\n\n> ![引](pic.png)\n\n![坏](bad.png) ![缺](gone.png)
+expect-dirty 0
+cmd new
 # End MKD-23 reading mode
 # MKD-50 background find
 new

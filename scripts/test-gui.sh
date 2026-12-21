@@ -42,6 +42,15 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/markdow-gui.XXXXXX")
 mkdir -p "$work/out"
 printf '# 另一篇\n\n## 小节\n\n正文\n' > "$work/out/other.md"  # MKD-23 4b relative link target
 printf '\xff\xfe#\x00 \x00' > "$work/out/utf16.md"  # a link target the editor refuses
+python3 - "$work/out/pic.png" <<'PNG'  # MKD-23 reading pictures: a 64 x 48 gradient
+import struct, sys, zlib
+w, h = 64, 48
+rows = b"".join(b"\0" + b"".join(bytes((x * 4, y * 5, 160, 255)) for x in range(w)) for y in range(h))
+chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+                              + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+PNG
+printf 'bad' > "$work/out/bad.png"
 python3 -c "import sys; sys.stdout.write('# 开头\\n\\n' + 'plain paragraph text with more words here ok\\n\\n' * 100000 + '## 小节\\n\\n尾\\n')" \
   > "$work/out/big2.md"  # large enough that a cancelled view is still running when the next one starts
 # Stable-source fixtures

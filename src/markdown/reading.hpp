@@ -5,21 +5,35 @@
 #include <span>
 #include <vector>
 
+#include <functional>
+
 #include "markdown/parser.hpp"
+#include "markdown/resources.hpp"
 
 namespace markdow::md {
 // visible[i] covers the rendered UTF-8 bytes of source.nodes[i], including its children and the line prefixes
 // and padding it writes. Blocks of the document and of a quote are separated by an empty line; quote lines carry
 // "│ ", list item continuations are indented under the item's text, table columns are padded to their widest
 // cell. A style may span zero bytes. Link and image targets stay in the original document.
+// Empty lines reserved under a picture: they follow the line that holds the picture, in document order, and
+// carry only the bars of enclosing quotes. line is the offset where the first of them starts.
+struct Figure {
+  uint32_t node = 0, line = 0, rows = 0;
+  bool operator==(const Figure&) const = default;
+};
 struct Reading {
   Document source;
   std::string text;
   std::vector<Span> visible;
+  std::vector<Figure> figures;
 };
+// Called on the generating thread for each picture outside a table; returns the rows to reserve, 0 for none.
+using FigureRows = std::function<uint32_t(const Document&, uint32_t node)>;
 
 std::expected<Reading, Error> make_reading(const ByteSource& source, const std::atomic_bool& stop,
-                                           uint32_t max_text_bytes = 8u << 20);
+                                           uint32_t max_text_bytes = 8u << 20, const FigureRows& rows = {});
+// Rows of 20 DIPs for a picture shown at most 640 DIPs wide: 1 to 24.
+uint32_t figure_rows(Extent size);
 
 // One styled part of a reading line: [begin, end) of Reading::text, never across a LF. Ordered by begin; at
 // the same begin an outer node comes first, so applying runs in order lets inner styles win.

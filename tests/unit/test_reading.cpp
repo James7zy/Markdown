@@ -226,3 +226,69 @@ TEST(reading_heading_for_anchor_follows_github_slugs) {
   CHECK(heading_for_anchor(*r, "正文") == O{});
   CHECK(heading_for_anchor(*r, "") == O{});
 }
+
+TEST(reading_figure_rows_fit_twenty_dip_rows_up_to_640_wide) {
+  CHECK_EQ(figure_rows({1, 1}), 1u);
+  CHECK_EQ(figure_rows({2, 2}), 1u);
+  CHECK_EQ(figure_rows({640, 20}), 1u);
+  CHECK_EQ(figure_rows({640, 21}), 2u);
+  CHECK_EQ(figure_rows({1280, 40}), 1u);
+  CHECK_EQ(figure_rows({1280, 41}), 2u);
+  CHECK_EQ(figure_rows({64, 48}), 3u);
+  CHECK_EQ(figure_rows({10, 10000}), 24u);
+  CHECK_EQ(figure_rows({8192, 1}), 1u);
+}
+
+TEST(reading_reserves_figure_rows_after_the_line_of_each_picture) {
+  std::vector<uint32_t> asked;
+  const FigureRows two = [&](const Document& doc, uint32_t node) {
+    CHECK(doc.nodes.at(node).kind == Kind::Image);
+    asked.push_back(node);
+    return 2u;
+  };
+  const auto r = make_reading(*memory_source("前 ![a](a.png) 中 ![b](b.png)\n\n后"), running, 8u << 20, two);
+  CHECK(r);
+  if (!r) return;
+  CHECK_EQ(r->text, "前 [a] 中 [b]\n\n\n\n\n\n后");
+  const auto images = nodes_of(*r, Kind::Image);
+  CHECK(asked == images);
+  CHECK(r->figures == (std::vector<Figure>{{images.at(0), 16, 2}, {images.at(1), 18, 2}}));
+
+  // Quote lines keep their bar; a hard break ends the picture's line; the document end flushes too.
+  const FigureRows one = [](const Document&, uint32_t) { return 1u; };
+  const auto q = make_reading(*memory_source("> ![q](q.png)\n>\n> 后"), running, 8u << 20, one);
+  CHECK(q && q->text == "│ [q]\n│\n│\n│ 后");
+  CHECK(q && q->figures == (std::vector<Figure>{{nodes_of(*q, Kind::Image).at(0), 8, 1}}));
+  // A picture that ends a quote or an item reserves its rows before the container's prefix is gone.
+  const auto last = make_reading(*memory_source("> ![q](q.png)\n\n后"), running, 8u << 20, one);
+  CHECK(last && last->text == "│ [q]\n│\n\n后");
+  const auto item = make_reading(*memory_source("- ![l](l.png)\n- b"), running, 8u << 20, one);
+  CHECK(item && item->text == "• [l]\n\n• b" && item->figures.size() == 1 && item->figures[0].line == 8);
+  const auto h = make_reading(*memory_source("![h](h.png)  \n续"), running, 8u << 20, one);
+  CHECK(h && h->text == "[h]\n\n续" && h->figures.size() == 1 && h->figures[0].line == 4);
+  const auto e = make_reading(*memory_source("![e](e.png)"), running, 8u << 20, one);
+  CHECK(e && e->text == "[e]\n" && e->figures.size() == 1 && e->figures[0].line == 4);
+
+  // A table cell never reserves rows; 0 reserves nothing.
+  asked.clear();
+  const auto t = make_reading(*memory_source("|![t](t.png)|\n|-|"), running, 8u << 20, two);
+  CHECK(t && t->figures.empty() && asked.empty() && t->text == "[t]\n---");
+  const FigureRows none = [](const Document&, uint32_t) { return 0u; };
+  const auto z = make_reading(*memory_source("![a](a.png)"), running, 8u << 20, none);
+  CHECK(z && z->text == "[a]" && z->figures.empty());
+  const auto plain = make_reading(*memory_source("![a](a.png)"), running);
+  CHECK(plain && plain->text == "[a]" && plain->figures.empty());
+}
+
+TEST(reading_figure_rows_count_against_the_limit_and_stop) {
+  const FigureRows three = [](const Document&, uint32_t) { return 3u; };
+  CHECK(make_reading(*memory_source("![a](a.png)"), running, 6, three));
+  CHECK(make_reading(*memory_source("![a](a.png)"), running, 5, three) == std::unexpected(Error::Limit));
+  std::atomic_bool stop{false};
+  const FigureRows halt = [&](const Document&, uint32_t) {
+    stop = true;
+    return 1u;
+  };
+  CHECK(make_reading(*memory_source("![a](a.png)\n\n![b](b.png)"), stop, 8u << 20, halt) ==
+        std::unexpected(Error::Cancelled));
+}

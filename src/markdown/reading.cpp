@@ -231,12 +231,14 @@ struct Writer {
 };
 }  // namespace
 
+uint32_t figure_rows(Extent) { return 0; }
+
 std::expected<Reading, Error> make_reading(const ByteSource& source, const std::atomic_bool& stop,
-                                           uint32_t max_text_bytes) try {
+                                           uint32_t max_text_bytes, const FigureRows&) try {
   auto parsed = parse(source, stop);
   if (!parsed) return std::unexpected(parsed.error);
   const auto count = parsed.document.nodes.size();
-  Reading out{std::move(parsed.document), {}, std::vector<Span>(count)};
+  Reading out{std::move(parsed.document), {}, std::vector<Span>(count), {}};
   Writer writer{out, stop, std::min(max_text_bytes, 8u << 20)};
   writer.siblings(0, count, Sep::Block);
   if (stop.load()) return std::unexpected(Error::Cancelled);
