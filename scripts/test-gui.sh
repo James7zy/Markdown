@@ -42,6 +42,8 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/markdow-gui.XXXXXX")
 mkdir -p "$work/out"
 printf '# 另一篇\n\n## 小节\n\n正文\n' > "$work/out/other.md"  # MKD-23 4b relative link target
 printf '\xff\xfe#\x00 \x00' > "$work/out/utf16.md"  # a link target the editor refuses
+python3 -c "import sys; sys.stdout.write('# 开头\\n\\n' + 'plain paragraph text with more words here ok\\n\\n' * 100000 + '## 小节\\n\\n尾\\n')" \
+  > "$work/out/big2.md"  # large enough that a cancelled view is still running when the next one starts
 # Stable-source fixtures
 # MKD-57 fixtures
 python3 - "$work" <<'FIX'
