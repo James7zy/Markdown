@@ -70,6 +70,9 @@ TEST(reading_blocks_are_spaced_and_nested_lines_carry_prefixes) {
   // An empty code line keeps no trailing prefix space (gate-2 finding).
   check("> ```\n> a\n>\n> b\n> ```", "│ a\n│\n│ b", {{Kind::CodeBlock, "a\n│\n│ b"}});
   check("- x\n\n  ```\n  a\n\n  b\n  ```", "• x\n  a\n\n  b", {{Kind::CodeBlock, "a\n\n  b"}});
+  check("> ```\n>\n> a\n> ```", "│\n│ a", {{Kind::Quote, "│\n│ a"}, {Kind::CodeBlock, "\n│ a"}});
+  check("> p\n>\n> ```\n>\n> a\n> ```", "│ p\n│\n│\n│ a", {{Kind::CodeBlock, "\n│ a"}});
+  check("- x\n\n  ```\n\n  a\n  ```", "• x\n\n  a", {{Kind::CodeBlock, "\n  a"}});
 }
 
 TEST(reading_list_markers_and_table_columns) {
