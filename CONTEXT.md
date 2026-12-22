@@ -1,6 +1,6 @@
 # CONTEXT — 当前状态
 
-更新：2026-12-15
+更新：2026-12-22
 
 ## 定位
 
@@ -77,6 +77,7 @@
 | 40 | 从阅读视图打开目录内文档 | MKD-23 | [验收报告](docs/reports/mkd-23-reading-documents.md) 与[用法与原理](docs/devlog/mkd-23-reading-documents.md)，NTFS 链接待实机 |
 | 41 | 阅读视图中的本地图片 | MKD-23 | [验收报告](docs/reports/mkd-23-reading-images.md) 与[用法与原理](docs/devlog/mkd-23-reading-images.md)，高 DPI 与精确排版待实机 |
 | 42 | Windows 0.1.5 内测包 | MKD-46 | [验收报告](docs/reports/mkd-46-beta-015.md) 与[试用及回退](docs/devlog/mkd-46-beta-015.md)，阅读模式，实机待验 |
+| 43 | GUI 门禁按检出隔离 Wine 前缀 | MKD-84 | [质量报告](docs/reports/mkd-84-gui-wineprefix.md)，两检出并行运行均通过 |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包验收 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 基线与原生构建待开始，打包已实现、待实机 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
@@ -84,7 +85,14 @@
 
 ## 当前切片
 
-MKD-44 的 1a963e0 通过关卡②，平台条件保存核对文件身份及版本。MKD-55 的 cb94522 已修复另存时源读取失败仍写出占位字节的问题。3d81da0 已通过关卡②，外部改写后可另存本地原文及修改。05a7585 已接入保存前后核对和窗口冲突决策。c6eef62 已保护原始 UTF-8 BOM。0.1.2 可在本地 dist 试用，保留 0.1.1 和 0.1.0 供回退。Windows 11 x86-64 实机反馈按验收矩阵记录。5aeda9e 已释放被替换文档的历史容量。2c4049f 已支持有界只读字节快照。e6c1be6 已加入编辑器版本和过期结果检查。781f894 已隔离并行单测文件。94aa213 已支持草稿记录与重放。b925cdf 已支持 Windows 草稿存储和进程间隔离。140b964 可将已确认的恢复结果载入为未保存副本。4fab7b9 支持直接读取已认领的本地草稿。8dda74d 已接入窗口写入和重启恢复。b00ff3c 已限制草稿会话复制。9acd487 已接入本地诊断。d915197 修复重建中断提示，已打包 0.1.2。0.1.3 的 26eff45 已验证 MKD-39 无窗口调度和取消，59ea4a3 已在快照上支持 MKD-55 双向查找。c77bd3c 已在 Windows 窗口接入可取消普通查找，本地 dist 有独立预览包。MKD-83 跟进首字节密集样本。c97bf89 已能在后台单遍准备稳定底本、校验与稀疏行索引，e23ddbe 通过独立复验。f823f16 已在 Windows 窗口接入只读首段、取消与全文接管，dist 有单独预览包。6ba353a 通过普通单次及全部替换的内核验收，可取消和一次撤销。f313c3d 已将可取消的普通替换接入 Windows 的 Ctrl+H，修正系统控件预填和重开时的 Unicode 失真。53ad8ff 已独立验证恢复输入并打包 0.1.3，保留 0.1.2 供回退。0.1.4 已按 MKD-54 在 03dc88a 固定语法与源码位置，本地门禁包含有预算的随机输入及错误分类。6b825e5 完成 MKD-15 链接和本地图片策略，b197100 已接入文档目录内的实际文件读取，bae1878 接入 Windows 系统图片解码与多次扫描检查。87606c1 的 0.1.4 已在安装和便携版自测中检查未保存源码、资源占位和像素，保留 0.1.3 回退。0.1.5 的 MKD-23 已在 35d1c43 从未保存快照生成阅读正文与节点样式范围。d1721fa 已在 Windows 窗口接入 Ctrl+/ 只读阅读与源码切换、行内样式和后台生成，经三轮独立复验。b3fb782 已在阅读正文中加入段间空行、引用与列表缩进、表格对齐和分割线。f4914ab 已支持阅读视图中网页（确认后交给浏览器）与锚点链接。6f657d6 已能经校验过的句柄打开目录内的相对文档并跟随锚点。4ce2859 已在阅读视图中绘制本地图片。f7bd66a 已打 0.1.5 包，打包只接受已提交、标记为 HEAD 的构建，全部检查通过后才写入 dist，且不覆盖已交付的版本。待 Windows 11 实机反馈后关闭 MKD-23，下一步做 0.1.6 的 MKD-73 极简布局。远端 Windows CI 仍归 MKD-47。必需门禁：`scripts/test.sh`、`scripts/test-windows.sh`（ADR-0002 §3）；动到 `src/app/win32/` 时加 `scripts/test-gui.sh`（Wine + Xvfb，ADR-0005），动到 `packaging/` 时加 `scripts/package-windows.sh`。环境：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
+已完成切片的提交与证据见上表各行的报告，此处只记现状与下一步。
+
+- **现状**：0.1.5（f7bd66a）已打包到本地 `dist/`，含源码与只读阅读模式切换（MKD-23），保留 0.1.4 供回退。
+- **等待**：Windows 11 实机按[试用说明](docs/devlog/mkd-46-beta-015.md)第 13、14 项反馈后关闭 MKD-23。
+- **下一步**：0.1.6 的 MKD-73 极简布局。
+- **未结跟进**：MKD-83 首字节密集样本的查找耗时；MKD-47 远端 Windows CI；MKD-70 / MKD-71 实机基线与原生构建。
+- **门禁**：按 [Loop 必需门禁](docs/loop/README.md#必需门禁)。
+- **环境**：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
 
 ## 关键决策
 - [ADR-0014](docs/adr/0014-markdown-resources.md) 约束链接激活、本地图片来源和逐图预算。
