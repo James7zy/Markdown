@@ -23,8 +23,9 @@ while read -r dll; do
 done < <(x86_64-w64-mingw32-objdump -p "$EXE" | sed -n 's/^\s*DLL Name: //p')
 shopt -u nocasematch
 
-# A separate prefix for GUI runs; user32 needs zlib1.dll from system32 (WINEDLLPATH is not enough).
-export WINEPREFIX=$TC/wineprefix-gui
+# A separate prefix for GUI runs, one per checkout so parallel worktrees never share a prefix or its
+# wineserver (the EXIT trap kills it); user32 needs zlib1.dll from system32 (WINEDLLPATH is not enough).
+export WINEPREFIX=${GUI_WINEPREFIX:-$(realpath -m build-win/wineprefix-gui)}
 if [[ ! -d "$WINEPREFIX/drive_c/windows/system32" ]]; then
   "$WINE" wineboot -i >/dev/null 2>&1 || true
 fi
