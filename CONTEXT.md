@@ -21,7 +21,7 @@
 
 - 按 [ADR-0007](docs/adr/0007-windows-daily-scope.md) 和 [执行计划](docs/plans/execution-plan-windows-first.md) 推进 0.1.1 至 0.1.9，每版打 Windows 包并记录实机反馈。0.2.0 由 MKD-49 验收，0.3.x 做后续增强，1.0.0 另验公开发布条件。只允许数据安全缺陷、严重性能问题和日用阻断进入冻结范围。
 - MD-054 至 057 分别对应 MKD-70、71、72、69。MD-058 至 065 对应 MKD-73 至 80，涵盖紧凑 UI、源码样式、写作辅助、图片插入、统计、偏好、多窗口、位置记忆。先交付普通替换、基础大纲和语法子集，后续增强的整票依赖不阻塞首版。
-- 当前为 [0.1.5 源码与阅读模式内测](docs/reports/mkd-46-beta-015.md)。本地 dist 提供安装版、便携版和校验清单，详见[试用与回退](docs/devlog/mkd-46-beta-015.md)，保留 0.1.4 供回退。Ctrl+/ 切换只读阅读模式，支持排版、链接、相对文档和本地图片。支持普通单行查找与替换、取消、一次撤销、手动保存原件、冲突提示、本地草稿恢复和诊断。Windows 11 实机和五秒恢复目标待验。
+- 当前为 [0.1.6 紧凑窗口内测](docs/reports/mkd-46-beta-016.md)。本地 dist 提供安装版、便携版和校验清单，详见[试用与回退](docs/devlog/mkd-46-beta-016.md)，保留 0.1.5 供回退。菜单栏默认收起，提供状态栏入口、右键菜单、Ctrl+Shift+O 大纲和跟随系统的明暗主题。Ctrl+/ 切换只读阅读模式，支持排版、链接、相对文档和本地图片。支持普通单行查找与替换、取消、一次撤销、手动保存原件、冲突提示、本地草稿恢复和诊断。Windows 11 实机和五秒恢复目标待验。
 
 ## 北极星
 
@@ -82,6 +82,7 @@
 | 45 | 收起菜单栏与右键常用操作 | MKD-73 | [验收报告](docs/reports/mkd-73-menu-bar.md) 与[用法与原理](docs/devlog/mkd-73-menu-bar.md)，真实弹出待实机 |
 | 46 | 弹出式大纲与标题跳转 | MKD-73 | [验收报告](docs/reports/mkd-73-outline.md) 与[用法与原理](docs/devlog/mkd-73-outline.md)，对话框外观待实机 |
 | 47 | 跟随系统的明暗主题与 DPI 检查 | MKD-73 | [验收报告](docs/reports/mkd-73-theme-dpi.md) 与[用法与原理](docs/devlog/mkd-73-theme-dpi.md)，标题栏、滚动条与真实缩放待实机 |
+| 48 | Windows 0.1.6 内测包 | MKD-46 | [验收报告](docs/reports/mkd-46-beta-016.md) 与[试用及回退](docs/devlog/mkd-46-beta-016.md)，紧凑窗口，实机待验 |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包验收 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 基线与原生构建待开始，打包已实现、待实机 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
@@ -91,11 +92,11 @@
 
 已完成切片的提交与证据见上表各行的报告，此处只记现状与下一步。
 
-- **现状**：0.1.5（f7bd66a）已打包到本地 `dist/`，含源码与只读阅读模式切换（MKD-23），保留 0.1.4 供回退。
-- **等待**：Windows 11 实机按[试用说明](docs/devlog/mkd-46-beta-015.md)第 13、14 项反馈后关闭 MKD-23。
-- **进行中**：0.1.6 的 MKD-73 极简界面，按[产品验收](docs/specs/mkd-73-compact-window.md)拆为 73a–73e。已合入 73a 紧凑状态栏（[报告](docs/reports/mkd-73-status-bar.md)）、73b 菜单栏与右键菜单（[报告](docs/reports/mkd-73-menu-bar.md)）、73c 弹出式大纲（[报告](docs/reports/mkd-73-outline.md)）和 73d 明暗主题与 DPI（[报告](docs/reports/mkd-73-theme-dpi.md)）。
-- **下一步**：73e 0.1.6 内测包。
-- **未结跟进**：MKD-83 首字节密集样本的查找耗时；MKD-47 远端 Windows CI；MKD-70 / MKD-71 实机基线与原生构建。
+- **现状**：0.1.6（7166e12）已打包到本地 `dist/`，含 MKD-73 紧凑窗口，保留 0.1.5 供回退。0.1.4 的交付文件已不在本机。
+- **等待**：Windows 11 实机按[试用说明](docs/devlog/mkd-46-beta-015.md)第 13、14 项反馈后关闭 MKD-23；按 0.1.6 [试用说明](docs/devlog/mkd-46-beta-016.md)第 15–19 项反馈后关闭 MKD-73。
+- **进行中**：无。MKD-73 的 73a–73e 都已合入，见[产品验收](docs/specs/mkd-73-compact-window.md)，等待实机记录。
+- **下一步**：MKD-74 源码视觉增强与行号，其后 MKD-78 主题与排版偏好；两者的版本号待用户确定。
+- **未结跟进**：链接文档过大的提示仍写“文件 → 打开”，宜改为 Ctrl+O；MKD-83 首字节密集样本的查找耗时；MKD-47 远端 Windows CI；MKD-70 / MKD-71 实机基线与原生构建。
 - **门禁**：按 [Loop 必需门禁](docs/loop/README.md#必需门禁)。
 - **环境**：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
 
