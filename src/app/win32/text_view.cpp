@@ -189,10 +189,10 @@ float TextView::text_left() const {
 void TextView::draw_number(uint64_t line, float ly, bool current) {
   const std::wstring text = std::to_wstring(line + 1);
   const float right = text_left() - char_width_, left = right - static_cast<float>(text.size()) * char_width_;
-  rt_->DrawText(text.c_str(), static_cast<UINT32>(text.size()), format_.p,
-                D2D1::RectF(left, ly, right + char_width_ / 2, ly + line_height_), current ? text_brush_.p : dim_brush_.p,
+  const auto box = D2D1::RectF(left, ly, right + char_width_ / 2, ly + line_height_);
+  rt_->DrawText(text.c_str(), static_cast<UINT32>(text.size()), format_.p, box, current ? text_brush_.p : dim_brush_.p,
                 D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
-  drawn_numbers_.push_back({line + 1, current, left, right, ly});
+  drawn_numbers_.push_back({std::stoull(text), current, box.left, right, box.top});
 }
 
 float TextView::max_visible_layout_width() const {
@@ -228,7 +228,7 @@ bool TextView::make_layout(uint64_t line, Layout* out) {
   out->start = start;
   // Without wrapping there is no horizontal scrolling, so about three window widths of text are enough; Wine
   // draws nothing for glyph runs wider than ~16k px, and the fallback hit test is quadratic in the line length.
-  const bool want_wrap = wrap_ && hit_ok_;
+  const bool want_wrap = wrap_ && (hit_ok_ || wrap_anyway_);
   const uint64_t cells = static_cast<uint64_t>(layout_width() / std::max(1.0f, char_width_));
   const uint64_t cap = want_wrap ? kMaxRenderedLineBytes : std::clamp<uint64_t>(3 * cells + 64, 256, kMaxRenderedLineBytes);
   out->truncated = end - start > cap;
@@ -387,6 +387,23 @@ TextView::Format TextView::format_at(uint64_t offset) const {
     break;
   }
   return f;
+}
+
+std::vector<uint32_t> TextView::row_starts(const Layout& l) {
+  UINT32 count = 0;
+  l.layout->GetLineMetrics(nullptr, 0, &count);
+  std::vector<DWRITE_LINE_METRICS> lm(std::max<UINT32>(count, 1));
+  l.layout->GetLineMetrics(lm.data(), static_cast<UINT32>(lm.size()), &count);
+  std::vector<uint32_t> starts{0};
+  for (UINT32 i = 0; i + 1 < count; ++i) starts.push_back(starts.back() + lm[i].length);
+  return starts;
+}
+
+std::optional<uint64_t> TextView::first_visible() {
+  Layout l;
+  if (!make_layout(top_line_, &l)) return std::nullopt;
+  const auto starts = row_starts(l);
+  return offset_at(l, starts[std::min<size_t>(top_row_, starts.size() - 1)]);
 }
 
 std::vector<float> TextView::row_tops(Layout& l) {

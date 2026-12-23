@@ -154,16 +154,26 @@ def counts(path):  # the code background and the selection colour, in the text a
 print(f"code background {back} px, {rest} px with one code span selected; selection {none} and {selected} px")
 sys.exit(not (back > 500 and none == 0 and selected > 200 and 200 < rest < back - 200))
 PY
-python3 - "$shots/line-numbers.png" <<'PY' || fail "line numbers are missing or selected"  # MKD-74c: everything is selected
+python3 - "$shots/line-numbers.png" <<'PY' || fail "line numbers, text or caret are drawn in the wrong place"  # MKD-74c: everything is selected
 import sys
 from PIL import Image
-p = Image.open(sys.argv[1]).convert("RGB")
-def count(box, wanted): return sum(map(wanted, p.crop(box).getdata()))
-selected = lambda c: c == (0xAD, 0xD1, 0xFF)
-gutter, text = (5, 31, 34, 690), (34, 31, 1000, 690)
-ink, wrong, right = count(gutter, lambda c: max(c) < 0xA0), count(gutter, selected), count(text, selected)
-print(f"number column: {ink} px of ink, {wrong} px selected; text: {right} px selected")
-sys.exit(not (ink > 20 and wrong == 0 and right > 300))
+im = Image.open(sys.argv[1]).convert("RGB")
+grey = im.convert("L")
+def ink(x0, x1, row, below):  # pixels darker than that in one of the 21.8 px rows; the window starts at 4, 30
+    top = 30 + round(row * 21.79)
+    return [(x, y - top) for y in range(top, top + 21) for x in range(x0, x1) if grey.getpixel((x, y)) < below]
+selected = sum(im.getpixel((x, y)) == (0xAD, 0xD1, 0xFF) for x in range(5, 36) for y in range(31, 690))
+ok = selected == 0
+for row in range(3):  # one digit, right-aligned, level with its text; dark on the caret's line only
+    n = ink(5, 36, row, 0xB0)
+    ok &= bool(n) and min(x for x, _ in n) >= 24 and max(x for x, _ in n) <= 33
+    ok &= bool(n) and min(y for _, y in n) >= 4 and max(y for _, y in n) <= 18
+    ok &= bool(ink(5, 36, row, 0x50)) == (row == 2)
+first = min((x for x, _ in ink(5, 200, 0, 0x60)), default=0)
+column = [x for x, _ in ink(5, 200, 2, 0x10)]
+caret = max((x for x in set(column) if column.count(x) >= 18), default=0)  # after the third line's text
+print(f"numbers: {selected} px selected; first character at {first}, caret at {caret}")
+sys.exit(not (ok and 38 <= first <= 46 and 86 <= caret <= 100))
 PY
 # MKD-73d: the first window on a small screen at 100% and on the usual one at 125% (120 DPI).
 started() {  # <screen> <dpi> <width> <height>

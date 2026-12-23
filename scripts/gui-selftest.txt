@@ -1274,7 +1274,7 @@ key ctrl+home
 key shift+end
 expect-selection 甲
 cmd numbers
-expect-numbers none
+expect-numbers-now none
 expect-menu-check numbers 0
 expect-selection 甲
 expect-dirty 1
@@ -1282,7 +1282,7 @@ click 丙
 expect-caret-at 丙
 cmd numbers
 expect-menu-check numbers 1
-expect-numbers 1|2|*3
+expect-numbers-now 1|2|*3
 cmd undo
 cmd redo
 expect-numbers 1|2|*3
@@ -1310,6 +1310,10 @@ theme dark
 expect-numbers 1|2|*3
 theme none
 # Too narrow for 20 characters of text: the text comes first.
+client-width 191
+expect-numbers none
+client-width 192
+expect-numbers 1|2|*3
 client-width 150
 expect-numbers none
 client-width 0
@@ -1335,6 +1339,20 @@ cmd numbers
 expect-top-line 500
 cmd numbers
 expect-top-line 500
+# Nor does it in the middle of a long wrapped line, where the rows break elsewhere (gate-2 finding).
+new
+wrap-anyway 1
+type-words 5000
+key ctrl+home
+scroll-rows 40
+cmd numbers
+expect-top-kept
+cmd numbers
+expect-top-kept
+cmd numbers
+cmd numbers
+expect-top-kept
+wrap-anyway 0
 begin-open @DIR@/big.md
 expect-preview START📄
 expect-number-columns 4

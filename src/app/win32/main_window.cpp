@@ -2219,6 +2219,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
   uint64_t kept_top = 0;
   std::optional<RECT> before_dpi;
   std::optional<int> before_width;
+  uint64_t kept_first = 0;
   RECT started_rect;
   ::GetWindowRect(hwnd_, &started_rect);
   const SIZE started{started_rect.right - started_rect.left, started_rect.bottom - started_rect.top};
@@ -2628,8 +2629,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "expect-menu-grey") {  // "numbers 0|1"
       const UINT state = ::GetMenuState(menu_, ID_VIEW_NUMBERS, MF_BYCOMMAND);
       if (state == UINT(-1) || ((state & MF_GRAYED) != 0) != arg.ends_with("1")) fail("menu state is " + std::to_string(state));
-    } else if (cmd == "expect-numbers" || cmd == "expect-last-number") {
-      ::InvalidateRect(hwnd_, nullptr, FALSE);
+    } else if (cmd == "expect-numbers" || cmd == "expect-numbers-now" || cmd == "expect-last-number") {
+      if (cmd != "expect-numbers-now") ::InvalidateRect(hwnd_, nullptr, FALSE);  // "-now": what is on screen
       pump(50);
       const auto& numbers = view_.drawn_numbers();
       std::string got;
@@ -2640,7 +2641,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
           fail("number " + std::to_string(n.line) + " touches the text, the edge or another one");
         last_top = n.top;
       }
-      if (cmd == "expect-numbers" ? got != arg && !(got.empty() && arg == "none")
+      if (cmd != "expect-last-number" ? got != arg && !(got.empty() && arg == "none")
                                   : numbers.empty() || !numbers.back().current ||
                                         numbers.back().line != displayed().buffer().line_count())
         fail("numbers are " + got);
@@ -2661,6 +2662,25 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       const auto& e = displayed();
       if (e.caret_line() + 1 != std::stoull(arg) || e.caret() != *e.buffer().line_start(e.caret_line()))
         fail("caret is at line " + std::to_string(e.caret_line() + 1));
+    } else if (cmd == "wrap-anyway") {
+      view_.wrap_anyway(arg == "1");
+      view_.set_wrap(view_.wrap());
+    } else if (cmd == "type-words") {  // one line of that many short words: its rows end at other places for every width
+      std::string words;
+      for (int i = 0; i < std::stoi(arg); ++i) words += "w ";
+      editor_->insert(words);
+      after_edit();
+    } else if (cmd == "scroll-rows") {
+      view_.scroll_rows(std::stoll(arg));
+      kept_first = view_.first_visible().value_or(0);
+      if (static_cast<int64_t>(view_.top_row()) < std::stoll(arg)) fail("top row is " + std::to_string(view_.top_row()));
+    } else if (cmd == "expect-top-kept") {  // the text of the top row, to the nearest row, since scroll-rows
+      const auto now = view_.first_visible().value_or(0);
+      const auto apart = now > kept_first ? now - kept_first : kept_first - now;
+      RECT rc;
+      ::GetClientRect(hwnd_, &rc);
+      const float row = (static_cast<float>(rc.right) * 96.0f / view_.dpi()) / 7.5f;  // about one row of characters
+      if (apart > row * 0.6f) fail("the top row starts " + std::to_string(apart) + " bytes away");
     } else if (cmd == "expect-top-line") {
       if (view_.top_line() != std::stoull(arg)) fail("top line is " + std::to_string(view_.top_line()));
     } else if (cmd == "type-lines") {  // that many line breaks as one edit

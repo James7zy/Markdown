@@ -101,6 +101,8 @@ class TextView {
     float left = 0, right = 0, top = 0;
   };
   const std::vector<Number>& drawn_numbers() const { return drawn_numbers_; }
+  std::optional<uint64_t> first_visible();  // the first character of the top row
+  void wrap_anyway(bool on) { wrap_anyway_ = on; }  // self-test: wrap although Wine cannot hit test wrapped rows
   float text_left() const;  // where the text starts: the margin and the number column
   bool zoom(int steps);  // steps of 1 DIP font size; 0 resets; false if no text format could be made
   float font_size() const { return font_size_; }
@@ -166,6 +168,7 @@ class TextView {
   bool create_device();
   bool make_layout(uint64_t line, Layout* out);
   float layout_width() const;
+  std::vector<uint32_t> row_starts(const Layout& l);  // first unit of each visual row
   std::vector<float> row_tops(Layout& l);  // y of each visual row inside the layout
   uint32_t unit_at(const Layout& l, uint64_t offset) const;
   // Hit testing with the monospace fallback (see precise()). x, y are inside the layout, in DIPs.
@@ -202,7 +205,7 @@ class TextView {
   UINT width_px_ = 0, height_px_ = 0, dpi_ = 96;
   float font_size_ = 15.0f, default_font_size_ = 15.0f, line_height_ = 20.0f, char_width_ = 8.0f;
   bool wrap_ = true;
-  bool numbers_ = true;
+  bool numbers_ = true, wrap_anyway_ = false;
   std::vector<Number> drawn_numbers_;
   bool hit_ok_ = true;
   uint64_t top_line_ = 0;
