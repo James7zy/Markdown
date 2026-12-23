@@ -64,6 +64,8 @@ class MainWindow {
   // Status bar entries (MKD-73a): the badge switches like Ctrl+/, the position entry shows the source figures.
   void on_status_click(TextView::StatusPart part);
   void show_stats();
+  // Context menu (MKD-73b): the common commands at the pointer, or at the caret for Shift+F10 (at == -1).
+  void show_context_menu(LPARAM at);
   bool start_task_timer();
   void pump_tasks();
   void finish_find(const TaskEvent& event);
@@ -86,6 +88,7 @@ class MainWindow {
 
   HWND hwnd_ = nullptr;
   HACCEL accel_ = nullptr;
+  HMENU menu_ = nullptr;  // MKD-73b: attached to the window only while the native menu loop runs
   std::unique_ptr<Editor> editor_;
   std::optional<DocumentOpen> opening_;
   std::unique_ptr<Editor> preview_;
@@ -149,6 +152,10 @@ class MainWindow {
   int wheel_rest_ = 0;  // wheel delta not yet turned into rows (precision touchpads send small steps)
   std::wstring last_message_;
   std::string last_stats_;  // self-test: the stats menu items, '|'-separated, '-' before a disabled one
+  std::string last_context_;  // self-test: the context menu items, as last_stats_; "none" when refused
+  std::wstring quiet_pick_;   // self-test: the context menu item to choose
+  bool quiet_picked_ = false;
+  bool menu_seen_ = false;    // self-test: the menu bar was attached when the last menu loop started
 };
 
 }  // namespace markdow::app

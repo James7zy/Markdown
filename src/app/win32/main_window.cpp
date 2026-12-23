@@ -5,7 +5,9 @@
 #include <shellapi.h>
 #include <windowsx.h>
 
+#include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -200,8 +202,9 @@ bool MainWindow::create(HINSTANCE inst, int show) {
   editor_ = std::make_unique<Editor>([] { return std::make_unique<PieceTree>(); });
   find_msg_ = ::RegisterWindowMessageW(FINDMSGSTRINGW);
   accel_ = build_accelerators();
+  menu_ = build_menu();
   hwnd_ = ::CreateWindowExW(WS_EX_ACCEPTFILES, kClass, kAppName, WS_OVERLAPPEDWINDOW | WS_VSCROLL, CW_USEDEFAULT,
-                            CW_USEDEFAULT, 1000, 720, nullptr, build_menu(), inst, this);
+                            CW_USEDEFAULT, 1000, 720, nullptr, nullptr, inst, this);
   if (!hwnd_) return false;
   ::ShowWindow(hwnd_, show);
   ::UpdateWindow(hwnd_);
@@ -479,7 +482,27 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       if (w && end_session_revision_ == editor_->revision()) clear_drafts();
       end_session_revision_.reset();
       return 0;
+    case WM_SYSCOMMAND:
+      // Alt, F10 and Alt+letter arrive as SC_KEYMENU (Alt+Space is the system menu): attach the bar for the
+      // native menu loop, which runs inside DefWindowProc, and take it away again when the loop ends.
+      if ((w & 0xFFF0) == SC_KEYMENU && l != ' ' && menu_ && !::GetMenu(hwnd_)) {
+        ::SetMenu(hwnd_, menu_);
+        const LRESULT r = ::DefWindowProcW(hwnd_, m, w, l);
+        ::SetMenu(hwnd_, nullptr);
+        return r;
+      }
+      break;
+    case WM_ENTERMENULOOP:
+      if (!w) menu_seen_ = ::GetMenu(hwnd_) != nullptr;  // w: TrackPopupMenu
+      break;
+    case WM_CONTEXTMENU:
+      if (reinterpret_cast<HWND>(w) != hwnd_) break;
+      show_context_menu(l);
+      return 0;
     case WM_DESTROY:
+      ::SetMenu(hwnd_, nullptr);
+      if (menu_) ::DestroyMenu(menu_);
+      menu_ = nullptr;
       ::KillTimer(hwnd_, kOpenTimer);
       opening_.reset();
       if (task_timer_) ::KillTimer(hwnd_, kTaskTimer);
@@ -689,7 +712,7 @@ void MainWindow::on_command(int id) {
     case ID_EDIT_GOTO: cmd_goto_line(); return;
     case ID_VIEW_WRAP: {
       view_.set_wrap(!view_.wrap());
-      ::CheckMenuItem(::GetMenu(hwnd_), ID_VIEW_WRAP, view_.wrap() ? MF_CHECKED : MF_UNCHECKED);
+      ::CheckMenuItem(menu_, ID_VIEW_WRAP, view_.wrap() ? MF_CHECKED : MF_UNCHECKED);
       break;
     }
     case ID_VIEW_ZOOM_IN: view_.zoom(1); break;
@@ -1416,6 +1439,53 @@ void MainWindow::on_status_click(TextView::StatusPart part) {
   if (part == TextView::StatusPart::Position) show_stats();
 }
 
+void MainWindow::show_context_menu(LPARAM at) {
+  if (opening_) {
+    last_context_ = "none";
+    return;
+  }
+  struct Item {
+    const wchar_t* text;
+    UINT id;
+    bool editing;  // greyed in reading mode
+  };
+  const Item items[] = {
+      {L"撤销\tCtrl+Z", ID_EDIT_UNDO, true},       {L"重做\tCtrl+Y", ID_EDIT_REDO, true},
+      {L"剪切\tCtrl+X", ID_EDIT_CUT, true},        {L"复制\tCtrl+C", ID_EDIT_COPY, false},
+      {L"粘贴\tCtrl+V", ID_EDIT_PASTE, true},      {L"全选\tCtrl+A", ID_EDIT_SELECT_ALL, false},
+      {L"查找…\tCtrl+F", ID_EDIT_FIND, true},      {L"替换…\tCtrl+H", ID_EDIT_REPLACE, true},
+      {reading_ ? L"返回源码\tCtrl+/" : L"阅读模式\tCtrl+/", ID_VIEW_READING, false}};
+  const auto enabled = [&](const Item& it) { return !(reading_ && it.editing); };
+  if (quiet_) {
+    last_context_.clear();
+    UINT chosen = 0;
+    for (const auto& it : items) {
+      last_context_ += (last_context_.empty() ? "" : "|") + std::string(enabled(it) ? "" : "-") + to_utf8(it.text);
+      if (!quiet_pick_.empty() && quiet_pick_ == it.text && enabled(it)) chosen = it.id;
+    }
+    quiet_pick_.clear();
+    quiet_picked_ = chosen != 0;
+    if (chosen) ::SendMessageW(hwnd_, WM_COMMAND, chosen, 0);
+    return;
+  }
+  HMENU menu = ::CreatePopupMenu();
+  if (!menu) return;
+  for (size_t i = 0; i < std::size(items); ++i) {
+    if (i == 2 || i == 6 || i == 8) ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    ::AppendMenuW(menu, MF_STRING | (enabled(items[i]) ? 0 : MF_GRAYED), items[i].id, items[i].text);
+  }
+  POINT p{GET_X_LPARAM(at), GET_Y_LPARAM(at)};
+  if (at == -1) {  // from the keyboard: under the caret
+    p = view_.caret_point_px();
+    p.y += static_cast<LONG>(view_.line_height_px());
+    ::ClientToScreen(hwnd_, &p);
+  }
+  const UINT id = static_cast<UINT>(
+      ::TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, p.x, p.y, 0, hwnd_, nullptr));
+  ::DestroyMenu(menu);
+  if (id) ::SendMessageW(hwnd_, WM_COMMAND, id, 0);
+}
+
 void MainWindow::show_stats() {
   if (opening_) return (void)::MessageBeep(MB_ICONWARNING);
   struct Item {
@@ -1601,7 +1671,7 @@ void MainWindow::enter_reading() {
   view_.set_figures(reading_info_->figures, reading_pictures_);
   view_.scroll_to_line(0);
   view_.reset_preferred_x();
-  ::CheckMenuItem(::GetMenu(hwnd_), ID_VIEW_READING, MF_CHECKED);
+  ::CheckMenuItem(menu_, ID_VIEW_READING, MF_CHECKED);
   after_edit(false);
 }
 
@@ -1618,7 +1688,7 @@ void MainWindow::leave_reading() {
   reading_pictures_.clear();
   if (dragging_) ::ReleaseCapture();
   dragging_ = false;
-  ::CheckMenuItem(::GetMenu(hwnd_), ID_VIEW_READING, MF_UNCHECKED);
+  ::CheckMenuItem(menu_, ID_VIEW_READING, MF_UNCHECKED);
   after_edit(false);
 }
 
@@ -2126,6 +2196,74 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       const auto st = view_.status();
       const std::string got = to_utf8(cmd == "expect-status-left" ? st.left : st.right);
       if (got != arg) fail("entry is '" + got + "'");
+    } else if (cmd == "expect-menu-bar") {  // "0": no menu row; the client area starts under the caption
+      const bool attached = ::GetMenu(hwnd_) != nullptr;
+      RECT wr, cr;
+      ::GetWindowRect(hwnd_, &wr);
+      ::GetClientRect(hwnd_, &cr);
+      RECT adj = cr;
+      ::AdjustWindowRectExForDpi(&adj, static_cast<DWORD>(::GetWindowLongPtrW(hwnd_, GWL_STYLE)), attached,
+                                 static_cast<DWORD>(::GetWindowLongPtrW(hwnd_, GWL_EXSTYLE)), ::GetDpiForWindow(hwnd_));
+      if (attached != (arg == "1")) fail(std::string("menu bar is ") + (attached ? "attached" : "away"));
+      else if (adj.bottom - adj.top != wr.bottom - wr.top) fail("client height leaves " + std::to_string((wr.bottom - wr.top) - (adj.bottom - adj.top)) + " px");
+    } else if (cmd == "menu-key") {  // "alt", "f10" or a letter with Alt: real system keys, the menu ended by a timer
+      menu_seen_ = false;
+      ::SetTimer(nullptr, 0, 300, [](HWND, UINT, UINT_PTR id, DWORD) {
+        ::KillTimer(nullptr, id);
+        ::EndMenu();
+      });
+      constexpr LPARAM alt = 1 | (1 << 29), up = alt | (1u << 30) | (1u << 31);
+      if (arg == "alt") {
+        ::SendMessageW(hwnd_, WM_SYSKEYDOWN, VK_MENU, alt);
+        ::SendMessageW(hwnd_, WM_SYSKEYUP, VK_MENU, up);
+      } else if (arg == "f10") {
+        ::SendMessageW(hwnd_, WM_SYSKEYDOWN, VK_F10, 1);
+        ::SendMessageW(hwnd_, WM_SYSKEYUP, VK_F10, 1 | (1u << 30) | (1u << 31));
+      } else if (arg.size() == 1) {
+        const WPARAM vk = static_cast<WPARAM>(std::toupper(static_cast<unsigned char>(arg[0])));
+        ::SendMessageW(hwnd_, WM_SYSKEYDOWN, VK_MENU, alt);
+        ::SendMessageW(hwnd_, WM_SYSKEYDOWN, vk, alt);
+        ::SendMessageW(hwnd_, WM_SYSCHAR, static_cast<WPARAM>(arg[0]), alt);
+        ::SendMessageW(hwnd_, WM_SYSKEYUP, vk, up);
+        ::SendMessageW(hwnd_, WM_SYSKEYUP, VK_MENU, up);
+      } else {
+        fail("unknown key");
+      }
+    } else if (cmd == "expect-menu-seen") {
+      if (menu_seen_ != (arg == "1")) fail(std::string("menu loop ") + (menu_seen_ ? "had" : "lacked") + " the bar");
+    } else if (cmd == "expect-menu-check") {  // "wrap|reading 0|1", read from the menu even while it is away
+      const UINT id = arg.starts_with("wrap") ? ID_VIEW_WRAP : ID_VIEW_READING;
+      const bool on = (::GetMenuState(menu_, id, MF_BYCOMMAND) & MF_CHECKED) != 0;
+      if (on != arg.ends_with("1")) fail(std::string("check mark is ") + (on ? "on" : "off"));
+    } else if (cmd == "accel") {  // "ctrl+<key>" through the accelerator table, as the message loop does
+      const char k = arg.empty() ? 0 : arg.back();
+      const WPARAM vk = k == '/' ? VK_OEM_2 : static_cast<WPARAM>(std::toupper(static_cast<unsigned char>(k)));
+      BYTE keys[256], saved[256];
+      ::GetKeyboardState(saved);
+      std::memcpy(keys, saved, sizeof keys);
+      keys[VK_CONTROL] = keys[VK_LCONTROL] = 0x80;
+      ::SetKeyboardState(keys);
+      MSG msg{hwnd_, WM_KEYDOWN, vk, 1, 0, {}};
+      const bool done = ::TranslateAcceleratorW(hwnd_, accel_, &msg) != 0;
+      ::SetKeyboardState(saved);
+      if (!done) fail("no accelerator");
+    } else if (cmd == "context-menu") {  // Shift+F10; with an argument, choose that item
+      quiet_pick_ = to_wide(arg);
+      quiet_picked_ = false;
+      last_context_.clear();
+      ::SendMessageW(hwnd_, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(hwnd_), static_cast<LPARAM>(-1));
+      if (!arg.empty() && !quiet_picked_) fail("item not available");
+    } else if (cmd == "right-click") {  // a real right click just left of the caret
+      last_context_.clear();
+      ::InvalidateRect(hwnd_, nullptr, FALSE);
+      ::UpdateWindow(hwnd_);
+      const POINT p = view_.caret_point_px();
+      const LPARAM where = MAKELPARAM(p.x - 2, p.y + static_cast<int>(view_.line_height_px() / 2));
+      ::SendMessageW(hwnd_, WM_RBUTTONDOWN, MK_RBUTTON, where);
+      ::SendMessageW(hwnd_, WM_RBUTTONUP, 0, where);
+      if (last_context_.empty()) fail("no context menu");
+    } else if (cmd == "expect-context") {
+      if (last_context_ != arg) fail("context menu is '" + last_context_ + "'");
     } else if (cmd == "expect-drawn-left") {  // what a paint shows now, without forcing a repaint
       ::UpdateWindow(hwnd_);
       const std::string got = to_utf8(view_.drawn_status().left);
