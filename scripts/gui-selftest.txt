@@ -1105,7 +1105,22 @@ type #
 await-styles
 expect-format 甲|bold,heading
 expect-format 尾|plain
+# Runs that are dropped at once: the view must take the shorter list before the next parse.
+new
+type **粗** 文 *斜*
+await-styles
+key ctrl+home
+key shift+right
+key shift+right
+key shift+right
+key shift+right
+key shift+right
+key delete
+expect-format 文|plain
 # Text, dirty flag, selection and undo history stay as they were.
+new
+type # 甲\n\n尾
+await-styles
 key ctrl+home
 key shift+end
 expect-selection # 甲
