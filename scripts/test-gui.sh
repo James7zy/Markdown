@@ -154,6 +154,17 @@ def counts(path):  # the code background and the selection colour, in the text a
 print(f"code background {back} px, {rest} px with one code span selected; selection {none} and {selected} px")
 sys.exit(not (back > 500 and none == 0 and selected > 200 and 200 < rest < back - 200))
 PY
+python3 - "$shots/line-numbers.png" <<'PY' || fail "line numbers are missing or selected"  # MKD-74c: everything is selected
+import sys
+from PIL import Image
+p = Image.open(sys.argv[1]).convert("RGB")
+def count(box, wanted): return sum(map(wanted, p.crop(box).getdata()))
+selected = lambda c: c == (0xAD, 0xD1, 0xFF)
+gutter, text = (5, 31, 34, 690), (34, 31, 1000, 690)
+ink, wrong, right = count(gutter, lambda c: max(c) < 0xA0), count(gutter, selected), count(text, selected)
+print(f"number column: {ink} px of ink, {wrong} px selected; text: {right} px selected")
+sys.exit(not (ink > 20 and wrong == 0 and right > 300))
+PY
 # MKD-73d: the first window on a small screen at 100% and on the usual one at 125% (120 DPI).
 started() {  # <screen> <dpi> <width> <height>
   "$TC/root/usr/lib/wine/wineserver" -k 2>/dev/null || true

@@ -1246,6 +1246,103 @@ expect-format 甲|bold,heading
 theme none
 new
 # End MKD-74b source colours
+# MKD-74c line numbers: "*" is the caret's line. The step also fails if a number touches the text or is off its line.
+new
+expect-numbers *1
+expect-menu-check numbers 1
+type 甲\n\n`乙` 丙
+expect-numbers 1|2|*3
+key up
+expect-numbers 1|*2|3
+expect-text 甲\n\n`乙` 丙
+# A fixed place at the left edge puts the caret at the start of that line; text clicks still land on the text.
+click-number 3
+expect-caret 5
+click-number 1
+expect-caret 0
+click 丙
+expect-caret-at 丙
+expect-numbers 1|2|*3
+await-styles
+expect-format 乙|code,back
+cmd selectall
+cmd copy
+expect-clip 甲\n\n`乙` 丙
+shot line-numbers
+# Off and on again through the menu: only the numbers change.
+key ctrl+home
+key shift+end
+expect-selection 甲
+cmd numbers
+expect-numbers none
+expect-menu-check numbers 0
+expect-selection 甲
+expect-dirty 1
+click 丙
+expect-caret-at 丙
+cmd numbers
+expect-menu-check numbers 1
+expect-numbers 1|2|*3
+cmd undo
+cmd redo
+expect-numbers 1|2|*3
+# Reading text has no numbers and the item is grey there.
+expect-menu-grey numbers 0
+reading
+expect-numbers none
+expect-menu-grey numbers 1
+reading
+expect-menu-grey numbers 0
+expect-numbers 1|2|*3
+# Zoom, DPI and the dark theme keep them beside the text.
+cmd zoomin
+cmd zoomin
+expect-numbers 1|2|*3
+cmd zoomreset
+dpi 144
+expect-numbers 1|2|*3
+click-number 1
+expect-caret 0
+click 丙
+expect-caret-at 丙
+dpi 96
+theme dark
+expect-numbers 1|2|*3
+theme none
+# Too narrow for 20 characters of text: the text comes first.
+client-width 150
+expect-numbers none
+client-width 0
+expect-numbers 1|2|*3
+# The column has room for three digits, then grows with the line count.
+new
+expect-number-columns 3
+type-lines 998
+expect-number-columns 3
+key ctrl+end
+expect-last-number
+type \n
+expect-number-columns 4
+expect-last-number
+click-number 1000
+expect-caret-line 1000
+cmd undo
+expect-number-columns 3
+# Switching while scrolled away from the caret does not scroll.
+key ctrl+home
+scroll-to 500
+cmd numbers
+expect-top-line 500
+cmd numbers
+expect-top-line 500
+begin-open @DIR@/big.md
+expect-preview START📄
+expect-number-columns 4
+await-open 1
+key ctrl+end
+expect-last-number
+new
+# End MKD-74c line numbers
 # MKD-73d theme and DPI: the theme comes from a private registry key through WM_SETTINGCHANGE; colours are read
 # back from the brushes of the last paint, and nothing here forces a repaint
 answer no

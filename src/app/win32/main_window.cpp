@@ -2209,6 +2209,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
   };
   uint64_t kept_top = 0;
   std::optional<RECT> before_dpi;
+  std::optional<int> before_width;
   RECT started_rect;
   ::GetWindowRect(hwnd_, &started_rect);
   const SIZE started{started_rect.right - started_rect.left, started_rect.bottom - started_rect.top};
@@ -2339,7 +2340,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
           {"undo", ID_EDIT_UNDO},       {"redo", ID_EDIT_REDO},         {"cut", ID_EDIT_CUT},
           {"copy", ID_EDIT_COPY},       {"paste", ID_EDIT_PASTE},       {"selectall", ID_EDIT_SELECT_ALL},
           {"save", ID_FILE_SAVE},       {"findnext", ID_EDIT_FIND_NEXT}, {"findprev", ID_EDIT_FIND_PREV},
-          {"wrap", ID_VIEW_WRAP},       {"zoomin", ID_VIEW_ZOOM_IN},    {"zoomreset", ID_VIEW_ZOOM_RESET},
+          {"wrap", ID_VIEW_WRAP}, {"numbers", ID_VIEW_NUMBERS},       {"zoomin", ID_VIEW_ZOOM_IN},    {"zoomreset", ID_VIEW_ZOOM_RESET},
           {"new", ID_FILE_NEW}, {"recover", ID_FILE_RECOVER}};
       bool found = false;
       for (const auto& [name, id] : cmds)
@@ -2609,10 +2610,62 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "expect-menu-popup") {  // index of the menu-bar menu opened, or "none"
       const std::string got = menu_popup_ < 0 ? "none" : std::to_string(menu_popup_);
       if (got != arg) fail("opened menu: " + got);
-    } else if (cmd == "expect-menu-check") {  // "wrap|reading 0|1", read from the menu even while it is away
-      const UINT id = arg.starts_with("wrap") ? ID_VIEW_WRAP : ID_VIEW_READING;
-      const bool on = (::GetMenuState(menu_, id, MF_BYCOMMAND) & MF_CHECKED) != 0;
-      if (on != arg.ends_with("1")) fail(std::string("check mark is ") + (on ? "on" : "off"));
+    } else if (cmd == "expect-menu-check") {  // "wrap|numbers|reading 0|1", read from the menu even while it is away
+      const UINT id = arg.starts_with("wrap") ? ID_VIEW_WRAP : arg.starts_with("numbers") ? ID_VIEW_NUMBERS : ID_VIEW_READING;
+      const UINT state = ::GetMenuState(menu_, id, MF_BYCOMMAND);
+      const bool on = (state & MF_CHECKED) != 0;
+      if (state == UINT(-1)) fail("no such item");
+      else if (on != arg.ends_with("1")) fail(std::string("check mark is ") + (on ? "on" : "off"));
+    } else if (cmd == "expect-menu-grey") {  // "numbers 0|1"
+      const UINT state = ::GetMenuState(menu_, ID_VIEW_NUMBERS, MF_BYCOMMAND);
+      if (state == UINT(-1) || ((state & MF_GRAYED) != 0) != arg.ends_with("1")) fail("menu state is " + std::to_string(state));
+    } else if (cmd == "expect-numbers" || cmd == "expect-last-number") {
+      ::InvalidateRect(hwnd_, nullptr, FALSE);
+      pump(50);
+      const auto& numbers = view_.drawn_numbers();
+      std::string got;
+      float last_top = -1.0e6f;
+      for (const auto& n : numbers) {
+        got += (got.empty() ? "" : "|") + std::string(n.current ? "*" : "") + std::to_string(n.line);
+        if (n.left < 0 || n.right <= n.left || n.right >= view_.text_left() || n.top <= last_top)
+          fail("number " + std::to_string(n.line) + " touches the text, the edge or another one");
+        last_top = n.top;
+      }
+      if (cmd == "expect-numbers" ? got != arg && !(got.empty() && arg == "none")
+                                  : numbers.empty() || !numbers.back().current ||
+                                        numbers.back().line != displayed().buffer().line_count())
+        fail("numbers are " + got);
+    } else if (cmd == "expect-number-columns") {
+      if (view_.number_columns() != std::stoi(arg)) fail("columns: " + std::to_string(view_.number_columns()));
+    } else if (cmd == "click-number") {  // 3 px from the window's edge, on the row of that number
+      bool found = false;
+      for (const auto& n : view_.drawn_numbers()) {
+        if (std::to_string(n.line) != arg) continue;
+        found = true;
+        const LPARAM where = MAKELPARAM(3, static_cast<int>(n.top * view_.dpi() / 96.0f + view_.line_height_px() / 2));
+        ::SendMessageW(hwnd_, WM_LBUTTONDOWN, MK_LBUTTON, where);
+        ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, where);
+        break;
+      }
+      if (!found) fail("number not painted");
+    } else if (cmd == "expect-caret-line") {
+      const auto& e = displayed();
+      if (e.caret_line() + 1 != std::stoull(arg) || e.caret() != *e.buffer().line_start(e.caret_line()))
+        fail("caret is at line " + std::to_string(e.caret_line() + 1));
+    } else if (cmd == "expect-top-line") {
+      if (view_.top_line() != std::stoull(arg)) fail("top line is " + std::to_string(view_.top_line()));
+    } else if (cmd == "type-lines") {  // that many line breaks as one edit
+      editor_->insert(std::string(std::stoul(arg), '\n'));
+      after_edit();
+    } else if (cmd == "client-width") {  // in pixels; 0 goes back
+      RECT frame, client;
+      ::GetWindowRect(hwnd_, &frame);
+      ::GetClientRect(hwnd_, &client);
+      if (!before_width) before_width = frame.right - frame.left;
+      const int width = arg == "0" ? *std::exchange(before_width, std::nullopt)
+                                   : std::stoi(arg) + (frame.right - frame.left) - client.right;
+      ::SetWindowPos(hwnd_, nullptr, 0, 0, width, frame.bottom - frame.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+      pump(50);
     } else if (cmd == "accel") {  // "ctrl+<key>" or "ctrl+shift+<key>" through the accelerator table, as the message loop does
       const char k = arg.empty() ? 0 : arg.back();
       const WPARAM vk = k == '/' ? VK_OEM_2 : static_cast<WPARAM>(std::toupper(static_cast<unsigned char>(k)));

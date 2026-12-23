@@ -167,6 +167,12 @@ void TextView::set_wrap(bool on) {
   visible_.clear();
 }
 
+void TextView::set_line_numbers(bool on) { numbers_ = on; }
+
+int TextView::number_columns() const { return 0; }
+
+float TextView::text_left() const { return kMargin; }
+
 float TextView::max_visible_layout_width() const {
   float w = 0;
   for (const auto& l : visible_) {

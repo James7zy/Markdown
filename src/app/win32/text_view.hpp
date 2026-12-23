@@ -90,6 +90,18 @@ class TextView {
 
   void set_wrap(bool on);
   bool wrap() const { return wrap_; }
+  // Line numbers beside the source (MKD-74c), on by default; never beside reading text. Hidden while the window has
+  // less than 20 characters of room for the text.
+  void set_line_numbers(bool on);
+  bool line_numbers() const { return numbers_; }
+  int number_columns() const;  // digits the column has room for; 0 when it is not shown
+  struct Number {              // self-test: one painted number, in DIPs
+    uint64_t line = 0;         // from 1
+    bool current = false;      // the caret's line, drawn in the text colour
+    float left = 0, right = 0, top = 0;
+  };
+  const std::vector<Number>& drawn_numbers() const { return drawn_numbers_; }
+  float text_left() const;  // where the text starts: the margin and the number column
   bool zoom(int steps);  // steps of 1 DIP font size; 0 resets; false if no text format could be made
   float font_size() const { return font_size_; }
   // False where DirectWrite hit testing is unavailable (Wine 9 stubs it): positions are then estimated on a
@@ -189,6 +201,8 @@ class TextView {
   UINT width_px_ = 0, height_px_ = 0, dpi_ = 96;
   float font_size_ = 15.0f, default_font_size_ = 15.0f, line_height_ = 20.0f, char_width_ = 8.0f;
   bool wrap_ = true;
+  bool numbers_ = true;
+  std::vector<Number> drawn_numbers_;
   bool hit_ok_ = true;
   uint64_t top_line_ = 0;
   uint32_t top_row_ = 0;  // visual row inside top_line_
