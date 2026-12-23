@@ -38,6 +38,12 @@ trap 'kill $XPID 2>/dev/null || true; "$TC/root/usr/lib/wine/wineserver" -k 2>/d
 export DISPLAY=:$DISPLAY_NUM
 sleep 1
 
+set_dpi() {  # read when the wineserver starts, so end it
+  "$WINE" reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d "$1" /f >/dev/null 2>&1
+  "$TC/root/usr/lib/wine/wineserver" -k 2>/dev/null || true
+}
+set_dpi 96  # a run interrupted during the 125% check below leaves 120 behind
+
 # Fixtures in a fresh directory that Wine sees as a Windows path.
 work=$(mktemp -d "${TMPDIR:-/tmp}/markdow-gui.XXXXXX")
 mkdir -p "$work/out"
@@ -142,8 +148,7 @@ PY
 started() {  # <screen> <dpi> <width> <height>
   "$TC/root/usr/lib/wine/wineserver" -k 2>/dev/null || true
   export DISPLAY=:$DISPLAY_NUM.$1
-  "$WINE" reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d "$2" /f >/dev/null 2>&1
-  "$TC/root/usr/lib/wine/wineserver" -k 2>/dev/null || true
+  set_dpi "$2"
   printf 'expect-initial-window %s %s\n' "$3" "$4" > "$work/start.txt"
   : > "$work/start.log"
   timeout 60 "$WINE" "$EXE" --self-test "$wdir/start.txt" "$wdir/start.log" >/dev/null 2>&1 || true
