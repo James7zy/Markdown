@@ -128,6 +128,15 @@ cmp "$work/preview.md" "$work/out/complete.md" || fail "incomplete open"
 cmp -s "$work/expected.md" "$work/out/recovered.md" || fail "Save As lost original bytes after external truncate"
 EXE="$EXE" bash scripts/check-gui-recovery.sh "$work" "$wdir"
 EXE="$EXE" bash scripts/check-gui-crash.sh "$work" "$wdir"
+python3 - "$shots/dark.png" <<'PY' || fail "the dark screenshot is not dark"  # MKD-73d: what is on screen, not just the brushes
+import sys
+from PIL import Image
+px = Image.open(sys.argv[1]).convert("L").crop((40, 60, 940, 680))
+h = px.histogram()
+dark, light = sum(h[20:50]) / (900 * 620), sum(h[230:]) / (900 * 620)
+print(f"dark shot: {dark:.2f} dark, {light:.3f} light")
+sys.exit(not (dark > 0.8 and light < 0.02))
+PY
 echo "screenshots:$taken (in $shots)"
 rm -rf "$work"
 echo "PASS: GUI self-test under Wine"

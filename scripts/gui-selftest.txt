@@ -1048,6 +1048,93 @@ expect-mode reading
 expect-caret-at 开头
 reading
 # End MKD-73c outline
+# MKD-73d theme and DPI: the theme comes from a private registry key through WM_SETTINGCHANGE; colours are read
+# back from the brushes of the last paint, and nothing here forces a repaint
+answer no
+new
+type # 首\n\n**粗** `码` [链](u)\n\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\n末
+expect-theme light
+key ctrl+home
+key shift+end
+theme dark
+expect-theme dark
+expect-selection # 首
+expect-dirty 1
+shot dark
+theme light
+expect-theme light
+theme dark
+key ctrl+end
+expect-scrolled
+theme none
+expect-theme light
+expect-scrolled
+# Styled reading text takes the new colours too
+key ctrl+home
+reading
+expect-format 码|mono,code
+theme dark
+expect-theme dark
+expect-format 码|mono,code
+expect-mode reading
+reading
+expect-theme dark
+theme light
+# Shrinking the window alone repaints it
+width 1000
+expect-frame
+width 400
+expect-frame
+width 1000
+expect-frame
+# Only the DPI changes, not the size: the old frame must not stay
+dpi 192
+dpi 144
+expect-frame
+expect-status-fit
+key ctrl+end
+expect-caret-clear
+click-status right
+expect-stats-has 转到行…\tCtrl+G
+key ctrl+home
+click-status left
+await-reading
+expect-mode reading
+expect-status-fit
+click-status left
+expect-mode source
+sweep-status-width
+width 600
+expect-frame
+dpi 192
+expect-frame
+expect-status-fit
+key ctrl+end
+expect-caret-clear
+click-status right
+expect-stats-has 转到行…\tCtrl+G
+key ctrl+home
+click-status left
+await-reading
+expect-mode reading
+expect-status-fit
+click-status left
+expect-mode source
+sweep-status-width
+width 600
+expect-frame
+dpi 96
+expect-frame
+expect-status-fit
+key ctrl+end
+expect-caret-clear
+# The first window scales with its monitor and stays inside the work area
+expect-initial-size 96 1920 1040 1000 720
+expect-initial-size 144 2560 1400 1500 1080
+expect-initial-size 192 3840 2080 2000 1440
+expect-initial-size 192 1920 1040 1920 1040
+new
+# End MKD-73d theme and DPI
 # MKD-50 background find
 new
 type Abc 猫🙂 abc
