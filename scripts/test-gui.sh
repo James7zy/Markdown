@@ -188,6 +188,15 @@ im = Image.open(sys.argv[2]).convert("RGB")
 rows = [y for y in range(31, 690) if im.getpixel((41, y)) == sel or im.getpixel((40, y)) == sel]
 print(f"selected rows {rows[0]} to {rows[-1]}, {len(rows)} of them" if rows else "no rows")
 ok &= bool(rows) and rows[0] <= 32 and rows[-1] >= 30 + 4.5 * 32.6 and len(rows) >= (rows[-1] - rows[0]) * 0.85
+grey = im.convert("L")
+for r in (1, 3):  # an empty line's number: in the middle of its 32.6 px row, not at the top or the bottom
+    top = 30 + r * 32.58
+    ys = [y - top for y in range(round(top), round(top + 32)) for x in range(5, 36) if grey.getpixel((x, y)) < 0xB0]
+    print(f"number {r + 1} from {min(ys):.1f} to {max(ys):.1f}" if ys else "no number")
+    ok &= bool(ys) and 9.5 <= min(ys) <= 14 and 19 <= max(ys) <= 23.5
+ys = [y - 30 - 4 * 32.58 for y in range(round(30 + 4 * 32.58), round(30 + 5 * 32.58)) for x in range(41, 54) if grey.getpixel((x, y)) < 0x60]
+print(f"text from {min(ys):.1f} to {max(ys):.1f}" if ys else "no text")
+ok &= bool(ys) and 8 <= min(ys) and max(ys) <= 26
 sys.exit(not ok)
 PY
 # MKD-73d: the first window on a small screen at 100% and on the usual one at 125% (120 DPI).
@@ -218,7 +227,8 @@ run_settings "save" "cmd theme-dark" "cmd wrap" "cmd numbers" "cmd zoomin" "cmd 
   "cmd spacing-150" "cmd width-80" "keep-settings"
 run_settings "restart" "expect-no-flash" "expect-restyled 1" "expect-theme dark" "expect-menu-theme dark" "expect-menu-check wrap 0" \
   "expect-menu-check numbers 0" "type a" "expect-numbers none" "expect-font-size 17" "cmd theme-light" \
-  "expect-menu-spacing 150" "expect-menu-width 80" "reading" "expect-text-box 80" "keep-settings"
+  "expect-menu-spacing 150" "expect-menu-width 80" "cmd wrap" "wrap-anyway 1" \
+  "reading" "expect-text-box 80" "keep-settings"
 run_settings "restart after a change" "expect-restyled 1" "expect-theme light" "expect-font-size 17" "setting Theme 7" \
   "setting Wrap yes" "setting LineNumbers 2" "setting FontSize 500" \
   "setting LineSpacing 130" "setting ReadingWidth 61" "keep-settings"

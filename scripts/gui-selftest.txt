@@ -1475,12 +1475,15 @@ type # 首\n\n第二段 abcdefghij\n\n末
 expect-menu-spacing 100
 expect-menu-width 0
 keep-pitch
+focus
+expect-system-caret
 cmd spacing-125
 expect-pitch 125
 expect-setting LineSpacing 125
 cmd spacing-200
 expect-pitch 200
 expect-caret-clear
+expect-system-caret
 cmd spacing-150
 expect-pitch 150
 expect-menu-spacing 150
@@ -1510,6 +1513,7 @@ expect-caret-clear
 expect-setting LineSpacing 100
 # The reading width: only in reading mode, centred, in characters of the current size
 new
+wrap-anyway 1
 type 第一段 abcdefghij\n\n[链](https://example.invalid/)
 cmd width-60
 expect-text-box full
@@ -1531,10 +1535,21 @@ expect-text-box 100
 width 500
 expect-text-box full
 width 975
+cmd width-60
+dpi 192
+expect-text-box 60
+dpi 96
+width 975
+# Without wrapping a narrow column would only hide text
+cmd wrap
+expect-text-box full
+cmd wrap
 cmd width-0
 expect-text-box full
 cmd width-80
 expect-text-box 80
+cmd spacing-150
+expect-pitch 150
 cmd spacing-125
 expect-mode reading
 cmd defaults
@@ -1554,6 +1569,27 @@ cmd spacing-200
 expect-top-kept
 cmd spacing-100
 expect-top-kept
+reading
+scroll-rows 20
+cmd width-60
+expect-top-kept
+cmd width-0
+expect-top-kept
+reading
+# A picture keeps its size under any spacing, shrinks with the text, and leaves no gap (gate-2 finding)
+answer no
+new
+type ![大](big.png)\n\n后
+saveas @DIR@/out/spacing.md
+reading
+expect-figure-box 695 347
+cmd spacing-200
+expect-figure-box 695 347
+cmd width-60
+expect-figure-box 450 225
+cmd spacing-100
+expect-figure-box 450 225
+reading
 wrap-anyway 0
 cmd defaults
 # End MKD-78b

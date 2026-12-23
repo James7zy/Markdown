@@ -82,6 +82,7 @@ class TextView {
   // nearest caret gap, so the right half of a character or the end of a wrapped row stays on that character.
   std::optional<uint64_t> char_at_point(int x, int y);
   POINT caret_point_px();  // top-left of the caret, client pixels (for the IME window)
+  float natural_height_px() const { return line_height_px() / (spaced_ ? static_cast<float>(spacing_) / 100.0f : 1.0f); }
   float line_height_px() const { return line_height_ * dpi_ / 96.0f; }
 
   // Visual-row caret movement (soft wrap aware); keeps the preferred x across calls.
@@ -113,6 +114,8 @@ class TextView {
   void set_reading_width(int characters);  // the widest reading text, centred; 0: the whole window
   int reading_width() const { return reading_columns_; }
   float row_pitch() const { return visible_y_.size() > 1 ? visible_y_[1] - visible_y_[0] : 0; }  // self-test: as painted
+  std::optional<float> top_of(uint64_t line) const;  // self-test: as painted
+  float painted_left() const { return painted_left_; }  // self-test
   float text_width() const { return layout_width(); }  // self-test
   float char_width() const { return char_width_; }  // self-test
   float default_font_size() const { return default_font_size_; }
@@ -154,6 +157,8 @@ class TextView {
   struct Drawn {
     md::Extent size;
     bool fits;
+    float width, height, bottom;  // in DIPs
+    uint64_t next;  // the line below its rows
   };
   const std::vector<Drawn>& drawn_figures() const { return drawn_; }
   // Self-test: what DirectWrite holds for the character at offset in the last painted layouts.
@@ -218,6 +223,7 @@ class TextView {
   float font_size_ = 15.0f, default_font_size_ = 15.0f, line_height_ = 20.0f, char_width_ = 8.0f;
   bool wrap_ = true;
   bool numbers_ = true, wrap_anyway_ = false;
+  float painted_left_ = 0;
   int spacing_ = 100, reading_columns_ = 0;
   bool spaced_ = false;  // the formats have that spacing
   std::vector<Number> drawn_numbers_;

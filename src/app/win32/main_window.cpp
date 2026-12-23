@@ -798,15 +798,17 @@ void MainWindow::update_scrollbar() {
   ::SetScrollInfo(hwnd_, SB_VERT, &si, TRUE);
 }
 
+POINT MainWindow::ime_point() { return view_.caret_point_px(); }
+
 void MainWindow::update_ime() {
   if (::GetFocus() != hwnd_) return;
-  const POINT p = view_.caret_point_px();
+  const POINT p = view_.caret_point_px(), text = ime_point();
   ::SetCaretPos(p.x, p.y);
   HIMC imc = ::ImmGetContext(hwnd_);
   if (!imc) return;
   COMPOSITIONFORM cf{};
   cf.dwStyle = CFS_POINT;
-  cf.ptCurrentPos = p;
+  cf.ptCurrentPos = text;
   ::ImmSetCompositionWindow(imc, &cf);
   CANDIDATEFORM cand{};
   cand.dwStyle = CFS_CANDIDATEPOS;
@@ -2761,13 +2763,38 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       const float want = kept_pitch * std::stof(arg) / 100.0f;
       if (std::abs(view_.row_pitch() - want) > 0.1f) fail("rows are " + std::to_string(view_.row_pitch()) + " apart");
       if (std::abs(view_.line_height_px() * 96.0f / view_.dpi() - want) > 0.1f) fail("the row height is not the distance");
-    } else if (cmd == "expect-text-box") {  // "N" characters wide and centred, or "full"
+    } else if (cmd == "expect-text-box") {  // "N" characters wide and centred, or "full"; painted there already
+      pump(50);
+      if (view_.painted_left() != view_.text_left()) fail("not painted there");
       RECT rc;
       ::GetClientRect(hwnd_, &rc);
       const float all = static_cast<float>(rc.right) * 96.0f / view_.dpi(), left = view_.text_left(), wide = view_.text_width();
       if (arg == "full" ? wide < all - 30 - (reading_ ? 0 : 60)
                         : std::abs(wide - std::stof(arg) * view_.char_width()) > 0.5f || std::abs(2 * left + wide - all) > 1)
         fail("text from " + std::to_string(left) + ", " + std::to_string(wide) + " wide, in " + std::to_string(all));
+    } else if (cmd == "expect-figure-box") {  // "W H": the first picture, in DIPs, and the text right below it
+      pump(50);
+      std::istringstream in(arg);
+      float w = 0, h = 0;
+      in >> w >> h;
+      const auto& all = view_.drawn_figures();
+      const auto below = all.empty() ? std::nullopt : view_.top_of(all[0].next);
+      if (!below) fail("no picture, or no text below it");
+      else if (std::abs(all[0].width - w) > 1 || std::abs(all[0].height - h) > 1 || *below < all[0].bottom - 0.1f || *below > all[0].bottom + 2)
+        fail("picture " + std::to_string(all[0].width) + " x " + std::to_string(all[0].height) + ", its bottom at " +
+             std::to_string(all[0].bottom) + ", text at " + std::to_string(*below));
+    } else if (cmd == "focus") {
+      ::SetForegroundWindow(hwnd_);
+      ::SetFocus(hwnd_);
+      if (::GetFocus() != hwnd_) fail("no keyboard focus");
+    } else if (cmd == "expect-system-caret") {  // as high as a row
+      GUITHREADINFO info{};
+      info.cbSize = sizeof info;
+      ::GetGUIThreadInfo(::GetCurrentThreadId(), &info);
+      const LONG high = info.rcCaret.bottom - info.rcCaret.top;
+      if (std::abs(static_cast<float>(high) - view_.line_height_px()) > 1.5f) fail("system caret is " + std::to_string(high) + " px high");
+      if (std::abs(ime_point().y - view_.caret_point_px().y - (view_.line_height_px() - view_.natural_height_px()) / 2) > 1.5f)
+        fail("the composition is not level with the text");
     } else if (cmd == "click-at") {  // "X Y" in DIPs, whatever the view thinks is there
       std::istringstream in(arg);
       float x = 0, y = 0;

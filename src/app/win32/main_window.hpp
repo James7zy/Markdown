@@ -177,6 +177,7 @@ class MainWindow {
   void save_setting(const wchar_t* name, std::optional<DWORD> value);  // nothing: back to the default
   void load_settings(bool stored = true);  // false: the defaults, whatever is stored
   void choose_theme(DWORD choice);
+  POINT ime_point();  // where a composition starts
   void choose_spacing(UINT index);  // of kSpacings
   void choose_reading_width(UINT index);  // of kReadingWidths
   void zoom(int steps);

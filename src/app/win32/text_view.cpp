@@ -356,7 +356,14 @@ void TextView::draw_figure(const Layout& l, float ly) {
   const float top = ly - static_cast<float>(l.line - *first) * line_height_;
   rt_->DrawBitmap(bitmaps_[k].p, D2D1::RectF(text_left() + x, top, text_left() + x + w, top + ht), 1.0f,
                   D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-  drawn_.push_back({picture.size, ht <= static_cast<float>(f.rows) * line_height_ + 0.01f && x + w <= layout_width() + 0.01f});
+  drawn_.push_back({picture.size, ht <= static_cast<float>(f.rows) * line_height_ + 0.01f && x + w <= layout_width() + 0.01f,
+                    w, ht, top + ht, *first + f.rows});
+}
+
+std::optional<float> TextView::top_of(uint64_t line) const {
+  for (size_t i = 0; i < visible_y_.size() && i < visible_.size(); ++i)
+    if (visible_[i].line == line) return visible_y_[i];
+  return std::nullopt;
 }
 
 void TextView::set_source() {
@@ -558,6 +565,7 @@ void TextView::paint() {
   drawn_.clear();
   backs_.clear();
   drawn_numbers_.clear();
+  painted_left_ = text_left();
   const bool numbered = number_columns() > 0;
   const uint64_t sel_s = ed_->sel_start(), sel_e = ed_->sel_end(), caret = ed_->caret(), caret_line = ed_->caret_line();
   const uint64_t lines = b.line_count();
