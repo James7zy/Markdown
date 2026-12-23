@@ -2224,6 +2224,12 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     while (find_timer_ && ::GetTickCount64() - start < 10000) pump(10);
     if (find_timer_) fail("find did not finish");
   };
+  // Until no colours are due or being parsed; while a file opens they are put off.
+  auto settle_styles = [&] {
+    const auto start = ::GetTickCount64();
+    while ((style_timer_ || styling_) && !opening_ && ::GetTickCount64() - start < 10000) pump(10);
+    if ((style_timer_ || styling_) && !opening_) fail("colours did not settle");
+  };
   ULONGLONG requested = 0;
   auto await_open = [&] {
     hold_messages = false;
@@ -2242,6 +2248,11 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     const std::string arg = sp == std::string::npos ? "" : unescape(line.substr(sp + 1));
     ++steps;
     const size_t failures_before = static_cast<size_t>(failures);
+    // These steps look at one worker's progress, and colours still due would take its place. Not while other work is
+    // under way: then the step is about interrupting it.
+    if ((cmd == "begin-find" || cmd == "begin-replace" || cmd == "begin-reading" || cmd == "begin-outline") &&
+        !reading_pending_ && !find_timer_)
+      settle_styles();
     if (cmd == "raise-exception") {
       log << "raising 0xE042BDA7" << std::endl;
       ::RaiseException(0xE042BDA7, EXCEPTION_NONCONTINUABLE, 0, nullptr);
@@ -2479,6 +2490,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       while (tasks_ && !tasks_->ready() && ::GetTickCount64() - start < 5000) ::Sleep(1);
       if (!tasks_ || !tasks_->ready()) fail("no reading result waiting");
     } else if (cmd == "expect-idle") {
+      settle_styles();
       if (reading_pending_ || find_timer_ || task_timer_) fail("still polling background work");
     } else if (cmd == "click" || cmd == "ctrl-click" || cmd == "ctrl-click-end" || cmd == "ctrl-click-before") {
       // A real mouse click on the first shown <text>: inside its first character, or for "-end" inside the right
@@ -2801,14 +2813,14 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (!seen[0] || !seen[1] || !seen[2]) fail("stages seen: full " + std::to_string(seen[0]) + ", line " +
                                                 std::to_string(seen[1]) + ", none " + std::to_string(seen[2]));
     } else if (cmd == "await-styles") {
-      const auto start = ::GetTickCount64();
-      while ((style_timer_ || styling_) && ::GetTickCount64() - start < 10000) pump(10);
-      if (style_timer_ || styling_) fail("colours did not settle");
+      settle_styles();
     } else if (cmd == "expect-style-runs") {
       if (style_runs_.size() != std::stoull(arg)) fail("there are " + std::to_string(style_runs_.size()));
-    } else if (cmd == "expect-format") {
-      // "<shown text>|bold,italic,strike,underline,mono,code,dim,large,link,heading,quote,back,unstruck" or "...|plain"
-      ::InvalidateRect(hwnd_, nullptr, FALSE);
+    } else if (cmd == "expect-format" || cmd == "expect-format-now") {
+      // "<shown text>|bold,italic,strike,underline,mono,code,dim,large,link,heading,quote,back" or "...|plain"; "!code":
+      // without it. "-now" takes what is on screen, without asking for a paint.
+      if (!reading_ && !preview_ && !view_.shows(style_runs_)) fail("the view has other runs");
+      if (cmd == "expect-format") ::InvalidateRect(hwnd_, nullptr, FALSE);
       pump(50);
       const auto bar = arg.find('|');
       const std::string shown = displayed().buffer().read(0, displayed().buffer().size());
@@ -2817,18 +2829,19 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (!f.found) fail("text not painted");
       std::stringstream wanted(arg.substr(bar + 1));
       for (std::string attr; std::getline(wanted, attr, ',');) {
+        const bool without = attr.starts_with('!');
+        if (without) attr.erase(0, 1);
         // Headings grow only with precise layout; the grid estimate must keep the body size instead.
         const bool have = attr == "bold" ? f.bold : attr == "italic" ? f.italic : attr == "strike" ? f.strike
                         : attr == "underline" ? f.underline : attr == "mono" ? f.mono : attr == "code" ? f.code
                         : attr == "dim" ? f.dim : attr == "link" ? f.link : attr == "heading" ? f.heading
                         : attr == "quote" ? f.quote : attr == "back" ? f.back
-                        : attr == "unstruck" ? !f.strike
                         : attr == "plain" ? !(f.bold || f.italic || f.strike || f.underline || f.code || f.dim ||
                                               f.large || f.link || f.heading || f.quote || f.back)
-                        : attr == "large" ? f.large == view_.precise() : false;
+                        : attr == "large" ? f.large == (view_.precise() || without) : without;
         if (attr == "large" && !view_.precise()) log << "note imprecise layout: heading checked at body size\n";
         if (attr == "mono" && !view_.precise()) log << "note imprecise layout: all reading text is fixed-pitch\n";
-        if (!have) fail("missing " + attr);
+        if (have == without) fail((without ? "unwanted " : "missing ") + attr);
       }
     } else if (cmd == "goto") {
       if (!editor_->goto_line(std::stoull(arg))) fail("goto failed");

@@ -104,6 +104,9 @@ class TextView {
   // Source mode (MKD-74): md::source_runs() of the shown editor, borrowed until the next call or set_editor(). The
   // caller asks for the repaint.
   void set_source_runs(std::span<const md::StyleRun> runs) { runs_ = runs; }
+  bool shows(std::span<const md::StyleRun> runs) const {  // self-test: exactly these, not a span left behind
+    return runs_.data() == runs.data() && runs_.size() == runs.size();
+  }
   // Status bar (MKD-73a): the mode badge on the left, set by the window, and on the right the caret position
   // (source) or a stats entry (reading). The badge always stays whole; the right entry drops its column, then
   // itself, when the bar is too narrow, so the two never overlap.

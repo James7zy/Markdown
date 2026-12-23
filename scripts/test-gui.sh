@@ -144,6 +144,16 @@ def shares(path):
 print(f"dark shot: {dd:.2f} dark, {dl:.3f} light; light shot: {ld:.3f} dark, {ll:.2f} light")
 sys.exit(not (dd > 0.8 and dl < 0.02 and ll > 0.8 and ld < 0.02))
 PY
+python3 - "$shots/source-colours.png" "$shots/source-selection.png" <<'PY' || fail "a code background is not drawn, or drawn over the selection"  # MKD-74b
+import sys
+from PIL import Image
+def counts(path):  # the code background and the selection colour, in the text area
+    p = list(Image.open(path).convert("RGB").crop((5, 31, 1000, 690)).getdata())
+    return p.count((0xF5, 0xF5, 0xF5)), p.count((0xAD, 0xD1, 0xFF))
+(back, none), (rest, selected) = counts(sys.argv[1]), counts(sys.argv[2])
+print(f"code background {back} px, {rest} px with one code span selected; selection {none} and {selected} px")
+sys.exit(not (back > 500 and none == 0 and selected > 200 and 200 < rest < back - 200))
+PY
 # MKD-73d: the first window on a small screen at 100% and on the usual one at 125% (120 DPI).
 started() {  # <screen> <dpi> <width> <height>
   "$TC/root/usr/lib/wine/wineserver" -k 2>/dev/null || true

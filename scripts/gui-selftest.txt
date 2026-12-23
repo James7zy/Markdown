@@ -1054,25 +1054,31 @@ await-styles
 expect-style-runs 0
 type # 标题\n\n正文 **粗** *斜* ~~删~~ `码` [链](目标)\n\n> 引用\n\n```\ncode\n```\n\n- 项
 await-styles
-expect-format 标题|bold,heading
+expect-format-now 标题|bold,heading
+expect-format 标题|bold,heading,!large
 expect-format 正文|plain
 expect-format 粗|bold
 expect-format 斜|italic
 expect-format 删|strike
 expect-format 码|code,back
-expect-format 链|link
+expect-format 链|link,!underline
 expect-format 目标|dim
 expect-format 引用|quote
 expect-format code|code,back
 expect-format 项|plain
 expect-format #|dim
 expect-format **|dim
-expect-format ~~|dim,unstruck
+expect-format ~~|dim,!strike
 expect-format `|dim,back
 expect-format >|dim
 expect-format ```|dim
 expect-format - |dim
 shot source-colours
+key ctrl+home
+find `码`
+expect-selection `码`
+shot source-selection
+find 正
 # Edits move the colours before the next parse; undo and redo too.
 key ctrl+home
 type 前言\n\n
@@ -1124,9 +1130,18 @@ await-styles
 saveas @DIR@/out/colours2.md
 # Reading mode has its own styles; the source colours are back afterwards.
 reading
-expect-format 甲|bold,large
+expect-format 甲|bold,large,!heading
 expect-format 尾|plain
 reading
+key ctrl+end
+type  `丙`
+reading
+await-styles
+expect-mode reading
+expect-format 丙|code,!back
+expect-format 尾|plain
+reading
+expect-format 丙|code,back
 expect-mode source
 expect-format 甲|bold,heading
 expect-format #|dim
@@ -1169,6 +1184,27 @@ expect-format START|plain
 key escape
 await-open 0
 await-styles
+expect-format 甲甲|bold
+# The same with the colours already there: a cancelled open keeps them.
+begin-open @DIR@/big.md
+expect-preview START📄
+expect-format START|plain
+key escape
+await-open 0
+expect-format 甲甲|bold
+await-styles
+expect-format 甲甲|bold
+# Saved while the parse is due or running, then edited at once.
+type x
+saveas @DIR@/out/colours3.md
+expect-dirty 0
+key ctrl+home
+type y
+expect-format 甲甲|bold
+expect-format y|plain
+cmd save
+await-styles
+expect-dirty 0
 expect-format 甲甲|bold
 # Work requested while the colours are still being parsed.
 new
