@@ -54,6 +54,10 @@ std::expected<std::vector<StyleRun>, Error> style_runs(const Reading& reading, c
 // left out. No part crosses a CR or LF. Ordering and errors as style_runs().
 std::expected<std::vector<StyleRun>, Error> source_runs(const Document& doc, const std::atomic_bool& stop,
                                                         uint32_t max_runs = 1u << 20);
+// Moves runs along with an edit that replaced removed bytes at at by inserted ones, until the text is parsed again.
+// Runs keep their order. Text typed inside a run joins it; text typed right after one joins it only when the run
+// styles the rest of its line (Heading, Quote, CodeLine). Runs with nothing left are dropped.
+void shift_runs(std::vector<StyleRun>& runs, uint64_t at, uint64_t removed, uint64_t inserted);
 // The runs that start in [begin, end), e.g. one line's runs.
 std::span<const StyleRun> runs_in(std::span<const StyleRun> runs, uint32_t begin, uint32_t end);
 

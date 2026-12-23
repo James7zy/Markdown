@@ -1048,6 +1048,153 @@ expect-mode reading
 expect-caret-at 开头
 reading
 # End MKD-73c outline
+# MKD-74b source colours. "plain" fails if the text has any style, so colouring everything cannot pass.
+new
+await-styles
+expect-style-runs 0
+type # 标题\n\n正文 **粗** *斜* ~~删~~ `码` [链](目标)\n\n> 引用\n\n```\ncode\n```\n\n- 项
+await-styles
+expect-format 标题|bold,heading
+expect-format 正文|plain
+expect-format 粗|bold
+expect-format 斜|italic
+expect-format 删|strike
+expect-format 码|code,back
+expect-format 链|link
+expect-format 目标|dim
+expect-format 引用|quote
+expect-format code|code,back
+expect-format 项|plain
+expect-format #|dim
+expect-format **|dim
+expect-format ~~|dim,unstruck
+expect-format `|dim,back
+expect-format >|dim
+expect-format ```|dim
+expect-format - |dim
+shot source-colours
+# Edits move the colours before the next parse; undo and redo too.
+key ctrl+home
+type 前言\n\n
+expect-format 粗|bold
+expect-format 正文|plain
+expect-format 标题|bold,heading
+await-styles
+expect-format 前言|plain
+expect-format 标题|bold,heading
+cmd undo
+cmd undo
+expect-format 粗|bold
+expect-format 正文|plain
+cmd redo
+expect-format 粗|bold
+await-styles
+expect-format 标题|bold,heading
+new
+type 甲\n\n尾
+await-styles
+expect-style-runs 0
+key ctrl+home
+type # 
+await-styles
+expect-format 甲|bold,heading
+expect-format 尾|plain
+# Text, dirty flag, selection and undo history stay as they were.
+key ctrl+home
+key shift+end
+expect-selection # 甲
+await-styles
+expect-selection # 甲
+expect-dirty 1
+saveas @DIR@/out/colours.md
+expect-dirty 0
+expect-format 甲|bold,heading
+await-styles
+expect-dirty 0
+expect-format 甲|bold,heading
+expect-file @DIR@/out/colours.md|# 甲\n\n尾
+# The file on disk may change or go away; the colours follow the text in the window.
+external-write other
+key ctrl+end
+type \n\n**新**
+await-styles
+expect-format 新|bold
+cmd undo
+await-styles
+saveas @DIR@/out/colours2.md
+# Reading mode has its own styles; the source colours are back afterwards.
+reading
+expect-format 甲|bold,large
+expect-format 尾|plain
+reading
+expect-mode source
+expect-format 甲|bold,heading
+expect-format #|dim
+# Another document leaves nothing behind.
+new
+expect-style-runs 0
+type 甲甲甲
+expect-format 甲甲甲|plain
+open @DIR@/out/colours.md
+await-styles
+expect-text other
+expect-style-runs 0
+open @DIR@/out/colours2.md
+await-styles
+expect-format 甲|bold,heading
+# Over the 8 MiB limit: no colours, no message, editing goes on; under it again they return.
+open @DIR@/nine.md
+activate
+await-styles
+expect-style-runs 0
+expect-no-message
+key ctrl+home
+type # 甲\n
+await-styles
+expect-style-runs 0
+expect-no-message
+expect-format 甲|plain
+key ctrl+end
+key ctrl+shift+home
+type # 短
+await-styles
+expect-format 短|bold,heading
+# A preview has no colours; cancelling the open brings the typed text back, and its parse was only put off.
+new
+type **甲甲甲甲**
+answer no
+begin-open @DIR@/big.md
+expect-preview START📄
+expect-format START|plain
+key escape
+await-open 0
+await-styles
+expect-format 甲甲|bold
+# Work requested while the colours are still being parsed.
+new
+type # 甲\n\n乙 **丙**
+find 乙
+expect-selection 乙
+await-styles
+expect-selection 乙
+expect-format 丙|bold
+replace-all 丙|# 丁
+await-styles
+expect-text # 甲\n\n乙 **# 丁**
+expect-format # 丁|bold
+new
+theme dark
+type # 甲\n\n`乙`
+await-styles
+expect-theme dark
+expect-format 甲|bold,heading
+expect-format 乙|code,back
+shot source-colours-dark
+theme light
+expect-format 甲|bold,heading
+theme none
+new
+# End MKD-74b source colours
 # MKD-73d theme and DPI: the theme comes from a private registry key through WM_SETTINGCHANGE; colours are read
 # back from the brushes of the last paint, and nothing here forces a repaint
 answer no

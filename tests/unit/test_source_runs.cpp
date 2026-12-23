@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <random>
 #include <string>
 
@@ -160,4 +161,74 @@ TEST(source_runs_random_text_keeps_the_invariants) {
     CHECK(ok);
   }
   CHECK(total > 10000);
+}
+
+namespace {
+// Applies one edit to text and to its runs, and shows the runs over the new text.
+std::string shifted(std::string text, size_t at, size_t removed, std::string_view inserted) {
+  const auto doc = parse(*memory_source(std::string(text)), running);
+  auto runs = source_runs(doc.document, running);
+  text.replace(at, removed, inserted);
+  shift_runs(*runs, at, removed, inserted.size());
+  std::string out;
+  for (const auto& r : *runs) {
+    if (!out.empty()) out += ' ';
+    out += name(r.kind) + ('{' + text.substr(r.begin, r.end - r.begin) + '}');
+  }
+  return out;
+}
+}  // namespace
+
+TEST(shift_runs_follows_typing_around_and_inside_runs) {
+  CHECK_EQ(shifted("a **b** c", 0, 0, "甲"), "B{**b**} m{**} m{**}");
+  CHECK_EQ(shifted("a **b** c", 2, 0, "x"), "B{**b**} m{**} m{**}");
+  CHECK_EQ(shifted("a **b** c", 5, 0, "xy"), "B{**bxy**} m{**} m{**}");
+  CHECK_EQ(shifted("a **b** c", 7, 0, "x"), "B{**b**} m{**} m{**}");
+  CHECK_EQ(shifted("a **b** c", 9, 0, "x"), "B{**b**} m{**} m{**}");
+  CHECK_EQ(shifted("# a\n*b*", 3, 0, "x"), "H{# ax} m{#} I{*b*} m{*} m{*}");
+  CHECK_EQ(shifted("> a", 3, 0, "x"), "Q{> ax} m{>}");
+  CHECK_EQ(shifted("    a", 5, 0, "x"), "L{    ax}");
+  CHECK_EQ(shifted("a\n\n# b", 1, 0, "\n"), "H{# b} m{#}");
+}
+
+TEST(shift_runs_follows_deleting_and_replacing) {
+  CHECK_EQ(shifted("ab **c** d", 0, 1, ""), "B{**c**} m{**} m{**}");
+  CHECK_EQ(shifted("ab **c** d", 3, 5, ""), "");
+  CHECK_EQ(shifted("ab **c** d", 0, 10, "new"), "");
+  CHECK_EQ(shifted("ab **c** d", 2, 3, "-"), "B{c**} m{**}");
+  CHECK_EQ(shifted("ab **c** d", 6, 4, "-"), "B{**c} m{**}");
+  CHECK_EQ(shifted("ab **c** d", 5, 1, "xyz"), "B{**xyz**} m{**} m{**}");
+  CHECK_EQ(shifted("*a* *b*", 3, 1, ""), "I{*a*} m{*} m{*} I{*b*} m{*} m{*}");
+}
+
+TEST(shift_runs_random_edits_match_a_byte_by_byte_model) {
+  std::mt19937 rng(740);
+  int moved = 0;
+  for (int round = 0; round < 2000; ++round) {
+    std::string text;
+    static constexpr std::string_view kParts[] = {"# a", "> b", "*c*", "**d**", "`e`", "\n", "\n", " x ", "[f](g)"};
+    for (int n = static_cast<int>(rng() % 12); n > 0; --n) text += kParts[rng() % std::size(kParts)];
+    const auto doc = parse(*memory_source(std::string(text)), running);
+    if (!doc) continue;
+    auto runs = *source_runs(doc.document, running);
+    const auto before = runs;
+    const uint32_t at = static_cast<uint32_t>(rng() % (text.size() + 1));
+    const uint32_t removed = static_cast<uint32_t>(rng() % (text.size() - at + 1)), inserted = rng() % 5;
+    shift_runs(runs, at, removed, inserted);
+    CHECK(std::ranges::is_sorted(runs, {}, &StyleRun::begin));
+    // Every byte that was kept has the same styles as before, in the same order.
+    bool ok = true;
+    for (uint32_t p = 0; p < text.size(); ++p) {
+      if (p >= at && p < at + removed) continue;
+      const uint32_t q = p < at ? p : p - removed + inserted;
+      std::vector<Kind> was, is;
+      for (const auto& r : before) if (p >= r.begin && p < r.end) was.push_back(r.kind);
+      for (const auto& r : runs) if (q >= r.begin && q < r.end) is.push_back(r.kind);
+      ok = ok && was == is;
+    }
+    for (const auto& r : runs) ok = ok && r.begin < r.end && r.end <= text.size() - removed + inserted;
+    CHECK(ok);
+    moved += runs != before;
+  }
+  CHECK(moved > 500);
 }

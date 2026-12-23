@@ -362,3 +362,30 @@ TEST(document_tasks_busy_reports_each_kind_until_its_event_is_collected) {
   CHECK_EQ(tasks.pump(false, {}).state, S::Cancelled);
   CHECK(!tasks.busy(K::Parse) && parsed == 1);
 }
+
+TEST(document_tasks_style_runs_last_and_ignores_the_disk) {
+  auto e = document();
+  int value = 0;
+  const platform::FileVersion disk{platform::FileState::Present, 1, 2, 9, 4};
+  auto other = disk;
+  ++other.size;
+  DocumentTasks tasks(e, 4096);
+  CHECK(tasks.request(K::Style, disk, record(value, 1)));
+  CHECK(tasks.request(K::Parse, disk, record(value, 2)));
+  CHECK(tasks.pending() == 2 && tasks.busy(K::Style));
+  if (!start(tasks, K::Parse, disk) || !ready(tasks)) return;
+  CHECK(tasks.pump(false, disk).state == S::Published && value == 2);
+  // Changed before it starts, gone before it is collected.
+  if (!start(tasks, K::Style, other) || !ready(tasks)) return;
+  auto event = tasks.pump(false, platform::FileVersion{});
+  CHECK(event.kind == K::Style && event.state == S::Published && value == 1);
+  CHECK(!tasks.busy(K::Style));
+  // An edit still makes it stale, before and after it started.
+  CHECK(tasks.request(K::Style, {}, record(value, 3)));
+  CHECK(e.insert("x") == EditResult::Ok);
+  CHECK(tasks.pump(false, disk).state == S::Stale);
+  CHECK(tasks.request(K::Style, {}, record(value, 4)));
+  if (!start(tasks, K::Style, disk) || !ready(tasks)) return;
+  CHECK(e.insert("y") == EditResult::Ok);
+  CHECK(tasks.pump(false, disk).state == S::Stale && value == 1);
+}
