@@ -391,13 +391,14 @@ std::vector<OutlineItem> outline(const Reading& reading) {
     if (node.kind != Kind::Heading) continue;
     const auto [begin, end] = reading.visible[i];
     auto shown = std::string_view(reading.text).substr(begin, end - begin);
-    // A hard break: one space instead of the line end and the quote bars and indentation after it.
+    // A hard break: one space instead of the line end, the rows kept for a picture, quote bars and indentation.
     std::string title;
     for (size_t lf; (lf = shown.find('\n')) != std::string_view::npos;) {
       title.append(shown.substr(0, lf)).append(" ");
       shown.remove_prefix(lf + 1);
       constexpr std::string_view bar = "│";
-      while (shown.starts_with(' ') || shown.starts_with(bar)) shown.remove_prefix(shown[0] == ' ' ? 1 : bar.size());
+      while (shown.starts_with(' ') || shown.starts_with('\n') || shown.starts_with(bar))
+        shown.remove_prefix(shown.starts_with(bar) ? bar.size() : 1);
     }
     title.append(shown);
     items.push_back({node.value, node.source.begin, begin, std::move(title)});

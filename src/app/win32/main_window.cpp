@@ -1702,7 +1702,7 @@ void MainWindow::cmd_outline() {
   try {
     if (!tasks_) tasks_.emplace(*editor_, kFindSnapshotBytes);
     const DocumentTasks::Disk saved = path_.empty() ? std::nullopt : DocumentTasks::Disk(saved_disk_);
-    outline_result_ = std::unexpected(md::Error::NoMemory);  // stays when the work throws
+    outline_result_ = {};
     reading_revision_ = editor_->revision();
     queued = tasks_->request(TaskKind::Parse, saved,
                              [this](const ByteSource& source, const std::atomic_bool& stop) -> DocumentTasks::Publish {
@@ -1767,7 +1767,7 @@ void MainWindow::show_outline(const std::vector<md::OutlineItem>& items) {
       if (start(items[i]) <= caret) current = static_cast<int>(i);
       std::wstring title = to_wide(items[i].title);
       std::ranges::replace(title, L'\t', L' ');
-      if (title.empty()) title = L"（无标题）";
+      if (title.find_first_not_of(L' ') == std::wstring::npos) title = L"（无标题）";
       if (title.size() > 200) {  // never split a surrogate pair
         title.resize(title[199] >= 0xD800 && title[199] < 0xDC00 ? 199 : 200);
         title += L'…';
