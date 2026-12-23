@@ -19,7 +19,7 @@
 | 73a | 紧凑状态栏：左侧模式标记可单击切换，右侧行列入口展开统计，窄窗口不重叠 | [mkd-73-status-bar.md](mkd-73-status-bar.md) |
 | 73b | 菜单栏默认收起，Alt / F10 显示；右键菜单集中常用操作 | [mkd-73-menu-bar.md](mkd-73-menu-bar.md) |
 | 73c | 弹出式大纲：键盘打开，方向键与回车、鼠标跳转，Esc 关闭 | [mkd-73-outline.md](mkd-73-outline.md) |
-| 73d | 跟随系统的明暗主题；150% / 200% DPI、跨屏与窄窗口检查 | 待写 |
+| 73d | 跟随系统的明暗主题；150% / 200% DPI、跨屏与窄窗口检查 | [mkd-73-theme-dpi.md](mkd-73-theme-dpi.md) |
 | 73e | 0.1.6 内测包（MKD-46） | 待写 |
 
 ## 边界
