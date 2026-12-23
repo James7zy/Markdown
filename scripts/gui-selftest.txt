@@ -817,13 +817,24 @@ answer no
 new
 expect-menu-bar 0
 menu-key alt
-expect-menu-seen 1
+expect-menu-seen bar
+expect-menu-popup none
 expect-menu-bar 0
 menu-key f10
-expect-menu-seen 1
+expect-menu-seen bar
+expect-menu-popup none
 expect-menu-bar 0
+# Alt+letter opens that menu, not just any menu loop (gate-2 finding)
 menu-key f
-expect-menu-seen 1
+expect-menu-seen bar
+expect-menu-popup 0
+expect-menu-bar 0
+menu-key v
+expect-menu-popup 2
+expect-menu-bar 0
+# Alt+Space is the system menu: no bar (gate-2 finding)
+menu-key space
+expect-menu-seen nobar
 expect-menu-bar 0
 # Shortcuts go through the accelerator table and check marks stay right while the bar is away
 type 甲乙
@@ -844,12 +855,24 @@ expect-context -撤销\tCtrl+Z|-重做\tCtrl+Y|-剪切\tCtrl+X|复制\tCtrl+C|-�
 context-menu 返回源码\tCtrl+/
 expect-mode source
 expect-menu-check reading 0
-# A right click keeps the caret and the selection, so the selected text can be cut from the menu
+# A right click keeps the caret and the selection, so the selected text can be cut from the menu; also far
+# from the caret, where moving the caret but keeping the anchor would show (gate-2 finding)
 key ctrl+home
 key shift+end
 right-click
 expect-selection 甲乙
+right-click away
+expect-selection 甲乙
+expect-caret 6
 expect-context 撤销\tCtrl+Z|重做\tCtrl+Y|剪切\tCtrl+X|复制\tCtrl+C|粘贴\tCtrl+V|全选\tCtrl+A|查找…\tCtrl+F|替换…\tCtrl+H|阅读模式\tCtrl+/
+# Outside the text the window keeps its own menus: caption, scroll bar and status bar show no editor menu
+# (gate-2 finding: Windows sends WM_CONTEXTMENU for the caption and the scroll bar too)
+context-menu-at caption
+expect-context
+context-menu-at scrollbar
+expect-context
+context-menu-at status
+expect-context
 context-menu 剪切\tCtrl+X
 expect-text
 expect-clip 甲乙
