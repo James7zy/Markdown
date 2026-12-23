@@ -346,6 +346,7 @@ class SourceRuns {
     for (uint32_t i = 0; i < nodes_.size(); ++i) node(i);
     // As in style_runs(): outer runs were added first and stay first where two start together.
     std::ranges::stable_sort(runs_, {}, &StyleRun::begin);
+    check();
     return std::move(runs_);
   }
 
@@ -457,7 +458,6 @@ class SourceRuns {
 
 std::expected<std::vector<StyleRun>, Error> source_runs(const Document& doc, const std::atomic_bool& stop,
                                                         uint32_t max_runs) try {
-  if (stop.load()) return std::unexpected(Error::Cancelled);
   return SourceRuns(doc, stop, max_runs).take();
 } catch (Error e) {
   return std::unexpected(e);
