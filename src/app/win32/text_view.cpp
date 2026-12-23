@@ -42,7 +42,11 @@ bool TextView::init(HWND hwnd) {
 }
 
 bool TextView::zoom(int steps) {
-  const float size = steps == 0 ? default_font_size_ : std::clamp(font_size_ + static_cast<float>(steps), 6.0f, 72.0f);
+  return set_font_size(steps == 0 ? default_font_size_
+                                  : std::clamp(font_size_ + static_cast<float>(steps), kMinFontSize, kMaxFontSize));
+}
+
+bool TextView::set_font_size(float size) {
   Com<IDWriteTextFormat> text_format, status_format;
   if (FAILED(dw_->CreateTextFormat(font_family_.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
                                    DWRITE_FONT_STRETCH_NORMAL, size, L"zh-cn", text_format.put())) ||

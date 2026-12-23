@@ -104,8 +104,11 @@ class TextView {
   std::optional<uint64_t> first_visible();  // the first character of the top row
   void wrap_anyway(bool on) { wrap_anyway_ = on; }  // self-test: wrap although Wine cannot hit test wrapped rows
   float text_left() const;  // where the text starts: the margin and the number column
+  static constexpr float kMinFontSize = 6.0f, kMaxFontSize = 72.0f;
   bool zoom(int steps);  // steps of 1 DIP font size; 0 resets; false if no text format could be made
+  bool set_font_size(float size);  // in DIPs; false and unchanged if no text format could be made
   float font_size() const { return font_size_; }
+  float default_font_size() const { return default_font_size_; }
   // False where DirectWrite hit testing is unavailable (Wine 9 stubs it): positions are then estimated on a
   // monospace grid, soft wrap is off and vertical moves go by logical line.
   bool precise() const { return hit_ok_; }

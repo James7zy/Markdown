@@ -98,10 +98,17 @@ HMENU build_menu() {
   ::AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
   ::AppendMenuW(view, MF_STRING | MF_CHECKED, ID_VIEW_WRAP, L"自动换行(&W)");
   ::AppendMenuW(view, MF_STRING | MF_CHECKED, ID_VIEW_NUMBERS, L"行号(&N)");
+  HMENU theme = ::CreatePopupMenu();
+  ::AppendMenuW(theme, MF_STRING, ID_VIEW_THEME_SYSTEM, L"跟随系统(&S)");
+  ::AppendMenuW(theme, MF_STRING, ID_VIEW_THEME_LIGHT, L"浅色(&L)");
+  ::AppendMenuW(theme, MF_STRING, ID_VIEW_THEME_DARK, L"深色(&D)");
+  ::AppendMenuW(view, MF_POPUP, reinterpret_cast<UINT_PTR>(theme), L"主题(&T)");
   ::AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
   ::AppendMenuW(view, MF_STRING, ID_VIEW_ZOOM_IN, L"放大(&I)\tCtrl+滚轮");
   ::AppendMenuW(view, MF_STRING, ID_VIEW_ZOOM_OUT, L"缩小(&O)\tCtrl+滚轮");
   ::AppendMenuW(view, MF_STRING, ID_VIEW_ZOOM_RESET, L"默认大小(&R)\tCtrl+0");
+  ::AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
+  ::AppendMenuW(view, MF_STRING, ID_VIEW_DEFAULTS, L"恢复默认设置(&F)");
   HMENU help = ::CreatePopupMenu();
   ::AppendMenuW(help, MF_STRING, ID_HELP_ABOUT, L"关于 markdow(&A)");
   ::AppendMenuW(bar, MF_POPUP, reinterpret_cast<UINT_PTR>(file), L"文件(&F)");
@@ -296,7 +303,9 @@ void MainWindow::use_test_settings() {
 
 void MainWindow::apply_theme() {
   DWORD light = 1, size = sizeof light;  // stays light where the setting is missing
-  if (::RegGetValueW(HKEY_CURRENT_USER, theme_key_, L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size) !=
+  if (theme_choice_)
+    light = theme_choice_ == 1;
+  else if (::RegGetValueW(HKEY_CURRENT_USER, theme_key_, L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size) !=
       ERROR_SUCCESS)
     light = 1;
   const BOOL dark = !light;
@@ -307,6 +316,42 @@ void MainWindow::apply_theme() {
   ::DwmSetWindowAttribute(hwnd_, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
   ::SetWindowTheme(hwnd_, dark ? L"DarkMode_Explorer" : nullptr, nullptr);
   ++restyled_;
+}
+
+DWORD MainWindow::setting(const wchar_t* name, DWORD least, DWORD most, DWORD fallback) const {
+  DWORD value = 0, size = sizeof value;
+  const auto read = ::RegGetValueW(HKEY_CURRENT_USER, settings_key_, name, RRF_RT_REG_DWORD, nullptr, &value, &size);
+  return read == ERROR_SUCCESS && value >= least && value <= most ? value : fallback;
+}
+
+void MainWindow::save_setting(const wchar_t* name, std::optional<DWORD> value) {  // best effort: this run has it anyway
+  if (value) ::RegSetKeyValueW(HKEY_CURRENT_USER, settings_key_, name, REG_DWORD, &*value, sizeof *value);
+  else ::RegDeleteKeyValueW(HKEY_CURRENT_USER, settings_key_, name);
+}
+
+void MainWindow::load_settings() {  // at start-up, and after "back to the defaults" has deleted them
+  theme_choice_ = setting(L"Theme", 0, 2, 0);
+  ::CheckMenuRadioItem(menu_, ID_VIEW_THEME_SYSTEM, ID_VIEW_THEME_DARK, ID_VIEW_THEME_SYSTEM + theme_choice_, MF_BYCOMMAND);
+  apply_theme();
+  if (const bool wrap = setting(L"Wrap", 0, 1, 1); wrap != view_.wrap()) view_.set_wrap(wrap);  // it goes to the line's start
+  ::CheckMenuItem(menu_, ID_VIEW_WRAP, view_.wrap() ? MF_CHECKED : MF_UNCHECKED);
+  view_.set_line_numbers(setting(L"LineNumbers", 0, 1, 1));
+  ::CheckMenuItem(menu_, ID_VIEW_NUMBERS, view_.line_numbers() ? MF_CHECKED : MF_UNCHECKED);
+  view_.set_font_size(static_cast<float>(setting(L"FontSize", static_cast<DWORD>(TextView::kMinFontSize),
+                                                 static_cast<DWORD>(TextView::kMaxFontSize),
+                                                 static_cast<DWORD>(view_.default_font_size()))));
+}
+
+void MainWindow::choose_theme(DWORD choice) {
+  theme_choice_ = choice;
+  ::CheckMenuRadioItem(menu_, ID_VIEW_THEME_SYSTEM, ID_VIEW_THEME_DARK, ID_VIEW_THEME_SYSTEM + choice, MF_BYCOMMAND);
+  save_setting(L"Theme", choice);
+  apply_theme();
+}
+
+void MainWindow::zoom(int steps) {
+  if (!view_.zoom(steps)) return;
+  save_setting(L"FontSize", steps ? std::optional(static_cast<DWORD>(view_.font_size())) : std::nullopt);
 }
 
 bool MainWindow::create(HINSTANCE inst, int show) {
@@ -337,7 +382,7 @@ bool MainWindow::create(HINSTANCE inst, int show) {
                    std::max(work.top, std::min(now.top, work.bottom - size.cy)), size.cx, size.cy,
                    SWP_NOZORDER | SWP_NOACTIVATE);
   }
-  apply_theme();
+  load_settings();
   ::ShowWindow(hwnd_, show);
   ::UpdateWindow(hwnd_);
   return true;
@@ -553,7 +598,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       if (opening_ && !preview_) return 0;
       const int delta = GET_WHEEL_DELTA_WPARAM(w);
       if (GET_KEYSTATE_WPARAM(w) & MK_CONTROL) {
-        view_.zoom(delta > 0 ? 1 : -1);
+        zoom(delta > 0 ? 1 : -1);
       } else {
         wheel_rest_ += delta * 3;  // three rows per notch, kept exact for partial notches
         const int rows = wheel_rest_ / WHEEL_DELTA;
@@ -865,18 +910,29 @@ void MainWindow::on_command(int id) {
     case ID_EDIT_GOTO: cmd_goto_line(); return;
     case ID_VIEW_WRAP: {
       view_.set_wrap(!view_.wrap());
+      save_setting(L"Wrap", view_.wrap());
       ::CheckMenuItem(menu_, ID_VIEW_WRAP, view_.wrap() ? MF_CHECKED : MF_UNCHECKED);
       break;
     }
     case ID_VIEW_NUMBERS:
       view_.set_line_numbers(!view_.line_numbers());
+      save_setting(L"LineNumbers", view_.line_numbers());
       ::CheckMenuItem(menu_, ID_VIEW_NUMBERS, view_.line_numbers() ? MF_CHECKED : MF_UNCHECKED);
       view_.reset_preferred_x();
       after_edit(false);  // the view stays where it is, even away from the caret
       return;
-    case ID_VIEW_ZOOM_IN: view_.zoom(1); break;
-    case ID_VIEW_ZOOM_OUT: view_.zoom(-1); break;
-    case ID_VIEW_ZOOM_RESET: view_.zoom(0); break;
+    case ID_VIEW_THEME_SYSTEM:
+    case ID_VIEW_THEME_LIGHT:
+    case ID_VIEW_THEME_DARK: choose_theme(static_cast<DWORD>(id - ID_VIEW_THEME_SYSTEM)); return;
+    case ID_VIEW_DEFAULTS:
+      ::RegDeleteKeyW(HKEY_CURRENT_USER, settings_key_);
+      load_settings();
+      view_.reset_preferred_x();
+      after_edit(false);  // the view stays where it is, even away from the caret
+      return;
+    case ID_VIEW_ZOOM_IN: zoom(1); break;
+    case ID_VIEW_ZOOM_OUT: zoom(-1); break;
+    case ID_VIEW_ZOOM_RESET: zoom(0); break;
     case ID_VIEW_READING: cmd_reading(); return;
     case ID_VIEW_OUTLINE: cmd_outline(); return;
     case ID_HELP_ABOUT: {
