@@ -103,6 +103,15 @@ HMENU build_menu() {
   ::AppendMenuW(theme, MF_STRING, ID_VIEW_THEME_LIGHT, L"浅色(&L)");
   ::AppendMenuW(theme, MF_STRING, ID_VIEW_THEME_DARK, L"深色(&D)");
   ::AppendMenuW(view, MF_POPUP, reinterpret_cast<UINT_PTR>(theme), L"主题(&T)");
+  HMENU spacing = ::CreatePopupMenu(), width = ::CreatePopupMenu();
+  const wchar_t* const spacings[] = {L"100%(&1)", L"125%(&2)", L"150%(&3)", L"200%(&4)"};
+  const wchar_t* const widths[] = {L"不限(&0)", L"60 个字符(&6)", L"80 个字符(&8)", L"100 个字符(&1)"};
+  for (UINT i = 0; i < 4; ++i) {
+    ::AppendMenuW(spacing, MF_STRING, ID_VIEW_SPACING + i, spacings[i]);
+    ::AppendMenuW(width, MF_STRING, ID_VIEW_WIDTH + i, widths[i]);
+  }
+  ::AppendMenuW(view, MF_POPUP, reinterpret_cast<UINT_PTR>(spacing), L"行距(&P)");
+  ::AppendMenuW(view, MF_POPUP, reinterpret_cast<UINT_PTR>(width), L"阅读宽度(&D)");
   ::AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
   ::AppendMenuW(view, MF_STRING, ID_VIEW_ZOOM_IN, L"放大(&I)\tCtrl+滚轮");
   ::AppendMenuW(view, MF_STRING, ID_VIEW_ZOOM_OUT, L"缩小(&O)\tCtrl+滚轮");
@@ -319,6 +328,15 @@ void MainWindow::apply_theme() {
   if (::IsWindowVisible(hwnd_)) ++restyled_shown_;
 }
 
+namespace {
+constexpr DWORD kSpacings[] = {100, 125, 150, 200};  // percent; the menu has them in this order
+constexpr DWORD kReadingWidths[] = {0, 60, 80, 100};  // characters; 0: the whole window
+UINT index_in(std::span<const DWORD> values, DWORD value) {  // the first one, the default, for any other value
+  const auto it = std::ranges::find(values, value);
+  return it == values.end() ? 0 : static_cast<UINT>(it - values.begin());
+}
+}  // namespace
+
 DWORD MainWindow::setting(const wchar_t* name, DWORD least, DWORD most, DWORD fallback) const {
   DWORD value = 0, size = sizeof value;
   const auto read = ::RegGetValueW(HKEY_CURRENT_USER, settings_key_, name, RRF_RT_REG_DWORD, nullptr, &value, &size);
@@ -344,6 +362,19 @@ void MainWindow::load_settings(bool stored) {
   view_.set_font_size(static_cast<float>(read(L"FontSize", static_cast<DWORD>(TextView::kMinFontSize),
                                                  static_cast<DWORD>(TextView::kMaxFontSize),
                                                  static_cast<DWORD>(view_.default_font_size()))));
+  choose_spacing(0);  // stays marked where another one is not possible
+  if (const UINT i = index_in(kSpacings, read(L"LineSpacing", 100, 200, 100))) choose_spacing(i);
+  choose_reading_width(index_in(kReadingWidths, read(L"ReadingWidth", 0, 100, 0)));
+}
+
+void MainWindow::choose_spacing(UINT index) {
+  if (!view_.set_line_spacing(static_cast<int>(kSpacings[index]))) return;
+  ::CheckMenuRadioItem(menu_, ID_VIEW_SPACING, ID_VIEW_SPACING + 3, ID_VIEW_SPACING + index, MF_BYCOMMAND);
+}
+
+void MainWindow::choose_reading_width(UINT index) {
+  view_.set_reading_width(static_cast<int>(kReadingWidths[index]));
+  ::CheckMenuRadioItem(menu_, ID_VIEW_WIDTH, ID_VIEW_WIDTH + 3, ID_VIEW_WIDTH + index, MF_BYCOMMAND);
 }
 
 void MainWindow::choose_theme(DWORD choice) {
@@ -928,6 +959,18 @@ void MainWindow::on_command(int id) {
     case ID_VIEW_THEME_SYSTEM:
     case ID_VIEW_THEME_LIGHT:
     case ID_VIEW_THEME_DARK: choose_theme(static_cast<DWORD>(id - ID_VIEW_THEME_SYSTEM)); return;
+    case ID_VIEW_SPACING: case ID_VIEW_SPACING + 1: case ID_VIEW_SPACING + 2: case ID_VIEW_SPACING + 3:
+      choose_spacing(static_cast<UINT>(id - ID_VIEW_SPACING));
+      save_setting(L"LineSpacing", static_cast<DWORD>(view_.line_spacing()));
+      view_.reset_preferred_x();
+      after_edit(false);
+      return;
+    case ID_VIEW_WIDTH: case ID_VIEW_WIDTH + 1: case ID_VIEW_WIDTH + 2: case ID_VIEW_WIDTH + 3:
+      choose_reading_width(static_cast<UINT>(id - ID_VIEW_WIDTH));
+      save_setting(L"ReadingWidth", static_cast<DWORD>(view_.reading_width()));
+      view_.reset_preferred_x();
+      after_edit(false);
+      return;
     case ID_VIEW_DEFAULTS:
       ::RegDeleteTreeW(HKEY_CURRENT_USER, settings_key_);
       load_settings(false);  // even where the key cannot be deleted

@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstdio>
 
+#include <dwrite_3.h>
+
 namespace markdow::app {
 
 namespace {
@@ -19,6 +21,23 @@ const wchar_t* first_installed(IDWriteFontCollection* fonts, std::span<const wch
     if (fonts && SUCCEEDED(fonts->FindFamilyName(name, &index, &exists)) && exists) return name;
   }
   return names.front();
+}
+
+// Rows in proportion to their natural height, so that a larger heading keeps its distance too. The added height goes
+// half above and half below the text.
+bool space_rows(IDWriteFactory* dw, IDWriteTextFormat* format, float times) {
+  Com<IDWriteTextLayout> probe;
+  DWRITE_LINE_METRICS row{};
+  UINT32 rows = 0;
+  Com<IDWriteTextFormat2> spaced;
+  if (FAILED(dw->CreateTextLayout(L"M", 1, format, 1000.0f, 1000.0f, probe.put())) ||
+      FAILED(probe->GetLineMetrics(&row, 1, &rows)) || row.baseline <= 0 ||
+      FAILED(format->QueryInterface(__uuidof(IDWriteTextFormat2), reinterpret_cast<void**>(spaced.put()))))
+    return false;
+  const DWRITE_LINE_SPACING spacing{DWRITE_LINE_SPACING_METHOD_PROPORTIONAL, times,
+                                    1.0f + (times - 1.0f) * row.height / (2 * row.baseline), 0,
+                                    DWRITE_FONT_LINE_GAP_USAGE_DEFAULT};
+  return SUCCEEDED(spaced->SetLineSpacing(&spacing));
 }
 
 const wchar_t* as_w(const std::u16string& s) { return reinterpret_cast<const wchar_t*>(s.c_str()); }
@@ -46,9 +65,20 @@ bool TextView::zoom(int steps) {
                                   : std::clamp(font_size_ + static_cast<float>(steps), kMinFontSize, kMaxFontSize));
 }
 
-bool TextView::set_line_spacing(int) { return false; }
+bool TextView::set_line_spacing(int percent) {
+  const int before = std::exchange(spacing_, percent);
+  if (set_font_size(font_size_) && (percent == 100 || spaced_)) return true;
+  spacing_ = before;  // the system cannot do it: rows keep their height
+  set_font_size(font_size_);
+  return false;
+}
 
-void TextView::set_reading_width(int) {}
+void TextView::set_reading_width(int characters) {
+  const auto first = top_row_ ? first_visible() : std::nullopt;
+  reading_columns_ = characters;
+  visible_.clear();
+  keep_first(first);
+}
 
 bool TextView::set_font_size(float size) {
   Com<IDWriteTextFormat> text_format, status_format;
@@ -64,6 +94,8 @@ bool TextView::set_font_size(float size) {
   status_format_ = std::move(status_format);
   status_format_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   status_format_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+  const float times = static_cast<float>(spacing_) / 100.0f;
+  spaced_ = spacing_ != 100 && space_rows(dw_.p, format_.p, times);
   // Measure one row and one character of the chosen font.
   Com<IDWriteTextLayout> probe;
   DWRITE_TEXT_METRICS m{};
@@ -81,8 +113,10 @@ bool TextView::set_font_size(float size) {
   reading_format_.reset();
   if (SUCCEEDED(dw_->CreateTextFormat(hit_ok_ ? prose_family_.c_str() : font_family_.c_str(), nullptr,
                                       DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-                                      size, L"zh-cn", reading_format_.put())))
+                                      size, L"zh-cn", reading_format_.put()))) {
     reading_format_->SetIncrementalTabStop(char_width_ * 4);
+    if (spaced_) space_rows(dw_.p, reading_format_.p, times);
+  }
   visible_.clear();
   keep_first(first);
   return true;
@@ -199,11 +233,11 @@ int TextView::number_columns() const {
   int digits = 1;
   for (auto n = ed_->buffer().line_count(); n >= 10; n /= 10) ++digits;
   digits = std::max(digits, 3);  // so the text does not move at line 10 and 100
-  const float width = static_cast<float>(width_px_) * 96.0f / static_cast<float>(dpi_);
-  return width - 2 * kMargin - static_cast<float>(digits + 1) * char_width_ < 20 * char_width_ ? 0 : digits;
+  return window_width() - 2 * kMargin - static_cast<float>(digits + 1) * char_width_ < 20 * char_width_ ? 0 : digits;
 }
 
 float TextView::text_left() const {
+  if (reading_ && reading_columns_) return std::max(kMargin, (window_width() - reading_columns_ * char_width_) / 2);
   const int columns = number_columns();
   return kMargin + (columns ? static_cast<float>(columns + 1) * char_width_ : 0);
 }
@@ -227,7 +261,8 @@ float TextView::max_visible_layout_width() const {
 }
 
 float TextView::layout_width() const {
-  const float w = static_cast<float>(width_px_) * 96.0f / static_cast<float>(dpi_) - text_left() - kMargin;
+  float w = window_width() - text_left() - kMargin;
+  if (reading_ && reading_columns_) w = std::min(w, reading_columns_ * char_width_);
   return std::max(w, char_width_ * 4);
 }
 

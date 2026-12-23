@@ -177,6 +177,7 @@ class TextView {
   };
   bool create_device();
   bool make_layout(uint64_t line, Layout* out);
+  float window_width() const { return static_cast<float>(width_px_) * 96.0f / static_cast<float>(dpi_); }
   float layout_width() const;
   std::vector<uint32_t> row_starts(const Layout& l);  // first unit of each visual row
   std::vector<float> row_tops(Layout& l);  // y of each visual row inside the layout
@@ -218,6 +219,7 @@ class TextView {
   bool wrap_ = true;
   bool numbers_ = true, wrap_anyway_ = false;
   int spacing_ = 100, reading_columns_ = 0;
+  bool spaced_ = false;  // the formats have that spacing
   std::vector<Number> drawn_numbers_;
   bool hit_ok_ = true;
   uint64_t top_line_ = 0;
