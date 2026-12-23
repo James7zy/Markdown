@@ -27,4 +27,8 @@
 #define ID_VIEW_READING 1205
 #define ID_VIEW_OUTLINE 1206
 #define ID_VIEW_NUMBERS 1207
+#define ID_VIEW_THEME_SYSTEM 1208  // these three in the order of the stored value
+#define ID_VIEW_THEME_LIGHT 1209
+#define ID_VIEW_THEME_DARK 1210
+#define ID_VIEW_DEFAULTS 1211
 #define ID_HELP_ABOUT 1301

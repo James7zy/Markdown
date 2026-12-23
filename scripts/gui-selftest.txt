@@ -1361,6 +1361,94 @@ key ctrl+end
 expect-last-number
 new
 # End MKD-74c line numbers
+# MKD-78a settings: stored one by one in a private registry key when the user changes them
+answer no
+new
+type # 首\n\n`码` 末
+cmd defaults
+expect-no-settings
+expect-menu-theme system
+expect-theme light
+# The choice wins over the system, whatever that says later
+cmd theme-dark
+expect-theme dark
+expect-menu-theme dark
+expect-setting Theme 2
+theme light
+expect-theme dark
+cmd theme-light
+expect-theme light
+theme dark
+expect-theme light
+expect-setting Theme 1
+cmd theme-system
+expect-theme dark
+expect-menu-theme system
+expect-setting Theme 0
+theme none
+expect-theme light
+# Only what was changed is stored
+expect-setting Wrap none
+expect-setting LineNumbers none
+expect-setting FontSize none
+cmd wrap
+expect-setting Wrap 0
+cmd wrap
+expect-setting Wrap 1
+cmd numbers
+expect-setting LineNumbers 0
+cmd zoomin
+cmd zoomin
+expect-font-size 17
+expect-setting FontSize 17
+cmd zoomout
+expect-setting FontSize 16
+cmd zoomreset
+expect-font-size 15
+expect-setting FontSize none
+cmd zoomin
+cmd theme-dark
+# Back to the defaults, in reading mode too; the document, its undo and the selection stay
+key ctrl+home
+key shift+end
+cmd defaults
+expect-no-settings
+expect-theme light
+expect-menu-theme system
+expect-menu-check wrap 1
+expect-menu-check numbers 1
+expect-numbers *1|2|3
+expect-font-size 15
+expect-selection # 首
+expect-dirty 1
+expect-text # 首\n\n`码` 末
+cmd undo
+cmd redo
+expect-text # 首\n\n`码` 末
+reading
+cmd theme-dark
+expect-theme dark
+cmd zoomin
+cmd defaults
+expect-theme light
+expect-font-size 15
+expect-mode reading
+reading
+# The view stays where it is, away from the caret and inside a wrapped line
+new
+wrap-anyway 1
+type-words 5000
+key ctrl+home
+scroll-rows 40
+cmd defaults
+expect-top-kept
+cmd theme-dark
+expect-top-kept
+cmd defaults
+expect-top-kept
+wrap-anyway 0
+# End MKD-78a settings
+
 # MKD-73d theme and DPI: the theme comes from a private registry key through WM_SETTINGCHANGE; colours are read
 # back from the brushes of the last paint, and nothing here forces a repaint
 answer no

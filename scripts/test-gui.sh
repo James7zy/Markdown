@@ -109,6 +109,7 @@ shots=build-win/gui-shots
 rm -rf "$shots" && mkdir -p "$shots"
 log="$work/log.txt"
 : > "$log"
+"$WINE" reg delete 'HKCU\Software\markdow-self-test' /f >/dev/null 2>&1 || true  # left by a run that was stopped
 "$WINE" "$EXE" --self-test "$("$WINE" winepath -w "$work/script.txt" | tr -d '\r')" \
   "$("$WINE" winepath -w "$log" | tr -d '\r')" >/dev/null 2>&1 &
 APP=$!
@@ -192,6 +193,23 @@ started 0 96 1000 720  # also puts the prefix back to 96 DPI
 export DISPLAY=:$DISPLAY_NUM
 [[ -z "$start_failed" ]] || fail "first window:$start_failed"
 echo "PASS: first window on a small screen, at 125% and at 100%"
+# MKD-78a: what one process saves, the next one starts with, before its window shows; damaged values are ignored.
+run_settings() {  # <name> <steps...>: one process
+  printf '%s\n' "${@:2}" > "$work/settings.txt"
+  : > "$work/settings.log"
+  timeout 60 "$WINE" "$EXE" --self-test "$wdir/settings.txt" "$wdir/settings.log" >/dev/null 2>&1 || true
+  grep -q '^PASS: ' "$work/settings.log" || fail "settings, $1: $(grep -m3 '^FAIL' "$work/settings.log" | tr -d '\r' | tr '\n' ' ')"
+}
+run_settings "save" "cmd theme-dark" "cmd wrap" "cmd numbers" "cmd zoomin" "cmd zoomin" "keep-settings"
+run_settings "restart" "expect-restyled 1" "expect-theme dark" "expect-menu-theme dark" "expect-menu-check wrap 0" \
+  "expect-menu-check numbers 0" "type a" "expect-numbers none" "expect-font-size 17" "cmd theme-light" "keep-settings"
+run_settings "restart after a change" "expect-restyled 1" "expect-theme light" "expect-font-size 17" "setting Theme 7" \
+  "setting Wrap yes" "setting LineNumbers 2" "setting FontSize 500" "keep-settings"
+run_settings "damaged values" "expect-menu-theme system" "expect-theme light" "expect-menu-check wrap 1" \
+  "expect-menu-check numbers 1" "expect-font-size 15" "setting Theme 2" "setting FontSize 5" "setting LineNumbers 0" "keep-settings"
+run_settings "one damaged value" "expect-theme dark" "expect-font-size 15" "expect-menu-check numbers 0" "cmd defaults" "keep-settings"
+run_settings "defaults" "expect-no-settings" "expect-theme light" "expect-menu-check numbers 1" "expect-font-size 15"
+echo "PASS: settings over a restart, damaged settings, and defaults"
 echo "screenshots:$taken (in $shots)"
 rm -rf "$work"
 echo "PASS: GUI self-test under Wine"

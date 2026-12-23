@@ -291,6 +291,7 @@ SIZE initial_size(UINT dpi, SIZE work) {
 void MainWindow::use_test_settings() {
   theme_key_ = L"Software\\markdow-self-test\\Personalize";
   ::RegDeleteKeyW(HKEY_CURRENT_USER, theme_key_);
+  settings_key_ = L"Software\\markdow-self-test\\Settings";  // kept: a second process may check what the first one saved
 }
 
 void MainWindow::apply_theme() {
@@ -2220,6 +2221,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
   std::optional<RECT> before_dpi;
   std::optional<int> before_width;
   uint64_t kept_first = 0;
+  bool keep_settings = false;
   RECT started_rect;
   ::GetWindowRect(hwnd_, &started_rect);
   const SIZE started{started_rect.right - started_rect.left, started_rect.bottom - started_rect.top};
@@ -2351,6 +2353,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
           {"copy", ID_EDIT_COPY},       {"paste", ID_EDIT_PASTE},       {"selectall", ID_EDIT_SELECT_ALL},
           {"save", ID_FILE_SAVE},       {"findnext", ID_EDIT_FIND_NEXT}, {"findprev", ID_EDIT_FIND_PREV},
           {"wrap", ID_VIEW_WRAP}, {"numbers", ID_VIEW_NUMBERS},       {"zoomin", ID_VIEW_ZOOM_IN},    {"zoomreset", ID_VIEW_ZOOM_RESET},
+          {"zoomout", ID_VIEW_ZOOM_OUT}, {"defaults", ID_VIEW_DEFAULTS}, {"theme-system", ID_VIEW_THEME_SYSTEM},
+          {"theme-light", ID_VIEW_THEME_LIGHT}, {"theme-dark", ID_VIEW_THEME_DARK},
           {"new", ID_FILE_NEW}, {"recover", ID_FILE_RECOVER}};
       bool found = false;
       for (const auto& [name, id] : cmds)
@@ -2626,6 +2630,36 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       const bool on = (state & MF_CHECKED) != 0;
       if (state == UINT(-1)) fail("no such item");
       else if (on != arg.ends_with("1")) fail(std::string("check mark is ") + (on ? "on" : "off"));
+    } else if (cmd == "expect-menu-theme") {  // "system", "light" or "dark": that one is marked and no other
+      const char* const names[] = {"system", "light", "dark"};
+      for (UINT i = 0; i < 3; ++i) {
+        const UINT state = ::GetMenuState(menu_, ID_VIEW_THEME_SYSTEM + i, MF_BYCOMMAND);
+        if (state == UINT(-1) || ((state & MF_CHECKED) != 0) != (arg == names[i])) fail(std::string("wrong mark at ") + names[i]);
+      }
+    } else if (cmd == "setting") {  // "NAME VALUE" as a number, or as text when it is not one
+      const auto space = arg.find(' ');
+      const std::wstring name = to_wide(arg.substr(0, space)), text = to_wide(arg.substr(space + 1));
+      const bool number = !text.empty() && text.find_first_not_of(L"0123456789") == std::wstring::npos;
+      const DWORD value = number ? static_cast<DWORD>(std::stoul(text)) : 0;
+      if (::RegSetKeyValueW(HKEY_CURRENT_USER, settings_key_, name.c_str(), number ? REG_DWORD : REG_SZ,
+                            number ? static_cast<const void*>(&value) : text.c_str(),
+                            number ? sizeof value : static_cast<DWORD>((text.size() + 1) * sizeof(wchar_t))))
+        fail("cannot write the setting");
+    } else if (cmd == "expect-setting") {  // "NAME VALUE" or "NAME none"
+      const auto space = arg.find(' ');
+      DWORD value = 0, size = sizeof value;
+      const bool found = ::RegGetValueW(HKEY_CURRENT_USER, settings_key_, to_wide(arg.substr(0, space)).c_str(),
+                                        RRF_RT_REG_DWORD, nullptr, &value, &size) == ERROR_SUCCESS;
+      const std::string got = found ? std::to_string(value) : "none";
+      if (got != arg.substr(space + 1)) fail("stored: " + got);
+    } else if (cmd == "expect-no-settings") {
+      HKEY key = nullptr;
+      if (::RegOpenKeyExW(HKEY_CURRENT_USER, settings_key_, 0, KEY_READ, &key) == ERROR_SUCCESS)
+        ::RegCloseKey(key), fail("the key is still there");
+    } else if (cmd == "keep-settings") {
+      keep_settings = true;
+    } else if (cmd == "expect-font-size") {
+      if (static_cast<int>(view_.font_size()) != std::stoi(arg)) fail("font size is " + std::to_string(view_.font_size()));
     } else if (cmd == "expect-menu-grey") {  // "numbers 0|1"
       const UINT state = ::GetMenuState(menu_, ID_VIEW_NUMBERS, MF_BYCOMMAND);
       if (state == UINT(-1) || ((state & MF_GRAYED) != 0) != arg.ends_with("1")) fail("menu state is " + std::to_string(state));
@@ -2815,7 +2849,10 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
           {"heading", ratio(p.heading, p.back), 4.5f}, {"quote", ratio(p.quote, p.back), 4.5f},
           {"code on its background", ratio(p.code, p.code_back), 4.5f},
           {"mark on a code background", ratio(p.dim, p.code_back), 4.0f},
-          {"selected text", ratio(p.text, p.selection), 4.5f}, {"status", ratio(p.bar_text, p.bar), 4.5f},
+          {"selected text", ratio(p.text, p.selection), 4.5f},
+          {"selected code", ratio(p.code, p.selection), 3.0f}, {"selected link", ratio(p.link, p.selection), 3.0f},
+          {"selected mark", ratio(p.dim, p.selection), 3.0f}, {"selected heading", ratio(p.heading, p.selection), 3.0f},
+          {"selected quote", ratio(p.quote, p.selection), 3.0f}, {"status", ratio(p.bar_text, p.bar), 4.5f},
           {"caret", ratio(p.caret, p.back), 3.0f}};
       for (const auto& [name, got, least] : pairs)
         if (got < least) fail(std::string(name) + " contrast is " + std::to_string(got));
@@ -3023,7 +3060,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
   log << (failures ? "FAIL" : "PASS") << ": " << steps << " steps, " << failures << " failed\n";
   log.close();
   ::RegDeleteKeyW(HKEY_CURRENT_USER, theme_key_);
-  ::RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\markdow-self-test");
+  if (!keep_settings) ::RegDeleteKeyW(HKEY_CURRENT_USER, settings_key_);
+  ::RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\markdow-self-test");  // fails while settings are kept in it
   exit_code_ = failures ? 1 : 0;
   editor_->mark_saved();  // never prompt at the end of a test
   if (::IsWindow(hwnd_)) ::DestroyWindow(hwnd_);
