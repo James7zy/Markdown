@@ -57,4 +57,13 @@ std::optional<uint32_t> link_at(const Reading& reading, uint32_t offset);
 // turn spaces into '-', drop ASCII and common CJK punctuation, keep other text, '-' and '_', and number repeats
 // "-1", "-2" in document order.
 std::optional<uint32_t> heading_for_anchor(const Reading& reading, std::string_view anchor);
+
+// Every heading in document order. title is its shown text on one line; source and visible are where the heading
+// starts in the original document and in Reading::text.
+struct OutlineItem {
+  uint32_t level = 0, source = 0, visible = 0;
+  std::string title;
+  bool operator==(const OutlineItem&) const = default;
+};
+std::vector<OutlineItem> outline(const Reading& reading);
 }  // namespace markdow::md

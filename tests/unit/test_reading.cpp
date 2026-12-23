@@ -295,3 +295,40 @@ TEST(reading_figure_rows_count_against_the_limit_and_stop) {
   CHECK(make_reading(*memory_source("![a](a.png)\n\n![b](b.png)"), stop, 8u << 20, halt) ==
         std::unexpected(Error::Cancelled));
 }
+
+namespace {
+void check_outline(std::string input, const std::vector<OutlineItem>& expected) {
+  const auto r = make_reading(*memory_source(input), running);
+  CHECK(r);
+  if (!r) return;
+  const auto got = outline(*r);
+  CHECK_EQ(got.size(), expected.size());
+  if (got.size() != expected.size()) return;
+  for (size_t i = 0; i < got.size(); ++i) {
+    CHECK_EQ(got[i].title, expected[i].title);
+    CHECK_EQ(got[i].level, expected[i].level);
+    CHECK_EQ(got[i].source, expected[i].source);
+    CHECK_EQ(got[i].visible, expected[i].visible);
+  }
+}
+}  // namespace
+
+TEST(reading_outline_lists_headings_in_order_with_both_positions) {
+  check_outline("", {});
+  check_outline("text\n\n```\n# code\n```\n", {});
+  // Repeated and empty headings keep their own rows and places.
+  check_outline("# A\n\n### A\n\n#\n\n# A", {{1, 0, 0, "A"}, {3, 5, 3, "A"}, {1, 12, 6, ""}, {1, 15, 8, "A"}});
+}
+
+TEST(reading_outline_titles_are_the_shown_text) {
+  check_outline("## **b** `c` [l](u) ![i](p) \\*", {{2, 0, 0, "b c l [i] *"}});
+  check_outline("p\n\n中\n文\n===\n", {{1, 3, 3, "中 文"}});
+  // A hard break still gives one line, without the bars of the quote it stands in.
+  check_outline("a  \nb\n---\n", {{2, 0, 0, "a b"}});
+  check_outline("> a\\\n> b\n> ---\n", {{2, 2, 4, "a b"}});
+}
+
+TEST(reading_outline_counts_bom_crlf_and_containers) {
+  check_outline("\xEF\xBB\xBF# A\r\n\r\n## B\r\n", {{1, 3, 0, "A"}, {2, 10, 3, "B"}});
+  check_outline("> # q\n\n- # i\n", {{1, 2, 4, "q"}, {1, 9, 11, "i"}});
+}

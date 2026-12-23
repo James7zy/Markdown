@@ -383,4 +383,6 @@ std::optional<uint32_t> heading_for_anchor(const Reading& reading, std::string_v
   }
   return std::nullopt;
 }
+
+std::vector<OutlineItem> outline(const Reading&) { return {}; }
 }  // namespace markdow::md

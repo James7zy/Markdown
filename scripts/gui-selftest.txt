@@ -851,7 +851,7 @@ expect-mode reading
 expect-menu-check reading 1
 # The context menu gathers the common commands; reading mode greys the editing ones
 context-menu
-expect-context -撤销\tCtrl+Z|-重做\tCtrl+Y|-剪切\tCtrl+X|复制\tCtrl+C|-粘贴\tCtrl+V|全选\tCtrl+A|-查找…\tCtrl+F|-替换…\tCtrl+H|返回源码\tCtrl+/
+expect-context -撤销\tCtrl+Z|-重做\tCtrl+Y|-剪切\tCtrl+X|复制\tCtrl+C|-粘贴\tCtrl+V|全选\tCtrl+A|-查找…\tCtrl+F|-替换…\tCtrl+H|大纲…\tCtrl+Shift+O|返回源码\tCtrl+/
 context-menu 返回源码\tCtrl+/
 expect-mode source
 expect-menu-check reading 0
@@ -864,7 +864,7 @@ expect-selection 甲乙
 right-click line-start
 expect-selection 甲乙
 expect-caret 6
-expect-context 撤销\tCtrl+Z|重做\tCtrl+Y|剪切\tCtrl+X|复制\tCtrl+C|粘贴\tCtrl+V|全选\tCtrl+A|查找…\tCtrl+F|替换…\tCtrl+H|阅读模式\tCtrl+/
+expect-context 撤销\tCtrl+Z|重做\tCtrl+Y|剪切\tCtrl+X|复制\tCtrl+C|粘贴\tCtrl+V|全选\tCtrl+A|查找…\tCtrl+F|替换…\tCtrl+H|大纲…\tCtrl+Shift+O|阅读模式\tCtrl+/
 # Outside the text the window keeps its own menus: caption, scroll bar and status bar show no editor menu
 # (gate-2 finding: Windows sends WM_CONTEXTMENU for the caption and the scroll bar too)
 context-menu-at caption
@@ -875,7 +875,7 @@ context-menu-at status
 expect-context
 # The keyboard's (-1, -1) also counts when only its low 32 bits are set (gate-2 finding)
 context-menu-at keyboard32
-expect-context 撤销\tCtrl+Z|重做\tCtrl+Y|剪切\tCtrl+X|复制\tCtrl+C|粘贴\tCtrl+V|全选\tCtrl+A|查找…\tCtrl+F|替换…\tCtrl+H|阅读模式\tCtrl+/
+expect-context 撤销\tCtrl+Z|重做\tCtrl+Y|剪切\tCtrl+X|复制\tCtrl+C|粘贴\tCtrl+V|全选\tCtrl+A|查找…\tCtrl+F|替换…\tCtrl+H|大纲…\tCtrl+Shift+O|阅读模式\tCtrl+/
 context-menu 剪切\tCtrl+X
 expect-text
 expect-clip 甲乙
@@ -891,6 +891,126 @@ expect-context none
 key escape
 await-open 0
 # End MKD-73b collapsed menu bar
+# MKD-73c outline: a real modal list, driven by posted keys and clicks; "*" marks the selected row
+answer no
+new
+type 前言\n\n# 概 **述**\n\n## 用法\n\n```\n# 不是\n```\n\n### 细节\n\n## 用法\n\n#\n\n尾
+# The caret at the end belongs to the last heading; Esc leaves everything alone
+key shift+left
+outline escape
+expect-outline 概 述|  用法|    细节|  用法|*（无标题）
+expect-caret 78
+expect-selection 尾
+# Arrows and Enter jump to the heading's own place in the source, not to its namesake
+outline up up return
+expect-outline 概 述|  用法|    细节|  用法|*（无标题）
+expect-caret 52
+expect-selection
+# Opened again it starts from the heading that holds the caret
+outline down return
+expect-outline 概 述|  用法|*    细节|  用法|（无标题）
+expect-caret 64
+# Before the first heading the first one is selected; a double click jumps
+key ctrl+home
+outline double-click:1
+expect-outline *概 述|  用法|    细节|  用法|（无标题）
+expect-caret 23
+key up
+outline button
+expect-outline *概 述|  用法|    细节|  用法|（无标题）
+expect-caret 8
+expect-text 前言\n\n# 概 **述**\n\n## 用法\n\n```\n# 不是\n```\n\n### 细节\n\n## 用法\n\n#\n\n尾
+# A jump leaves no undo step: the first undo takes back the last typed text
+cmd undo
+expect-text 前言\n\n# 概 **述**\n\n## 用法\n\n```\n# 不是\n```\n\n### 细节\n\n## 用法\n\n#\n\n
+cmd redo
+expect-text 前言\n\n# 概 **述**\n\n## 用法\n\n```\n# 不是\n```\n\n### 细节\n\n## 用法\n\n#\n\n尾
+# Shortcut and context menu open the same list
+key ctrl+home
+outline-keys down down return
+accel ctrl+shift+o
+await-reading
+expect-caret 52
+outline-keys return
+context-menu 大纲…\tCtrl+Shift+O
+await-reading
+expect-caret 52
+# Edits while it is generated: the list and the positions follow the new text
+begin-outline up up up return
+expect-status-left 正在生成大纲…
+expect-title 正在生成大纲，Esc 取消 - *未命名 - markdow
+key ctrl+home
+type # 新\n\n
+await-reading
+expect-outline *新|概 述|  用法|    细节|  用法|（无标题）
+expect-caret 0
+expect-idle
+cmd undo
+cmd undo
+cmd undo
+cmd undo
+cmd undo
+expect-text 前言\n\n# 概 **述**\n\n## 用法\n\n```\n# 不是\n```\n\n### 细节\n\n## 用法\n\n#\n\n尾
+# Esc cancels without a message or a list
+begin-outline return
+key escape
+await-reading
+expect-outline
+expect-no-message
+expect-status-left 源码 · 未保存
+expect-idle
+# The later of an outline and a reading view wins
+begin-outline return
+begin-reading
+await-reading
+expect-mode reading
+expect-outline
+# In reading mode the caret goes to the shown title
+outline down down return
+expect-outline *概 述|  用法|    细节|  用法|（无标题）
+expect-reading-caret 35
+outline down return
+expect-outline 概 述|  用法|*    细节|  用法|（无标题）
+expect-reading-caret 43
+outline escape
+expect-reading-caret 43
+expect-mode reading
+reading
+expect-mode source
+begin-reading
+outline escape
+expect-mode source
+expect-outline *概 述|  用法|    细节|  用法|（无标题）
+# No headings, a file changed on disk, over the limit, and while a file opens
+new
+type 正文
+outline return
+expect-outline
+expect-message 没有标题
+reading
+outline return
+expect-outline
+expect-message 没有标题
+reading
+new
+type # 甲
+saveas @DIR@/out/outline.md
+begin-outline return
+external-replace # 乙
+await-reading
+expect-outline
+expect-message 磁盘
+open @DIR@/nine.md
+outline return
+expect-outline
+expect-message 8 MiB
+expect-mode source
+begin-open @DIR@/preview.md
+begin-outline return
+expect-outline
+key escape
+await-open 0
+# End MKD-73c outline
 # MKD-50 background find
 new
 type Abc 猫🙂 abc
