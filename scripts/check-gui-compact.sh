@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The compact window in the actual packaged application (MKD-46 0.1.6 C2): the collapsed menu bar, the status
-# bar's mode entry, the outline, the dark theme and a DPI change. Wine + Xvfb only.
+# bar's mode entry, the outline, the dark theme and a DPI change. From 192 to 144 DPI only the DPI changes, not
+# the size, so the frame is right only if the program itself asks for a paint. Wine + Xvfb only.
 set -euo pipefail
 test -f "$EXE"
 work=$(mktemp -d "$WINEPREFIX/drive_c/markdow-compact.XXXXXX")
@@ -30,6 +31,7 @@ expect-theme dark
 theme light
 expect-theme light
 dpi 192
+dpi 144
 expect-frame
 expect-status-fit
 dpi 96
@@ -42,7 +44,7 @@ run_case() {
   timeout 60s "$WINE" "$EXE" --self-test "$dir/check.txt" "$dir/result.log"
 }
 run_case || { cat "$work/result.log"; exit 1; }
-grep -Fxq 'PASS: 27 steps, 0 failed' "$work/result.log"
+grep -Fxq 'PASS: 28 steps, 0 failed' "$work/result.log"
 cmp "$work/before.md" "$work/笔记.md"
 # The same script must fail for a wrong heading.
 sed -i 's/^expect-outline .*/expect-outline *首|  错/' "$work/check.txt"
