@@ -1096,12 +1096,12 @@ void MainWindow::end_preview(bool adopt) {
   }
   if (!preview_ && !adopt) return;
   view_.set_editor(editor_.get());
-  show_styles();
   if (adopt && !preview_) view_.scroll_to_line(0);
   else if (adopt) view_.scroll_to_line(view_.top_line(), view_.top_row());
   else view_.scroll_to_line(previous_line_, previous_row_);
   view_.reset_preferred_x();
   preview_.reset();
+  if (!adopt) show_styles();  // the same text as before; an adopted document has none yet
   if (dragging_) ::ReleaseCapture();
   dragging_ = false;
 }
@@ -1492,7 +1492,8 @@ bool MainWindow::start_task_timer() {
 void MainWindow::pump_tasks() {
   if (!task_timer_ || !::IsWindowEnabled(hwnd_) || HIWORD(::GetQueueStatus(QS_INPUT))) return;
   DocumentTasks::Disk disk;
-  if (!path_.empty()) disk = platform::file_version(to_utf8(path_));
+  // Colours ignore the disk, so typing never waits for a slow one.
+  if (!path_.empty() && (find_timer_ || reading_pending_)) disk = platform::file_version(to_utf8(path_));
   const auto event = tasks_->pump(false, disk);
   const bool terminal = event.kind && event.state != TaskState::Started && event.state != TaskState::Working;
   // Like find: reading ends once nothing of its kind is queued or running. A cancelled view's event is
