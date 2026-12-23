@@ -85,6 +85,7 @@
 | 48 | Windows 0.1.6 内测包 | MKD-46 | [验收报告](docs/reports/mkd-46-beta-016.md) 与[试用及回退](docs/devlog/mkd-46-beta-016.md)，紧凑窗口，实机待验 |
 | 49 | 源码样式区间 | MKD-74 | [验收报告](docs/reports/mkd-74-source-runs.md)，中立函数，由 74b 使用 |
 | 50 | 源码窗口着色 | MKD-74 | [验收报告](docs/reports/mkd-74-source-colours.md)，后台解析，编辑时平移颜色，实机待验 |
+| 51 | 行号与开关 | MKD-74 | [验收报告](docs/reports/mkd-74-line-numbers.md)，默认显示，视图菜单可关，实机待验 |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包验收 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 基线与原生构建待开始，打包已实现、待实机 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
@@ -96,8 +97,8 @@
 
 - **现状**：0.1.6（7166e12）已打包到本地 `dist/`，含 MKD-73 紧凑窗口，保留 0.1.5 供回退。0.1.4 的交付文件已不在本机。
 - **等待**：Windows 11 实机按[试用说明](docs/devlog/mkd-46-beta-015.md)第 13、14 项反馈后关闭 MKD-23；按 0.1.6 [试用说明](docs/devlog/mkd-46-beta-016.md)第 15–19 项反馈后关闭 MKD-73。
-- **进行中**：MKD-74 源码视觉增强与行号，按[产品验收](docs/specs/mkd-74-source-styling.md)拆为 74a–74d。已合入 74a 源码样式区间（[报告](docs/reports/mkd-74-source-runs.md)）和 74b 窗口着色（[报告](docs/reports/mkd-74-source-colours.md)），尚未打包。MKD-73 的 73a–73e 都已合入，见[产品验收](docs/specs/mkd-73-compact-window.md)，等待实机记录。
-- **下一步**：74c 行号与开关，再 74d 内测包；其后 MKD-78 主题与排版偏好。两项的版本号待用户确定。
+- **进行中**：MKD-74 源码视觉增强与行号，按[产品验收](docs/specs/mkd-74-source-styling.md)拆为 74a–74d。已合入 74a 源码样式区间（[报告](docs/reports/mkd-74-source-runs.md)）、74b 窗口着色（[报告](docs/reports/mkd-74-source-colours.md)）和 74c 行号（[报告](docs/reports/mkd-74-line-numbers.md)），尚未打包。MKD-73 的 73a–73e 都已合入，见[产品验收](docs/specs/mkd-73-compact-window.md)，等待实机记录。
+- **下一步**：74d 内测包，或先做 MKD-78 主题与排版偏好再一起打包。两项的版本号待用户确定。
 - **未结跟进**：链接文档过大的提示仍写“文件 → 打开”，宜改为 Ctrl+O；MKD-83 首字节密集样本的查找耗时；MKD-47 远端 Windows CI；MKD-70 / MKD-71 实机基线与原生构建。
 - **门禁**：按 [Loop 必需门禁](docs/loop/README.md#必需门禁)。
 - **环境**：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。

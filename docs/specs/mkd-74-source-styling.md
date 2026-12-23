@@ -28,7 +28,7 @@
 
 ## 当前状态
 
-[74a 源码样式区间](../reports/mkd-74-source-runs.md)与 [74b 窗口着色](../reports/mkd-74-source-colours.md)已通过关卡②，尚未打包。
+[74a 源码样式区间](../reports/mkd-74-source-runs.md)、[74b 窗口着色](../reports/mkd-74-source-colours.md)与 [74c 行号](../reports/mkd-74-line-numbers.md)已通过关卡②，尚未打包。
 
 ## 可能的假阳性
 
