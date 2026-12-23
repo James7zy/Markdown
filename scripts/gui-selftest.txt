@@ -861,7 +861,7 @@ key ctrl+home
 key shift+end
 right-click
 expect-selection 甲乙
-right-click away
+right-click line-start
 expect-selection 甲乙
 expect-caret 6
 expect-context 撤销\tCtrl+Z|重做\tCtrl+Y|剪切\tCtrl+X|复制\tCtrl+C|粘贴\tCtrl+V|全选\tCtrl+A|查找…\tCtrl+F|替换…\tCtrl+H|阅读模式\tCtrl+/
@@ -873,6 +873,9 @@ context-menu-at scrollbar
 expect-context
 context-menu-at status
 expect-context
+# The keyboard's (-1, -1) also counts when only its low 32 bits are set (gate-2 finding)
+context-menu-at keyboard32
+expect-context 撤销\tCtrl+Z|重做\tCtrl+Y|剪切\tCtrl+X|复制\tCtrl+C|粘贴\tCtrl+V|全选\tCtrl+A|查找…\tCtrl+F|替换…\tCtrl+H|阅读模式\tCtrl+/
 context-menu 剪切\tCtrl+X
 expect-text
 expect-clip 甲乙
