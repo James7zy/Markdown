@@ -16,7 +16,7 @@
 - **系统设置**：读取 `HKCU\…\Themes\Personalize` 的 `AppsUseLightTheme`，缺失或读取失败时为浅色；收到 `WM_SETTINGCHANGE` 时重新读取，有变化才切换。
 - **标题栏与滚动条**：标题栏用 `DwmSetWindowAttribute`（`DWMWA_USE_IMMERSIVE_DARK_MODE`），滚动条用 `SetWindowTheme`。标题栏仍由系统绘制。新增系统库 `dwmapi`、`uxtheme`，都随 Windows 提供。`DarkMode_Explorer` 这个主题名没有正式文档，系统不认识时滚动条保持浅色，不影响使用。
 - **菜单与对话框保持浅色**：Win32 没有公开的深色菜单和对话框接口，不使用按序号导出的私有函数。
-- **不加偏好开关**：手动选择主题归 MKD-79。
+- **不加偏好开关**：手动选择主题归 MKD-78。
 
 ## 验收
 
