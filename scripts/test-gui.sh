@@ -32,7 +32,7 @@ fi
 cp -f "$TC/root/usr/x86_64-w64-mingw32/lib/zlib1.dll" "$WINEPREFIX/drive_c/windows/system32/"
 
 DISPLAY_NUM=${GUI_DISPLAY:-97}
-"$XVFB" ":$DISPLAY_NUM" -screen 0 1280x800x24 -nolisten tcp >/dev/null 2>&1 &
+"$XVFB" ":$DISPLAY_NUM" -screen 0 1280x800x24 -screen 1 1024x560x24 -nolisten tcp >/dev/null 2>&1 &
 XPID=$!
 trap 'kill $XPID 2>/dev/null || true; "$TC/root/usr/lib/wine/wineserver" -k 2>/dev/null || true' EXIT
 export DISPLAY=:$DISPLAY_NUM
@@ -128,15 +128,34 @@ cmp "$work/preview.md" "$work/out/complete.md" || fail "incomplete open"
 cmp -s "$work/expected.md" "$work/out/recovered.md" || fail "Save As lost original bytes after external truncate"
 EXE="$EXE" bash scripts/check-gui-recovery.sh "$work" "$wdir"
 EXE="$EXE" bash scripts/check-gui-crash.sh "$work" "$wdir"
-python3 - "$shots/dark.png" <<'PY' || fail "the dark screenshot is not dark"  # MKD-73d: what is on screen, not just the brushes
+python3 - "$shots/dark.png" "$shots/light.png" <<'PY' || fail "a theme screenshot has the wrong background"  # MKD-73d: what is on screen, not just the brushes
 import sys
 from PIL import Image
-px = Image.open(sys.argv[1]).convert("L").crop((40, 60, 940, 680))
-h = px.histogram()
-dark, light = sum(h[20:50]) / (900 * 620), sum(h[230:]) / (900 * 620)
-print(f"dark shot: {dark:.2f} dark, {light:.3f} light")
-sys.exit(not (dark > 0.8 and light < 0.02))
+def shares(path):
+    h = Image.open(path).convert("L").crop((40, 60, 940, 680)).histogram()
+    return sum(h[20:50]) / (900 * 620), sum(h[230:]) / (900 * 620)
+(dd, dl), (ld, ll) = shares(sys.argv[1]), shares(sys.argv[2])
+print(f"dark shot: {dd:.2f} dark, {dl:.3f} light; light shot: {ld:.3f} dark, {ll:.2f} light")
+sys.exit(not (dd > 0.8 and dl < 0.02 and ll > 0.8 and ld < 0.02))
 PY
+# MKD-73d: the first window on a small screen at 100% and on the usual one at 125% (120 DPI).
+started() {  # <screen> <dpi> <width> <height>
+  "$TC/root/usr/lib/wine/wineserver" -k 2>/dev/null || true
+  export DISPLAY=:$DISPLAY_NUM.$1
+  "$WINE" reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d "$2" /f >/dev/null 2>&1
+  "$TC/root/usr/lib/wine/wineserver" -k 2>/dev/null || true
+  printf 'expect-initial-window %s %s\n' "$3" "$4" > "$work/start.txt"
+  : > "$work/start.log"
+  timeout 60 "$WINE" "$EXE" --self-test "$wdir/start.txt" "$wdir/start.log" >/dev/null 2>&1 || true
+  grep -q '^PASS: 1 steps' "$work/start.log" || start_failed="$start_failed screen $1 at $2 DPI: $(head -n1 "$work/start.log" | tr -d '\r');"
+}
+start_failed=
+started 1 96 1000 560
+started 0 120 1250 800
+started 0 96 1000 720  # also puts the prefix back to 96 DPI
+export DISPLAY=:$DISPLAY_NUM
+[[ -z "$start_failed" ]] || fail "first window:$start_failed"
+echo "PASS: first window on a small screen, at 125% and at 100%"
 echo "screenshots:$taken (in $shots)"
 rm -rf "$work"
 echo "PASS: GUI self-test under Wine"

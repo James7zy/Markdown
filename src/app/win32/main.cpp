@@ -27,6 +27,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
       : markdow::platform::local_data_directory();
   markdow::app::install_crash_log(local);
   markdow::app::MainWindow win;
+  if (self_test) win.use_test_settings();
   if (!win.create(inst, self_test ? SW_SHOWNOACTIVATE : show)) {
     ::MessageBoxW(nullptr, L"无法创建窗口（Direct2D 初始化失败）。", L"markdow", MB_ICONERROR);
     return 1;

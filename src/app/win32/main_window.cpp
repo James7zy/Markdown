@@ -285,6 +285,11 @@ SIZE initial_size(UINT dpi, SIZE work) {
 }
 }  // namespace
 
+void MainWindow::use_test_settings() {
+  theme_key_ = L"Software\\markdow-self-test\\Personalize";
+  ::RegDeleteKeyW(HKEY_CURRENT_USER, theme_key_);
+}
+
 void MainWindow::apply_theme() {
   DWORD light = 1, size = sizeof light;  // stays light where the setting is missing
   if (::RegGetValueW(HKEY_CURRENT_USER, theme_key_, L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size) !=
@@ -295,6 +300,7 @@ void MainWindow::apply_theme() {
   const BOOL dark = !light;
   ::DwmSetWindowAttribute(hwnd_, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
   ::SetWindowTheme(hwnd_, dark ? L"DarkMode_Explorer" : nullptr, nullptr);
+  ++restyled_;
 }
 
 bool MainWindow::create(HINSTANCE inst, int show) {
@@ -2132,10 +2138,11 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     ++failures;
     log << "FAIL " << line << " :: " << what << "\n";
   };
-  theme_key_ = L"Software\\markdow-self-test\\Personalize";  // never the user's own setting
-  ::RegDeleteKeyW(HKEY_CURRENT_USER, theme_key_);
-  apply_theme();
+  uint64_t kept_top = 0;
   std::optional<RECT> before_dpi;
+  RECT started_rect;
+  ::GetWindowRect(hwnd_, &started_rect);
+  const SIZE started{started_rect.right - started_rect.left, started_rect.bottom - started_rect.top};
   bool hold_messages = false;
   auto await_reading = [&] {
     hold_messages = false;
@@ -2615,6 +2622,16 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       else if (::RegSetKeyValueW(HKEY_CURRENT_USER, theme_key_, L"AppsUseLightTheme", REG_DWORD, &light, sizeof light))
         fail("cannot write the test setting");
       ::SendMessageW(hwnd_, WM_SETTINGCHANGE, 0, reinterpret_cast<LPARAM>(L"ImmersiveColorSet"));
+    } else if (cmd == "keep-top") {
+      kept_top = view_.top_line();
+      if (!kept_top) fail("not scrolled");
+    } else if (cmd == "expect-kept-top") {
+      if (view_.top_line() != kept_top) fail("top line went from " + std::to_string(kept_top) + " to " + std::to_string(view_.top_line()));
+    } else if (cmd == "forget-restyled") {
+      restyled_ = 0;
+    } else if (cmd == "expect-restyled") {  // since then, or since the last time asked
+      if (std::to_string(restyled_) != arg) fail("restyled " + std::to_string(restyled_) + " times");
+      restyled_ = 0;
     } else if (cmd == "expect-theme") {  // the painted colours, and their contrast (WCAG)
       pump(50);
       const auto lum = [](const D2D1_COLOR_F& c) {
@@ -2667,6 +2684,9 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       in >> dpi >> work.cx >> work.cy >> want.cx >> want.cy;
       const SIZE got = initial_size(dpi, work);
       if (got.cx != want.cx || got.cy != want.cy) fail(std::to_string(got.cx) + " x " + std::to_string(got.cy));
+    } else if (cmd == "expect-initial-window") {  // what create() made on this screen
+      const std::string got = std::to_string(started.cx) + " " + std::to_string(started.cy);
+      if (got != arg) fail("started with " + got);
     } else if (cmd == "expect-status-fit") {  // both painted entries inside the bar, apart, and the badge whole
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       ::UpdateWindow(hwnd_);

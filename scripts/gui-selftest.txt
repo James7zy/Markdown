@@ -1063,12 +1063,21 @@ expect-dirty 1
 shot dark
 theme light
 expect-theme light
+shot light
 theme dark
+# A switch keeps the exact scroll position, and a broadcast that changes nothing restyles nothing (gate-2 finding)
 key ctrl+end
-expect-scrolled
+keep-top
 theme none
 expect-theme light
-expect-scrolled
+expect-kept-top
+forget-restyled
+theme dark
+expect-restyled 1
+theme dark
+theme dark
+expect-restyled 0
+theme light
 # Styled reading text takes the new colours too
 key ctrl+home
 reading
@@ -1133,6 +1142,9 @@ expect-initial-size 96 1920 1040 1000 720
 expect-initial-size 144 2560 1400 1500 1080
 expect-initial-size 192 3840 2080 2000 1440
 expect-initial-size 192 1920 1040 1920 1040
+# At 100% too (gate-2 finding)
+expect-initial-size 96 1024 560 1000 560
+expect-initial-window 1000 720
 new
 # End MKD-73d theme and DPI
 # MKD-50 background find

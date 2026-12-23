@@ -26,6 +26,7 @@ class MainWindow {
   bool open_path(const std::wstring& path);     // asks to save unsaved changes first
   void start_recovery(std::string local);
   void run_self_test(const std::wstring& script, const std::wstring& log, const std::string& local);
+  void use_test_settings();  // self-test, before create(): never the user's own theme setting
   int exit_code() const { return exit_code_; }
 
  private:
@@ -163,6 +164,7 @@ class MainWindow {
   std::wstring quiet_pick_;   // self-test: the context menu item to choose
   bool quiet_picked_ = false;
   const wchar_t* theme_key_ = L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";  // self-test: its own
+  int restyled_ = 0;  // self-test: how often the title bar and scroll bar were set
   int menu_loop_ = -1;   // self-test: last menu loop: -1 none, 0 without the bar (system menu), 1 with the bar
   int menu_popup_ = -1;  // self-test: index of the last menu-bar menu opened, -1 none
 };
