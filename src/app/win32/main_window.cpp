@@ -506,9 +506,10 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
     case WM_INITMENUPOPUP:
       if (!HIWORD(l) && menu_ && reinterpret_cast<HMENU>(w) == ::GetSubMenu(menu_, LOWORD(l))) menu_popup_ = LOWORD(l);
       break;
-    case WM_CONTEXTMENU:
+    case WM_CONTEXTMENU: {
       if (reinterpret_cast<HWND>(w) != hwnd_) break;
-      if (l != -1) {  // from the mouse: only over the text
+      const bool keyboard = GET_X_LPARAM(l) == -1 && GET_Y_LPARAM(l) == -1;
+      if (!keyboard) {  // from the mouse: only over the text
         POINT p{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         ::ScreenToClient(hwnd_, &p);
         RECT rc;
@@ -516,8 +517,9 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
         if (!::PtInRect(&rc, p)) break;  // caption, frame and scroll bar keep the system's menus
         if (view_.status_at(p.x, p.y) != TextView::StatusPart::None) return 0;  // the bar has its own entries
       }
-      show_context_menu(l);
+      show_context_menu(keyboard ? -1 : l);
       return 0;
+    }
     case WM_DESTROY:
       ::SetMenu(hwnd_, nullptr);
       if (menu_) ::DestroyMenu(menu_);
@@ -2274,14 +2276,13 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       last_context_.clear();
       ::SendMessageW(hwnd_, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(hwnd_), static_cast<LPARAM>(-1));
       if (!arg.empty() && !quiet_picked_) fail("item not available");
-    } else if (cmd == "right-click") {  // a real right click just left of the caret, or "away": 200 px right, 4 rows down
+    } else if (cmd == "right-click") {  // a real right click just left of the caret, or at the start of its row ("line-start")
       last_context_.clear();
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       ::UpdateWindow(hwnd_);
       const POINT p = view_.caret_point_px();
-      const int rows = arg == "away" ? 4 : 0;
-      const LPARAM where = MAKELPARAM(p.x + (rows ? 200 : -2),
-                                      p.y + static_cast<int>(view_.line_height_px() * (static_cast<float>(rows) + 0.5f)));
+      const LPARAM where = MAKELPARAM(arg == "line-start" ? 8 : p.x - 2,
+                                      p.y + static_cast<int>(view_.line_height_px() / 2));
       ::SendMessageW(hwnd_, WM_RBUTTONDOWN, MK_RBUTTON, where);
       ::SendMessageW(hwnd_, WM_RBUTTONUP, 0, where);
       if (last_context_.empty()) fail("no context menu");
@@ -2304,7 +2305,9 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         p = view_.status_point_px(TextView::StatusPart::Bar);
         if (p.x >= 0) ::ClientToScreen(hwnd_, &p);
       }
-      if (p.x < 0 && arg != "caption") {
+      if (arg == "keyboard32") {
+        ::SendMessageW(hwnd_, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(hwnd_), static_cast<LPARAM>(0xFFFFFFFFu));
+      } else if (p.x < 0 && arg != "caption") {
         fail("no such place");
       } else if (p.x < 0) {
         fail("caption not found");
