@@ -237,7 +237,7 @@ int TextView::number_columns() const {
 }
 
 float TextView::text_left() const {
-  if (reading_ && reading_columns_) return std::max(kMargin, (window_width() - reading_columns_ * char_width_) / 2);
+  if (narrowed()) return std::max(kMargin, (window_width() - reading_columns_ * char_width_) / 2);
   const int columns = number_columns();
   return kMargin + (columns ? static_cast<float>(columns + 1) * char_width_ : 0);
 }
@@ -262,7 +262,7 @@ float TextView::max_visible_layout_width() const {
 
 float TextView::layout_width() const {
   float w = window_width() - text_left() - kMargin;
-  if (reading_ && reading_columns_) w = std::min(w, reading_columns_ * char_width_);
+  if (narrowed()) w = std::min(w, reading_columns_ * char_width_);
   return std::max(w, char_width_ * 4);
 }
 
@@ -285,7 +285,7 @@ bool TextView::make_layout(uint64_t line, Layout* out) {
   out->start = start;
   // Without wrapping there is no horizontal scrolling, so about three window widths of text are enough; Wine
   // draws nothing for glyph runs wider than ~16k px, and the fallback hit test is quadratic in the line length.
-  const bool want_wrap = wrap_ && (hit_ok_ || wrap_anyway_);
+  const bool want_wrap = wraps();
   const uint64_t cells = static_cast<uint64_t>(layout_width() / std::max(1.0f, char_width_));
   const uint64_t cap = want_wrap ? kMaxRenderedLineBytes : std::clamp<uint64_t>(3 * cells + 64, 256, kMaxRenderedLineBytes);
   out->truncated = end - start > cap;
@@ -309,6 +309,8 @@ bool TextView::make_layout(uint64_t line, Layout* out) {
   DWRITE_TEXT_METRICS m{};
   out->layout->GetMetrics(&m);
   out->height = std::max(m.height, line_height_);
+  if (!figures_.empty())
+    if (const auto at = figure_at(*out)) out->height = at->row;
   return true;
 }
 
@@ -324,40 +326,52 @@ void TextView::set_figures(std::span<const md::Figure> figures, std::span<const 
   bitmaps_.clear();
 }
 
-void TextView::draw_figure(const Layout& l, float ly) {
+std::optional<TextView::Place> TextView::figure_at(const Layout& l) {
   // The figure whose rows may hold this line is the last one starting at or before it.
   const auto it = std::upper_bound(figures_.begin(), figures_.end(), l.start,
                                    [](uint64_t start, const md::Figure& f) { return start < f.line; });
-  if (it == figures_.begin()) return;
+  if (it == figures_.begin()) return std::nullopt;
   const auto& f = *(it - 1);
   const auto k = static_cast<size_t>(it - 1 - figures_.begin());
   const auto first = ed_->buffer().line_of(f.line);
-  if (k >= pictures_.size() || !first || l.line < *first || l.line - *first >= f.rows) return;
-  if (l.line != *first && l.line != top_line_) return;  // once, from its first visible row
-  const auto& picture = pictures_[k];
+  if (k >= pictures_.size() || !first || l.line < *first || l.line - *first >= f.rows) return std::nullopt;
+  // 20 DIP rows at the default size, scaled with the font, at most 640 wide, and shrunk to the free width. The
+  // line spacing is for text: it changes neither the picture nor the height of its rows.
+  const auto& size = pictures_[k].size;
+  Place at{k, *first, 0, 0, 0, natural_height()};
+  float cy = 0, h = 0;
+  pos_of(l, static_cast<uint32_t>(l.text.text.size()), &at.x, &cy, &h);
+  if (!l.text.text.empty()) at.x += char_width_;
+  const float scale = at.row / 20.0f * std::min(1.0f, 640.0f / static_cast<float>(size.width));
+  at.w = static_cast<float>(size.width) * scale;
+  at.h = static_cast<float>(size.height) * scale;
+  const float room = layout_width() - at.x, rows = static_cast<float>(f.rows);
+  if (room <= 0) return std::nullopt;
+  const bool shrunk = at.w > room;
+  if (shrunk) at.h *= room / at.w, at.w = room;
+  if (at.h > rows * at.row) at.w *= rows * at.row / at.h, at.h = rows * at.row;  // taller than its rows (at most 24)
+  else if (shrunk) at.row = std::max(1.0f, at.h / rows);  // no gap below it
+  return at;
+}
+
+void TextView::draw_figure(const Layout& l, float ly) {
+  const auto at = figure_at(l);
+  if (!at || (l.line != at->first && l.line != top_line_)) return;  // once, from its first visible row
+  const auto& picture = pictures_[at->index];
   if (bitmaps_.size() != pictures_.size()) bitmaps_.resize(pictures_.size());
-  if (!bitmaps_[k]) {
+  auto& bitmap = bitmaps_[at->index];
+  if (!bitmap) {
     const auto props = D2D1::BitmapProperties(
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.0f, 96.0f);
     if (FAILED(rt_->CreateBitmap(D2D1::SizeU(picture.size.width, picture.size.height), picture.bgra.data(),
-                                 picture.size.width * 4, props, bitmaps_[k].put())))
+                                 picture.size.width * 4, props, bitmap.put())))
       return;
   }
-  // 20 DIP rows at the default size, scaled with the font, at most 640 wide, and shrunk to the free width.
-  float x = 0, cy = 0, h = 0;
-  pos_of(l, static_cast<uint32_t>(l.text.text.size()), &x, &cy, &h);
-  if (!l.text.text.empty()) x += char_width_;
-  const float scale = line_height_ / 20.0f * std::min(1.0f, 640.0f / static_cast<float>(picture.size.width));
-  float w = static_cast<float>(picture.size.width) * scale, ht = static_cast<float>(picture.size.height) * scale;
-  const float room = layout_width() - x, rows = static_cast<float>(f.rows) * line_height_;
-  if (room <= 0) return;
-  if (w > room) ht *= room / w, w = room;
-  if (ht > rows) w *= rows / ht, ht = rows;  // taller than the reserved rows (at most 24)
-  const float top = ly - static_cast<float>(l.line - *first) * line_height_;
-  rt_->DrawBitmap(bitmaps_[k].p, D2D1::RectF(text_left() + x, top, text_left() + x + w, top + ht), 1.0f,
-                  D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-  drawn_.push_back({picture.size, ht <= static_cast<float>(f.rows) * line_height_ + 0.01f && x + w <= layout_width() + 0.01f,
-                    w, ht, top + ht, *first + f.rows});
+  const float top = ly - static_cast<float>(l.line - at->first) * at->row, left = text_left() + at->x;
+  rt_->DrawBitmap(bitmap.p, D2D1::RectF(left, top, left + at->w, top + at->h), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+  const auto rows = figures_[at->index].rows;
+  drawn_.push_back({picture.size, at->h <= static_cast<float>(rows) * at->row + 0.01f && at->x + at->w <= layout_width() + 0.01f,
+                    at->w, at->h, top + at->h, at->first + rows});
 }
 
 std::optional<float> TextView::top_of(uint64_t line) const {
@@ -509,12 +523,12 @@ float TextView::cells_x(const Layout& l, uint32_t unit) const {
 void TextView::pos_of(const Layout& l, uint32_t unit, float* x, float* y, float* h) const {
   DWRITE_HIT_TEST_METRICS m{};
   if (hit_ok_ && SUCCEEDED(l.layout->HitTestTextPosition(unit, FALSE, x, y, &m))) {
-    *h = m.height > 0 ? m.height : line_height_;
+    *h = std::min(m.height > 0 ? m.height : line_height_, l.height);
     return;
   }
   *x = cells_x(l, unit);
   *y = 0;
-  *h = line_height_;
+  *h = std::min(line_height_, l.height);
 }
 
 uint32_t TextView::unit_at_xy(const Layout& l, float x, float y) const {

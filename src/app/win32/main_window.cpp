@@ -541,7 +541,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       }
       break;
     case WM_SETFOCUS:
-      ::CreateCaret(hwnd_, nullptr, 2, static_cast<int>(view_.line_height_px()));  // system caret for IME/a11y
+      caret_height_ = 0;
       update_ime();
       return 0;
     case WM_KILLFOCUS:
@@ -798,11 +798,17 @@ void MainWindow::update_scrollbar() {
   ::SetScrollInfo(hwnd_, SB_VERT, &si, TRUE);
 }
 
-POINT MainWindow::ime_point() { return view_.caret_point_px(); }
+POINT MainWindow::ime_point() {
+  POINT p = view_.caret_point_px();
+  p.y += static_cast<LONG>((view_.line_height_px() - view_.natural_height_px()) / 2);  // half the spacing is above the text
+  return p;
+}
 
 void MainWindow::update_ime() {
   if (::GetFocus() != hwnd_) return;
   const POINT p = view_.caret_point_px(), text = ime_point();
+  if (const int height = static_cast<int>(view_.line_height_px()); height != caret_height_)
+    ::CreateCaret(hwnd_, nullptr, 2, caret_height_ = height);  // system caret for IME/a11y
   ::SetCaretPos(p.x, p.y);
   HIMC imc = ::ImmGetContext(hwnd_);
   if (!imc) return;

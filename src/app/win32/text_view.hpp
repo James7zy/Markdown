@@ -82,7 +82,7 @@ class TextView {
   // nearest caret gap, so the right half of a character or the end of a wrapped row stays on that character.
   std::optional<uint64_t> char_at_point(int x, int y);
   POINT caret_point_px();  // top-left of the caret, client pixels (for the IME window)
-  float natural_height_px() const { return line_height_px() / (spaced_ ? static_cast<float>(spacing_) / 100.0f : 1.0f); }
+  float natural_height_px() const { return natural_height() * dpi_ / 96.0f; }
   float line_height_px() const { return line_height_ * dpi_ / 96.0f; }
 
   // Visual-row caret movement (soft wrap aware); keeps the preferred x across calls.
@@ -192,6 +192,15 @@ class TextView {
   uint32_t unit_at_xy(const Layout& l, float x, float y) const;
   void draw_figure(const Layout& l, float ly);
   void fill_units(const Layout& l, float ly, uint32_t us, uint32_t ue, ID2D1Brush* brush);
+  bool wraps() const { return wrap_ && (hit_ok_ || wrap_anyway_); }
+  bool narrowed() const { return reading_ && reading_columns_ && wraps(); }  // unwrapped, it would only hide text
+  float natural_height() const { return line_height_ / (spaced_ ? static_cast<float>(spacing_) / 100.0f : 1.0f); }
+  struct Place {
+    size_t index;  // of the figure
+    uint64_t first;  // line
+    float x, w, h, row;  // from the text's left edge, in DIPs; the height of each of its rows
+  };
+  std::optional<Place> figure_at(const Layout& l);
   void keep_first(std::optional<uint64_t> first);  // after a change of the layout: that text in the top row again
   void draw_number(uint64_t line, float ly, bool current);
   void draw_code_back(const Layout& l, float ly);
