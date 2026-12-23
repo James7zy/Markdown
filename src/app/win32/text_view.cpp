@@ -54,6 +54,7 @@ bool TextView::zoom(int steps) {
   format_ = std::move(text_format);
   status_format_ = std::move(status_format);
   status_format_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+  status_format_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
   // Measure one row and one character of the chosen font.
   Com<IDWriteTextLayout> probe;
   DWRITE_TEXT_METRICS m{};
@@ -191,10 +192,9 @@ bool TextView::make_layout(uint64_t line, Layout* out) {
   return true;
 }
 
-void TextView::set_reading(std::span<const md::StyleRun> runs, std::wstring status) {
+void TextView::set_reading(std::span<const md::StyleRun> runs) {
   reading_ = true;
   runs_ = runs;
-  reading_status_ = std::move(status);
   visible_.clear();
 }
 
@@ -243,7 +243,6 @@ void TextView::set_source() {
   set_figures({}, {});
   reading_ = false;
   runs_ = {};
-  reading_status_.clear();
   visible_.clear();
 }
 
@@ -445,30 +444,78 @@ void TextView::paint() {
   }
 }
 
-void TextView::draw_status() {
+float TextView::status_text_width(const std::wstring& text) {
+  if (text.empty()) return 0;
+  Com<IDWriteTextLayout> l;
+  DWRITE_TEXT_METRICS m{};
+  if (status_format_ && SUCCEEDED(dw_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), status_format_.p,
+                                                        1.0e6f, kStatusHeight, l.put())) &&
+      SUCCEEDED(l->GetMetrics(&m)) && m.widthIncludingTrailingWhitespace > 0)
+    return std::ceil(m.widthIncludingTrailingWhitespace);
+  return 12.0f * static_cast<float>(text.size());  // no metrics: assume full-width characters at 12 DIP
+}
+
+TextView::Status TextView::status() {
   const float w = static_cast<float>(width_px_) * 96.0f / static_cast<float>(dpi_);
   const float h = static_cast<float>(height_px_) * 96.0f / static_cast<float>(dpi_);
-  rt_->FillRectangle(D2D1::RectF(0, h - kStatusHeight, w, h), status_brush_.p);
+  const float top = h - kStatusHeight;
+  Status s;
+  s.bar = D2D1::RectF(0, top, w, h);
+  s.left = badge_;
+  const float lw = status_text_width(s.left);
+  s.left_rect = D2D1::RectF(kStatusPad, top, kStatusPad + lw, h);
+  std::wstring candidates[2];
   if (reading_) {
-    last_status_ = reading_status_;
-    rt_->DrawText(last_status_.c_str(), static_cast<UINT32>(last_status_.size()), status_format_.p,
-                  D2D1::RectF(0, h - kStatusHeight, w, h), status_text_brush_.p);
-    return;
+    candidates[0] = L"统计";
+  } else {
+    const TextBuffer& b = ed_->buffer();
+    const uint64_t line = ed_->caret_line();
+    candidates[1] = L"行 " + std::to_wstring(line + 1);
+    // Column counting scans the line; skip it on huge lines.
+    const auto ls = b.line_start(line);
+    const bool col = ls && ed_->caret() - *ls <= (1u << 20);
+    candidates[0] = candidates[1] + L"，列 " + (col ? std::to_wstring(ed_->caret_column() + 1) : std::wstring(L"—"));
   }
-  const TextBuffer& b = ed_->buffer();
-  const uint64_t line = ed_->caret_line();
-  wchar_t col[32] = L"—";
-  // Column counting scans the line; skip it on huge lines.
-  const auto ls = b.line_start(line);
-  if (ls && ed_->caret() - *ls <= (1u << 20)) std::swprintf(col, 32, L"%llu", static_cast<unsigned long long>(ed_->caret_column() + 1));
-  wchar_t text[256];
-  std::swprintf(text, 256, L"  行 %llu，列 %ls    |    UTF-8    |    %ls    |    %llu 字节    |    %ls%ls",
-                static_cast<unsigned long long>(line + 1), col,
-                ed_->line_ending() == LineEnding::CrLf ? L"CRLF" : L"LF", static_cast<unsigned long long>(b.size()),
-                wrap_ && hit_ok_ ? L"自动换行" : L"不换行", ed_->dirty() ? L"    |    已修改" : L"");
-  last_status_ = text;
-  rt_->DrawText(text, static_cast<UINT32>(wcslen(text)), status_format_.p, D2D1::RectF(0, h - kStatusHeight, w, h),
-                status_text_brush_.p);
+  s.right_rect = D2D1::RectF(w - kStatusPad, top, w - kStatusPad, h);
+  for (const auto& c : candidates) {
+    if (c.empty()) continue;
+    const float rw = status_text_width(c);
+    if (kStatusPad + lw + kStatusGap + rw + kStatusPad <= w) {
+      s.right = c;
+      s.right_rect = D2D1::RectF(w - kStatusPad - rw, top, w - kStatusPad, h);
+      break;
+    }
+  }
+  return s;
+}
+
+TextView::StatusPart TextView::status_at(int x, int y) {
+  const float dx = static_cast<float>(x) * 96.0f / static_cast<float>(dpi_);
+  const float dy = static_cast<float>(y) * 96.0f / static_cast<float>(dpi_);
+  const Status s = status();
+  if (dy < s.bar.top) return StatusPart::None;
+  constexpr float slack = 4.0f;  // a little room around the text for the pointer
+  if (dx >= s.left_rect.left - slack && dx < s.left_rect.right + slack) return StatusPart::Badge;
+  if (!s.right.empty() && dx >= s.right_rect.left - slack && dx < s.right_rect.right + slack) return StatusPart::Position;
+  return StatusPart::Bar;
+}
+
+POINT TextView::status_point_px(StatusPart part) {
+  const Status s = status();
+  const D2D1_RECT_F* r = part == StatusPart::Badge ? &s.left_rect : part == StatusPart::Position && !s.right.empty() ? &s.right_rect : nullptr;
+  if (!r) return {-1, -1};
+  const float k = static_cast<float>(dpi_) / 96.0f;
+  return {static_cast<LONG>((r->left + r->right) / 2 * k), static_cast<LONG>((r->top + r->bottom) / 2 * k)};
+}
+
+void TextView::draw_status() {
+  const Status s = status();
+  rt_->FillRectangle(s.bar, status_brush_.p);
+  rt_->DrawText(s.left.c_str(), static_cast<UINT32>(s.left.size()), status_format_.p, s.left_rect, status_text_brush_.p);
+  if (!s.right.empty())
+    rt_->DrawText(s.right.c_str(), static_cast<UINT32>(s.right.size()), status_format_.p, s.right_rect,
+                  status_text_brush_.p);
+  last_status_ = s.left + L"    " + s.right;
 }
 
 void TextView::scroll_rows(int64_t rows) {

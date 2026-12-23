@@ -61,7 +61,9 @@ class MainWindow {
   void enter_reading();
   void leave_reading();
   bool activate_link(uint64_t offset);  // false when no link is there
-  std::wstring reading_status() const;
+  // Status bar entries (MKD-73a): the badge switches like Ctrl+/, the position entry shows the source figures.
+  void on_status_click(TextView::StatusPart part);
+  void show_stats();
   bool start_task_timer();
   void pump_tasks();
   void finish_find(const TaskEvent& event);
@@ -146,6 +148,7 @@ class MainWindow {
   int quiet_answer_ = IDNO;  // self-test: the reply to a save prompt ("answer yes|no|cancel")
   int wheel_rest_ = 0;  // wheel delta not yet turned into rows (precision touchpads send small steps)
   std::wstring last_message_;
+  std::string last_stats_;  // self-test: the stats menu items, '|'-separated, '-' before a disabled one
 };
 
 }  // namespace markdow::app

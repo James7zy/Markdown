@@ -341,9 +341,24 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       cancel_find();
       update_ime();
       break;  // default composition window, positioned at the caret
+    case WM_SETCURSOR:
+      if (LOWORD(l) == HTCLIENT) {
+        POINT p;
+        ::GetCursorPos(&p);
+        ::ScreenToClient(hwnd_, &p);
+        if (const auto part = view_.status_at(p.x, p.y); part != TextView::StatusPart::None) {
+          ::SetCursor(::LoadCursorW(nullptr, part == TextView::StatusPart::Bar ? IDC_ARROW : IDC_HAND));
+          return TRUE;
+        }
+      }
+      break;
     case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK: {
       if (opening_ && !preview_) return 0;
+      if (const auto part = view_.status_at(GET_X_LPARAM(l), GET_Y_LPARAM(l)); part != TextView::StatusPart::None) {
+        if (m == WM_LBUTTONDOWN) on_status_click(part);  // the bar never moves the caret
+        return 0;
+      }
       ::SetFocus(hwnd_);
       if (reading_ && m == WM_LBUTTONDOWN && (w & MK_CONTROL)) {  // Ctrl+click opens a link, no drag
         // The character under the pointer decides, not the nearest caret gap.
@@ -500,7 +515,14 @@ void MainWindow::update_title() {
     t = (editor_->dirty() ? L"*" : L"") + document_name() + L" - 阅读模式 - " + kAppName;
   else if (reading_pending_ && !reading_cancelled_)
     t = L"正在生成阅读视图，Esc 取消 - " + t;
-  if (reading_) view_.set_reading_status(reading_status());
+  std::wstring badge = reading_ ? L"阅读 · 只读" : L"源码";
+  if (opening_)
+    badge = preview_ ? L"只读预览" : L"正在打开…";
+  else if (!reading_ && reading_pending_ && !reading_cancelled_)
+    badge = L"正在生成阅读视图…";
+  else if (editor_->dirty())
+    badge += L" · 未保存";
+  view_.set_badge(std::move(badge));
   ::SetWindowTextW(hwnd_, t.c_str());
 }
 
@@ -1387,9 +1409,49 @@ void MainWindow::cmd_goto_line() {
 
 // ---- reading mode (MKD-23) ---------------------------------------------------------------------
 
-std::wstring MainWindow::reading_status() const {
-  return std::wstring(L"  阅读模式（只读）    |    Ctrl+/ 返回源码    |    Ctrl+单击或回车打开链接    |    ") +
-         (editor_->dirty() ? L"源码已修改，未保存" : L"源码未修改");
+void MainWindow::on_status_click(TextView::StatusPart part) {
+  if (part == TextView::StatusPart::Badge) ::SendMessageW(hwnd_, WM_COMMAND, ID_VIEW_READING, 0);  // as Ctrl+/
+  if (part == TextView::StatusPart::Position) show_stats();
+}
+
+void MainWindow::show_stats() {
+  if (opening_) return (void)::MessageBeep(MB_ICONWARNING);
+  struct Item {
+    std::wstring text;
+    UINT id;  // 0: shown greyed, for reading only
+  };
+  const Editor& e = *editor_;  // the source, also in reading mode
+  std::vector<Item> items = {
+      {e.content_start() > 0 ? L"UTF-8（有 BOM）" : L"UTF-8", 0},
+      {e.line_ending() == LineEnding::CrLf ? L"CRLF" : L"LF", 0},
+      {std::to_wstring(e.buffer().size()) + L" 字节", 0},
+      {std::to_wstring(e.buffer().line_count()) + L" 行", 0},
+      {view_.wrap() && view_.precise() ? L"自动换行" : L"不换行", 0}};
+  if (reading_) {
+    items.push_back({L"Ctrl+/ 返回源码", 0});
+    items.push_back({L"Ctrl+单击或回车打开链接", 0});
+  } else {
+    items.push_back({L"转到行…\tCtrl+G", ID_EDIT_GOTO});
+  }
+  if (quiet_) {
+    last_stats_.clear();
+    for (const auto& it : items) last_stats_ += (last_stats_.empty() ? "" : "|") + std::string(it.id ? "" : "-") + to_utf8(it.text);
+    return;
+  }
+  HMENU menu = ::CreatePopupMenu();
+  if (!menu) return;
+  for (size_t i = 0; i < items.size(); ++i) {
+    if (i == 5) ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    ::AppendMenuW(menu, MF_STRING | (items[i].id ? 0 : MF_GRAYED), items[i].id, items[i].text.c_str());
+  }
+  const TextView::Status st = view_.status();
+  const float k = static_cast<float>(::GetDpiForWindow(hwnd_)) / 96.0f;
+  POINT p{static_cast<LONG>(st.right_rect.right * k), static_cast<LONG>(st.bar.top * k)};
+  ::ClientToScreen(hwnd_, &p);
+  const UINT id = static_cast<UINT>(::TrackPopupMenu(
+      menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTALIGN | TPM_BOTTOMALIGN, p.x, p.y, 0, hwnd_, nullptr));
+  ::DestroyMenu(menu);
+  if (id) ::SendMessageW(hwnd_, WM_COMMAND, id, 0);
 }
 
 void MainWindow::cmd_reading() {
@@ -1533,7 +1595,7 @@ void MainWindow::enter_reading() {
   source_line_ = view_.top_line();
   source_row_ = view_.top_row();
   view_.set_editor(reading_.get());
-  view_.set_reading(reading_runs_, reading_status());
+  view_.set_reading(reading_runs_);
   view_.set_figures(reading_info_->figures, reading_pictures_);
   view_.scroll_to_line(0);
   view_.reset_preferred_x();
@@ -2034,6 +2096,56 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       pump(50);
       if (view_.last_status().find(to_wide(arg)) == std::wstring::npos) fail("status is '" + to_utf8(view_.last_status()) + "'");
+    } else if (cmd == "click-status") {  // "left": the mode badge, "right": the position entry; a real click
+      const auto part = arg == "left" ? TextView::StatusPart::Badge
+                        : arg == "right" ? TextView::StatusPart::Position
+                                         : TextView::StatusPart::None;
+      const POINT p = part == TextView::StatusPart::None ? POINT{-1, -1} : view_.status_point_px(part);
+      if (p.x < 0) {
+        fail("entry not shown");
+      } else {
+        last_message_.clear();
+        last_stats_.clear();
+        ::SendMessageW(hwnd_, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(p.x, p.y));
+        ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, MAKELPARAM(p.x, p.y));
+        // Keep a view being generated observable until await-reading; never release an earlier hold.
+        hold_messages = hold_messages || reading_pending_;
+      }
+    } else if (cmd == "expect-status-left" || cmd == "expect-status-right") {
+      const auto st = view_.status();
+      const std::string got = to_utf8(cmd == "expect-status-left" ? st.left : st.right);
+      if (got != arg) fail("entry is '" + got + "'");
+    } else if (cmd == "expect-stats") {
+      if (last_stats_ != arg) fail("stats are '" + last_stats_ + "'");
+    } else if (cmd == "expect-stats-has") {
+      bool found = false;
+      for (size_t at = 0; at <= last_stats_.size();) {
+        size_t bar = last_stats_.find('|', at);
+        if (bar == std::string::npos) bar = last_stats_.size();
+        std::string item = last_stats_.substr(at, bar - at);
+        if (!item.empty() && item[0] == '-') item.erase(0, 1);
+        found = found || item == arg;
+        at = bar + 1;
+      }
+      if (!found) fail("stats are '" + last_stats_ + "'");
+    } else if (cmd == "width") {  // client width in DIPs
+      const int want = ::MulDiv(std::stoi(arg), static_cast<int>(::GetDpiForWindow(hwnd_)), 96);
+      RECT wr, cr;
+      ::GetWindowRect(hwnd_, &wr);
+      ::GetClientRect(hwnd_, &cr);
+      ::SetWindowPos(hwnd_, nullptr, 0, 0, wr.right - wr.left - cr.right + want, wr.bottom - wr.top,
+                     SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+      pump(50);
+      ::GetClientRect(hwnd_, &cr);
+      if (cr.right != want) fail("client width is " + std::to_string(cr.right) + " px");
+    } else if (cmd == "expect-status-fit") {  // both entries inside the bar, apart, and the badge whole
+      const auto st = view_.status();
+      const auto inside = [&](const D2D1_RECT_F& r) {
+        return r.left >= st.bar.left && r.right <= st.bar.right && r.top >= st.bar.top && r.bottom <= st.bar.bottom;
+      };
+      if (!inside(st.left_rect) || !inside(st.right_rect)) fail("an entry leaves the bar");
+      else if (!st.right.empty() && st.left_rect.right > st.right_rect.left) fail("entries overlap");
+      else if (st.left_rect.right - st.left_rect.left < view_.status_text_width(st.left)) fail("badge is cut");
     } else if (cmd == "expect-format") {  // "<shown text>|bold,italic,strike,underline,mono,code,dim,large"
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       pump(50);
