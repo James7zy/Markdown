@@ -108,6 +108,13 @@ class TextView {
   bool zoom(int steps);  // steps of 1 DIP font size; 0 resets; false if no text format could be made
   bool set_font_size(float size);  // in DIPs; false and unchanged if no text format could be made
   float font_size() const { return font_size_; }
+  bool set_line_spacing(int percent);  // of a row's natural height; false and unchanged if that failed
+  int line_spacing() const { return spacing_; }
+  void set_reading_width(int characters);  // the widest reading text, centred; 0: the whole window
+  int reading_width() const { return reading_columns_; }
+  float row_pitch() const { return visible_y_.size() > 1 ? visible_y_[1] - visible_y_[0] : 0; }  // self-test: as painted
+  float text_width() const { return layout_width(); }  // self-test
+  float char_width() const { return char_width_; }  // self-test
   float default_font_size() const { return default_font_size_; }
   // False where DirectWrite hit testing is unavailable (Wine 9 stubs it): positions are then estimated on a
   // monospace grid, soft wrap is off and vertical moves go by logical line.
@@ -210,6 +217,7 @@ class TextView {
   float font_size_ = 15.0f, default_font_size_ = 15.0f, line_height_ = 20.0f, char_width_ = 8.0f;
   bool wrap_ = true;
   bool numbers_ = true, wrap_anyway_ = false;
+  int spacing_ = 100, reading_columns_ = 0;
   std::vector<Number> drawn_numbers_;
   bool hit_ok_ = true;
   uint64_t top_line_ = 0;

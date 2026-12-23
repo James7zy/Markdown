@@ -1466,6 +1466,98 @@ expect-setting FontSize 15
 cmd defaults
 # End MKD-78a settings
 
+# MKD-78b line spacing and the widest reading text
+answer no
+new
+width 975
+cmd defaults
+type # 首\n\n第二段 abcdefghij\n\n末
+expect-menu-spacing 100
+expect-menu-width 0
+keep-pitch
+cmd spacing-125
+expect-pitch 125
+expect-setting LineSpacing 125
+cmd spacing-200
+expect-pitch 200
+expect-caret-clear
+cmd spacing-150
+expect-pitch 150
+expect-menu-spacing 150
+key ctrl+home
+key ctrl+shift+end
+expect-numbers 1|2|3|4|*5
+shot line-spacing
+key ctrl+home
+# The rows of the spacing: a click lands on the row under it (150 % of about 21.8 DIPs)
+click-at 40 75
+expect-caret-line 3
+expect-dirty 1
+# Zooming keeps the spacing
+cmd zoomin
+cmd zoomreset
+expect-pitch 150
+# The last line is not under the status bar, and a page has fewer rows
+type-lines 200
+key ctrl+end
+expect-caret-clear
+cmd spacing-200
+key ctrl+end
+expect-caret-clear
+cmd spacing-100
+key ctrl+end
+expect-caret-clear
+expect-setting LineSpacing 100
+# The reading width: only in reading mode, centred, in characters of the current size
+new
+type 第一段 abcdefghij\n\n[链](https://example.invalid/)
+cmd width-60
+expect-text-box full
+expect-setting ReadingWidth 60
+expect-menu-width 60
+reading
+expect-text-box 60
+cmd zoomin
+expect-text-box 60
+cmd zoomreset
+key ctrl+home
+key ctrl+shift+end
+shot reading-width
+# The text starts at (975 - 60 * 7.5) / 2 = 262.5 DIPs, and "a" after three wide characters and a space 52.5 later
+click-at 317 11
+expect-caret-at abcdefghij
+cmd width-100
+expect-text-box 100
+width 500
+expect-text-box full
+width 975
+cmd width-0
+expect-text-box full
+cmd width-80
+expect-text-box 80
+cmd spacing-125
+expect-mode reading
+cmd defaults
+expect-text-box full
+expect-menu-width 0
+expect-menu-spacing 100
+expect-no-settings
+reading
+expect-pitch 100
+# The text of the top row stays
+new
+wrap-anyway 1
+type-words 5000
+key ctrl+home
+scroll-rows 40
+cmd spacing-200
+expect-top-kept
+cmd spacing-100
+expect-top-kept
+wrap-anyway 0
+cmd defaults
+# End MKD-78b
+
 # MKD-73d theme and DPI: the theme comes from a private registry key through WM_SETTINGCHANGE; colours are read
 # back from the brushes of the last paint, and nothing here forces a repaint
 answer no

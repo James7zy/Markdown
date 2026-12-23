@@ -2282,6 +2282,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
   std::optional<int> before_width;
   uint64_t kept_first = 0;
   bool keep_settings = false;
+  float kept_pitch = 0;
   RECT started_rect;
   ::GetWindowRect(hwnd_, &started_rect);
   const SIZE started{started_rect.right - started_rect.left, started_rect.bottom - started_rect.top};
@@ -2415,6 +2416,9 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
           {"wrap", ID_VIEW_WRAP}, {"numbers", ID_VIEW_NUMBERS},       {"zoomin", ID_VIEW_ZOOM_IN},    {"zoomreset", ID_VIEW_ZOOM_RESET},
           {"zoomout", ID_VIEW_ZOOM_OUT}, {"defaults", ID_VIEW_DEFAULTS}, {"theme-system", ID_VIEW_THEME_SYSTEM},
           {"theme-light", ID_VIEW_THEME_LIGHT}, {"theme-dark", ID_VIEW_THEME_DARK},
+          {"spacing-100", ID_VIEW_SPACING}, {"spacing-125", ID_VIEW_SPACING + 1}, {"spacing-150", ID_VIEW_SPACING + 2},
+          {"spacing-200", ID_VIEW_SPACING + 3}, {"width-0", ID_VIEW_WIDTH}, {"width-60", ID_VIEW_WIDTH + 1},
+          {"width-80", ID_VIEW_WIDTH + 2}, {"width-100", ID_VIEW_WIDTH + 3},
           {"new", ID_FILE_NEW}, {"recover", ID_FILE_RECOVER}};
       bool found = false;
       for (const auto& [name, id] : cmds)
@@ -2696,6 +2700,39 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         const UINT state = ::GetMenuState(menu_, ID_VIEW_THEME_SYSTEM + i, MF_BYCOMMAND);
         if (state == UINT(-1) || ((state & MF_CHECKED) != 0) != (arg == names[i])) fail(std::string("wrong mark at ") + names[i]);
       }
+    } else if (cmd == "expect-menu-spacing" || cmd == "expect-menu-width") {  // that value is marked and no other
+      const bool spacing = cmd == "expect-menu-spacing";
+      const char* const names[2][4] = {{"0", "60", "80", "100"}, {"100", "125", "150", "200"}};
+      for (UINT i = 0; i < 4; ++i) {
+        const UINT state = ::GetMenuState(menu_, (spacing ? ID_VIEW_SPACING : ID_VIEW_WIDTH) + i, MF_BYCOMMAND);
+        if (state == UINT(-1) || ((state & MF_CHECKED) != 0) != (arg == names[spacing][i]))
+          fail(std::string("wrong mark at ") + names[spacing][i]);
+      }
+    } else if (cmd == "keep-pitch") {  // the distance of the first two painted lines
+      ::InvalidateRect(hwnd_, nullptr, FALSE);
+      pump(50);
+      kept_pitch = view_.row_pitch();
+      if (kept_pitch <= 0) fail("fewer than two lines");
+    } else if (cmd == "expect-pitch") {  // percent of the kept one, without asking for a paint
+      pump(50);
+      const float want = kept_pitch * std::stof(arg) / 100.0f;
+      if (std::abs(view_.row_pitch() - want) > 0.1f) fail("rows are " + std::to_string(view_.row_pitch()) + " apart");
+      if (std::abs(view_.line_height_px() * 96.0f / view_.dpi() - want) > 0.1f) fail("the row height is not the distance");
+    } else if (cmd == "expect-text-box") {  // "N" characters wide and centred, or "full"
+      RECT rc;
+      ::GetClientRect(hwnd_, &rc);
+      const float all = static_cast<float>(rc.right) * 96.0f / view_.dpi(), left = view_.text_left(), wide = view_.text_width();
+      if (arg == "full" ? wide < all - 30 - (reading_ ? 0 : 60)
+                        : std::abs(wide - std::stof(arg) * view_.char_width()) > 0.5f || std::abs(2 * left + wide - all) > 1)
+        fail("text from " + std::to_string(left) + ", " + std::to_string(wide) + " wide, in " + std::to_string(all));
+    } else if (cmd == "click-at") {  // "X Y" in DIPs, whatever the view thinks is there
+      std::istringstream in(arg);
+      float x = 0, y = 0;
+      in >> x >> y;
+      const float k = view_.dpi() / 96.0f;
+      const LPARAM where = MAKELPARAM(static_cast<int>(x * k), static_cast<int>(y * k));
+      ::SendMessageW(hwnd_, WM_LBUTTONDOWN, MK_LBUTTON, where);
+      ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, where);
     } else if (cmd == "setting") {  // "NAME VALUE" as a number, or as text when it is not one
       const auto space = arg.find(' ');
       const std::wstring name = to_wide(arg.substr(0, space)), text = to_wide(arg.substr(space + 1));

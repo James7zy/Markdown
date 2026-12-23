@@ -176,6 +176,20 @@ caret = max((x for x in set(column) if column.count(x) >= 18), default=0)  # aft
 print(f"numbers: {selected} px selected; first character at {first}, caret at {caret}")
 sys.exit(not (ok and 38 <= first <= 46 and 86 <= caret <= 100))
 PY
+python3 - "$shots/reading-width.png" "$shots/line-spacing.png" <<'PY' || fail "the reading text is not centred, or the spaced rows are not even"  # MKD-78b: everything is selected
+import sys
+from PIL import Image
+sel = (0xAD, 0xD1, 0xFF)
+im = Image.open(sys.argv[1]).convert("RGB")
+xs = [x for x in range(5, 1000) if any(im.getpixel((x, y)) == sel for y in range(32, 100))]
+print(f"reading text selected from {xs[0]} to {xs[-1]}" if xs else "nothing selected")
+ok = bool(xs) and abs(xs[0] - 267) <= 1
+im = Image.open(sys.argv[2]).convert("RGB")
+rows = [y for y in range(31, 690) if im.getpixel((41, y)) == sel or im.getpixel((40, y)) == sel]
+print(f"selected rows {rows[0]} to {rows[-1]}, {len(rows)} of them" if rows else "no rows")
+ok &= bool(rows) and rows[0] <= 32 and rows[-1] >= 30 + 4.5 * 32.6 and len(rows) >= (rows[-1] - rows[0]) * 0.85
+sys.exit(not ok)
+PY
 # MKD-73d: the first window on a small screen at 100% and on the usual one at 125% (120 DPI).
 started() {  # <screen> <dpi> <width> <height>
   "$TC/root/usr/lib/wine/wineserver" -k 2>/dev/null || true
@@ -200,13 +214,16 @@ run_settings() {  # <name> <steps...>: one process
   timeout 60 "$WINE" "$EXE" --self-test "$wdir/settings.txt" "$wdir/settings.log" >/dev/null 2>&1 || true
   grep -q '^PASS: ' "$work/settings.log" || fail "settings, $1: $(grep -m3 '^FAIL' "$work/settings.log" | tr -d '\r' | tr '\n' ' ')"
 }
-run_settings "save" "cmd theme-dark" "cmd wrap" "cmd numbers" "cmd zoomin" "cmd zoomin" "keep-settings"
+run_settings "save" "cmd theme-dark" "cmd wrap" "cmd numbers" "cmd zoomin" "cmd zoomin" \
+  "cmd spacing-150" "cmd width-80" "keep-settings"
 run_settings "restart" "expect-no-flash" "expect-restyled 1" "expect-theme dark" "expect-menu-theme dark" "expect-menu-check wrap 0" \
-  "expect-menu-check numbers 0" "type a" "expect-numbers none" "expect-font-size 17" "cmd theme-light" "keep-settings"
+  "expect-menu-check numbers 0" "type a" "expect-numbers none" "expect-font-size 17" "cmd theme-light" \
+  "expect-menu-spacing 150" "expect-menu-width 80" "reading" "expect-text-box 80" "keep-settings"
 run_settings "restart after a change" "expect-restyled 1" "expect-theme light" "expect-font-size 17" "setting Theme 7" \
-  "setting Wrap yes" "setting LineNumbers 2" "setting FontSize 500" "keep-settings"
+  "setting Wrap yes" "setting LineNumbers 2" "setting FontSize 500" \
+  "setting LineSpacing 130" "setting ReadingWidth 61" "keep-settings"
 run_settings "damaged values" "expect-menu-theme system" "expect-theme light" "expect-menu-check wrap 1" \
-  "expect-menu-check numbers 1" "expect-font-size 15" "setting Theme 2" "setting FontSize 5" "setting LineNumbers 0" "keep-settings"
+  "expect-menu-check numbers 1" "expect-font-size 15" "expect-menu-spacing 100" "expect-menu-width 0" "setting Theme 2" "setting FontSize 5" "setting LineNumbers 0" "keep-settings"
 run_settings "one damaged value" "expect-theme dark" "expect-font-size 15" "expect-menu-check numbers 0" "setting FontSize 73" \
   "setting-bytes Wrap" "keep-settings"
 run_settings "wrong type and limit" "expect-font-size 15" "expect-menu-check wrap 1" "cmd defaults" "keep-settings"

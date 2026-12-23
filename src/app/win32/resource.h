@@ -31,4 +31,6 @@
 #define ID_VIEW_THEME_LIGHT 1209
 #define ID_VIEW_THEME_DARK 1210
 #define ID_VIEW_DEFAULTS 1211
+#define ID_VIEW_SPACING 1212  // to 1215, in the order of kSpacings
+#define ID_VIEW_WIDTH 1216  // to 1219, in the order of kReadingWidths
 #define ID_HELP_ABOUT 1301

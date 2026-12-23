@@ -46,6 +46,10 @@ bool TextView::zoom(int steps) {
                                   : std::clamp(font_size_ + static_cast<float>(steps), kMinFontSize, kMaxFontSize));
 }
 
+bool TextView::set_line_spacing(int) { return false; }
+
+void TextView::set_reading_width(int) {}
+
 bool TextView::set_font_size(float size) {
   Com<IDWriteTextFormat> text_format, status_format;
   if (FAILED(dw_->CreateTextFormat(font_family_.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
