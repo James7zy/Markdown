@@ -36,4 +36,4 @@
 
 ## 当前状态
 
-[73a 紧凑状态栏](../reports/mkd-73-status-bar.md)、[73b 菜单栏和右键菜单](../reports/mkd-73-menu-bar.md)与 [73c 弹出式大纲](../reports/mkd-73-outline.md)已通过关卡②，其余待写。
+[73a 紧凑状态栏](../reports/mkd-73-status-bar.md)、[73b 菜单栏和右键菜单](../reports/mkd-73-menu-bar.md)、[73c 弹出式大纲](../reports/mkd-73-outline.md)与 [73d 明暗主题与 DPI](../reports/mkd-73-theme-dpi.md)已通过关卡②，73e 待写。
