@@ -29,6 +29,7 @@ grep '^\[FAIL\]' <<<"$out"
 [[ $rc == 0 && "$summary" =~ ^[1-9][0-9]*\ tests,\ 0\ failed$ ]] || fail "markdow-unit.exe rc=$rc summary='$summary'"
 echo "unit: $summary"
 wine_run "$W/markdow-replace-allocation.exe" || fail "replacement allocation faults"
+wine_run "$W/markdow-source-runs-allocation.exe" || fail "source run allocation faults"
 
 # W4: same generator output as the host; the gate passes and catches a planted fault.
 host_fp=$(build/markdow-bench fingerprint)

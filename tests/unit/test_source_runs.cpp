@@ -51,6 +51,7 @@ TEST(source_runs_headings_keep_their_line_and_mark_the_hashes) {
   CHECK_EQ(show("### a b ##  "), "H3{### a b ##  } m{###} m{##}");
   CHECK_EQ(show("#"), "H1{#} m{#}");
   CHECK_EQ(show("甲\n乙\n==="), "H1{甲} H1{乙} H1{===} m{===}");
+  CHECK_EQ(show("#\t题\t##\t"), "H1{#\t题\t##\t} m{#} m{##}");
   CHECK_EQ(show("#x"), "");
 }
 
@@ -101,6 +102,7 @@ TEST(source_runs_code_marks_only_the_fences) {
 TEST(source_runs_tables_mark_bars_and_the_delimiter_row) {
   CHECK_EQ(show("|甲|b|\n|-|:-:|\n|1|\n|1|2|3|"),
            "T{|甲|b|} m{|} m{|} m{|} m{|-|:-:|} m{|} m{|} m{|} m{|} m{|3|}");
+  CHECK_EQ(show("|a|\n|-|"), "T{|a|} m{|} m{|} m{|-|}");
   CHECK_EQ(show("> a|b\n> -|-\n> *1*|2"),
            "Q{> a|b} m{>} T{a|b} m{|} Q{> -|-} m{>} m{-|-} Q{> *1*|2} m{>} I{*1*} m{*} m{*} m{|}");
 }
