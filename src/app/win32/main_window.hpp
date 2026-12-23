@@ -58,6 +58,9 @@ class MainWindow {
   void request_reading();
   void cancel_reading();
   void finish_reading(const TaskEvent& event);
+  void cmd_outline();
+  void finish_outline(const TaskEvent& event);
+  void show_outline(const std::vector<md::OutlineItem>& items);
   void enter_reading();
   void leave_reading();
   bool activate_link(uint64_t offset);  // false when no link is there
@@ -121,6 +124,9 @@ class MainWindow {
   };
   std::optional<ReadingResult> reading_result_;
   bool reading_pending_ = false, reading_cancelled_ = false;
+  bool outline_wanted_ = false;  // the pending Parse work is for the outline, not for the reading view
+  std::expected<std::vector<md::OutlineItem>, md::Error> outline_result_;
+  std::string outline_keys_, last_outline_;  // self-test: what to press in the dialog; the rows it showed
   uint64_t reading_revision_ = 0;
   std::unique_ptr<Editor> reading_;
   std::vector<md::StyleRun> reading_runs_;

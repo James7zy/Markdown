@@ -384,5 +384,24 @@ std::optional<uint32_t> heading_for_anchor(const Reading& reading, std::string_v
   return std::nullopt;
 }
 
-std::vector<OutlineItem> outline(const Reading&) { return {}; }
+std::vector<OutlineItem> outline(const Reading& reading) {
+  std::vector<OutlineItem> items;
+  for (size_t i = 0; i < reading.source.nodes.size(); ++i) {
+    const auto& node = reading.source.nodes[i];
+    if (node.kind != Kind::Heading) continue;
+    const auto [begin, end] = reading.visible[i];
+    auto shown = std::string_view(reading.text).substr(begin, end - begin);
+    // A hard break: one space instead of the line end and the quote bars and indentation after it.
+    std::string title;
+    for (size_t lf; (lf = shown.find('\n')) != std::string_view::npos;) {
+      title.append(shown.substr(0, lf)).append(" ");
+      shown.remove_prefix(lf + 1);
+      constexpr std::string_view bar = "│";
+      while (shown.starts_with(' ') || shown.starts_with(bar)) shown.remove_prefix(shown[0] == ' ' ? 1 : bar.size());
+    }
+    title.append(shown);
+    items.push_back({node.value, node.source.begin, begin, std::move(title)});
+  }
+  return items;
+}
 }  // namespace markdow::md

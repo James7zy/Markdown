@@ -89,6 +89,7 @@ HMENU build_menu() {
   ::AppendMenuW(edit, MF_STRING, ID_EDIT_GOTO, L"转到行(&G)…\tCtrl+G");
   HMENU view = ::CreatePopupMenu();
   ::AppendMenuW(view, MF_STRING, ID_VIEW_READING, L"阅读模式(&M)\tCtrl+/");
+  ::AppendMenuW(view, MF_STRING, ID_VIEW_OUTLINE, L"大纲(&L)…\tCtrl+Shift+O");
   ::AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
   ::AppendMenuW(view, MF_STRING | MF_CHECKED, ID_VIEW_WRAP, L"自动换行(&W)");
   ::AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
@@ -125,6 +126,7 @@ HACCEL build_accelerators() {
       {FVIRTKEY | FCONTROL, 'G', ID_EDIT_GOTO},
       {FVIRTKEY | FCONTROL, '0', ID_VIEW_ZOOM_RESET},
       {FVIRTKEY | FCONTROL, VK_OEM_2, ID_VIEW_READING},
+      {FVIRTKEY | FCONTROL | FSHIFT, 'O', ID_VIEW_OUTLINE},
       {FVIRTKEY | FCONTROL, VK_DIVIDE, ID_VIEW_READING},
       {FVIRTKEY | FCONTROL, VK_NUMPAD0, ID_VIEW_ZOOM_RESET},
   };
@@ -159,6 +161,81 @@ INT_PTR CALLBACK goto_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         ::GetDlgItemTextW(h, 101, buf, 64);
         st->result = std::wcstoull(buf, nullptr, 10);
         ::EndDialog(h, IDOK);
+        return TRUE;
+      }
+      if (LOWORD(w) == IDCANCEL) {
+        ::EndDialog(h, IDCANCEL);
+        return TRUE;
+      }
+      break;
+  }
+  return FALSE;
+}
+
+// ---- Outline dialog (MKD-73c) ------------------------------------------------------------------
+
+struct OutlineState {
+  const std::vector<std::wstring>& rows;
+  int selected;                 // in: the current heading; out: the chosen one
+  const std::string* keys;      // self-test: what to post to the list, or null
+  std::string* shown;           // self-test: receives the rows, "*" before the selected one
+};
+constexpr int kOutlineList = 100;
+
+// Self-test: read the real list back, then post input to it, so the dialog's own message loop handles it.
+void drive_outline(HWND h, const OutlineState& st) {
+  const HWND list = ::GetDlgItem(h, kOutlineList);
+  const LRESULT count = ::SendMessageW(list, LB_GETCOUNT, 0, 0), selected = ::SendMessageW(list, LB_GETCURSEL, 0, 0);
+  for (LRESULT i = 0; i < count; ++i) {
+    std::wstring row(static_cast<size_t>(::SendMessageW(list, LB_GETTEXTLEN, i, 0)) + 1, L'\0');
+    row.resize(static_cast<size_t>(::SendMessageW(list, LB_GETTEXT, i, reinterpret_cast<LPARAM>(row.data()))));
+    *st.shown += (i ? "|" : "") + std::string(i == selected ? "*" : "") + encode_utf8(reinterpret_cast<const char16_t*>(row.c_str()));
+  }
+  ::SetTimer(h, 1, 3000, nullptr);  // input that does not close it must not hang the self-test
+  std::istringstream in(*st.keys);
+  for (std::string k; in >> k;) {
+    if (k == "button") {
+      ::PostMessageW(::GetDlgItem(h, IDOK), BM_CLICK, 0, 0);
+    } else if (k.starts_with("double-click:")) {
+      RECT rc{};
+      ::SendMessageW(list, LB_GETITEMRECT, static_cast<WPARAM>(std::stoi(k.substr(13))), reinterpret_cast<LPARAM>(&rc));
+      const LPARAM at = MAKELPARAM(rc.left + 20, (rc.top + rc.bottom) / 2);
+      for (const UINT m : {WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK, WM_LBUTTONUP})
+        ::PostMessageW(list, m, m == WM_LBUTTONUP ? 0 : MK_LBUTTON, at);
+    } else {
+      const WPARAM vk = k == "up" ? VK_UP : k == "down" ? VK_DOWN : k == "return" ? VK_RETURN : VK_ESCAPE;
+      ::PostMessageW(list, WM_KEYDOWN, vk, 1);
+    }
+  }
+}
+
+INT_PTR CALLBACK outline_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+  auto* st = reinterpret_cast<OutlineState*>(::GetWindowLongPtrW(h, DWLP_USER));
+  switch (m) {
+    case WM_INITDIALOG: {
+      ::SetWindowLongPtrW(h, DWLP_USER, l);
+      st = reinterpret_cast<OutlineState*>(l);
+      const HWND list = ::GetDlgItem(h, kOutlineList);
+      ::SendMessageW(list, WM_SETREDRAW, FALSE, 0);
+      for (const auto& row : st->rows)
+        if (::SendMessageW(list, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(row.c_str())) < 0) {
+          ::EndDialog(h, -1);  // a partial list must not pass for the whole outline
+          return TRUE;
+        }
+      ::SendMessageW(list, WM_SETREDRAW, TRUE, 0);
+      ::SendMessageW(list, LB_SETCURSEL, static_cast<WPARAM>(st->selected), 0);
+      ::SetFocus(list);
+      if (st->keys) drive_outline(h, *st);
+      return FALSE;  // the focus is set
+    }
+    case WM_TIMER:
+      *st->shown += "|timeout";
+      ::EndDialog(h, IDCANCEL);
+      return TRUE;
+    case WM_COMMAND:
+      if (LOWORD(w) == IDOK || (LOWORD(w) == kOutlineList && HIWORD(w) == LBN_DBLCLK)) {
+        st->selected = static_cast<int>(::SendDlgItemMessageW(h, kOutlineList, LB_GETCURSEL, 0, 0));
+        ::EndDialog(h, st->selected >= 0 ? IDOK : IDCANCEL);
         return TRUE;
       }
       if (LOWORD(w) == IDCANCEL) {
@@ -560,12 +637,12 @@ void MainWindow::update_title() {
   else if (reading_)
     t = (editor_->dirty() ? L"*" : L"") + document_name() + L" - 阅读模式 - " + kAppName;
   else if (reading_pending_ && !reading_cancelled_)
-    t = L"正在生成阅读视图，Esc 取消 - " + t;
+    t = (outline_wanted_ ? L"正在生成大纲，Esc 取消 - " : L"正在生成阅读视图，Esc 取消 - ") + t;
   std::wstring badge = reading_ ? L"阅读 · 只读" : L"源码";
   if (opening_)
     badge = preview_ ? L"只读预览" : L"正在打开…";
   else if (!reading_ && reading_pending_ && !reading_cancelled_)
-    badge = L"正在生成阅读视图…";
+    badge = outline_wanted_ ? L"正在生成大纲…" : L"正在生成阅读视图…";
   else if (editor_->dirty())
     badge += L" · 未保存";
   view_.set_badge(std::move(badge));
@@ -740,6 +817,7 @@ void MainWindow::on_command(int id) {
     case ID_VIEW_ZOOM_OUT: view_.zoom(-1); break;
     case ID_VIEW_ZOOM_RESET: view_.zoom(0); break;
     case ID_VIEW_READING: cmd_reading(); return;
+    case ID_VIEW_OUTLINE: cmd_outline(); return;
     case ID_HELP_ABOUT: {
       message(L"markdow " MARKDOW_VERSION_W L"（" MARKDOW_COMMIT_W L"）\n\n面向超大文档的原生 Markdown 编辑器。\n首版内测：源码编辑与只读阅读模式。\n\n本地草稿以明文保存在 %LOCALAPPDATA%\\markdow\\recovery。\n原文件仍需手动保存。",
               MB_ICONINFORMATION);
@@ -1475,6 +1553,7 @@ void MainWindow::show_context_menu(LPARAM at) {
       {L"剪切\tCtrl+X", ID_EDIT_CUT, true},        {L"复制\tCtrl+C", ID_EDIT_COPY, false},
       {L"粘贴\tCtrl+V", ID_EDIT_PASTE, true},      {L"全选\tCtrl+A", ID_EDIT_SELECT_ALL, false},
       {L"查找…\tCtrl+F", ID_EDIT_FIND, true},      {L"替换…\tCtrl+H", ID_EDIT_REPLACE, true},
+      {L"大纲…\tCtrl+Shift+O", ID_VIEW_OUTLINE, false},
       {reading_ ? L"返回源码\tCtrl+/" : L"阅读模式\tCtrl+/", ID_VIEW_READING, false}};
   const auto enabled = [&](const Item& it) { return !(reading_ && it.editing); };
   if (quiet_) {
@@ -1549,7 +1628,7 @@ void MainWindow::show_stats() {
 
 void MainWindow::cmd_reading() {
   if (reading_) return leave_reading();
-  if (reading_pending_ && !reading_cancelled_) return cancel_reading();
+  if (reading_pending_ && !reading_cancelled_ && !outline_wanted_) return cancel_reading();
   request_reading();  // after a cancel too: the new request replaces the old one in the Parse slot
 }
 
@@ -1603,9 +1682,128 @@ void MainWindow::request_reading() {
     return;
   }
   reading_pending_ = true;
+  reading_cancelled_ = outline_wanted_ = false;
+  update_title();
+  pump_tasks();
+}
+
+// The outline shares the Parse slot and its bookkeeping with the reading view: the later request wins.
+void MainWindow::cmd_outline() {
+  if (reading_) {
+    try {
+      show_outline(md::outline(*reading_info_));
+    } catch (const std::bad_alloc&) {
+      message(L"内存不足，无法生成大纲。");
+    }
+    return;
+  }
+  pending_anchor_.clear();
+  bool queued = false;
+  try {
+    if (!tasks_) tasks_.emplace(*editor_, kFindSnapshotBytes);
+    const DocumentTasks::Disk saved = path_.empty() ? std::nullopt : DocumentTasks::Disk(saved_disk_);
+    outline_result_ = std::unexpected(md::Error::NoMemory);  // stays when the work throws
+    reading_revision_ = editor_->revision();
+    queued = tasks_->request(TaskKind::Parse, saved,
+                             [this](const ByteSource& source, const std::atomic_bool& stop) -> DocumentTasks::Publish {
+                               const auto reading = md::make_reading(source, stop);
+                               std::expected<std::vector<md::OutlineItem>, md::Error> items;
+                               if (reading) items = md::outline(*reading);
+                               else items = std::unexpected(reading.error());
+                               return [this, r = std::move(items)]() mutable noexcept { outline_result_ = std::move(r); };
+                             }) &&
+             start_task_timer();
+  } catch (const std::exception&) {
+  }
+  if (!queued) {
+    if (tasks_) tasks_->cancel(TaskKind::Parse);
+    message(L"无法生成大纲，请稍后重试。");
+    return;
+  }
+  reading_pending_ = outline_wanted_ = true;
   reading_cancelled_ = false;
   update_title();
   pump_tasks();
+}
+
+void MainWindow::finish_outline(const TaskEvent& event) {
+  switch (event.state) {
+    case TaskState::Published: break;
+    case TaskState::Stale:
+      if (editor_->revision() != reading_revision_) return cmd_outline();
+      message(L"文件在磁盘上已变化或无法核对，已停止生成大纲。");
+      return;
+    case TaskState::SnapshotFailed:
+      message(event.error == SnapshotError::BudgetExceeded ? L"文档超过大纲的内存预算。"
+                                                         : L"无法创建大纲快照，请稍后重试。");
+      return;
+    default: message(L"生成大纲失败，请重试。"); return;
+  }
+  const auto result = std::exchange(outline_result_, {});
+  if (result) return show_outline(*result);
+  switch (result.error()) {
+    case md::Error::Cancelled: return;
+    case md::Error::Limit: message(L"文档超过大纲的 8 MiB 正文或结构上限。"); return;
+    case md::Error::InvalidText: message(L"文档含有无法解析的文字，无法生成大纲。"); return;
+    case md::Error::ReadFailed: message(L"读取文档失败，无法生成大纲。"); return;
+    default: message(L"内存不足，无法生成大纲。"); return;
+  }
+}
+
+void MainWindow::show_outline(const std::vector<md::OutlineItem>& items) {
+  if (items.empty()) {
+    message(L"文档中没有标题。", MB_ICONINFORMATION);
+    return;
+  }
+  const bool shown = reading_ != nullptr;
+  const auto start = [&](const md::OutlineItem& it) { return shown ? it.visible : it.source; };
+  const uint64_t revision = editor_->revision(), caret = displayed().caret();
+  std::vector<std::wstring> rows;
+  int current = 0;
+  INT_PTR answer = -1;
+  try {
+    rows.reserve(items.size());
+    for (size_t i = 0; i < items.size(); ++i) {
+      if (start(items[i]) <= caret) current = static_cast<int>(i);
+      std::wstring title = to_wide(items[i].title);
+      std::ranges::replace(title, L'\t', L' ');
+      if (title.empty()) title = L"（无标题）";
+      if (title.size() > 200) {  // never split a surrogate pair
+        title.resize(title[199] >= 0xD800 && title[199] < 0xDC00 ? 199 : 200);
+        title += L'…';
+      }
+      rows.push_back(std::wstring((items[i].level - 1) * 2, L' ') + title);
+    }
+    DlgBuilder d;
+    d.dword(DS_MODALFRAME | DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU);
+    d.dword(0);
+    d.v.push_back(3);  // items
+    d.v.insert(d.v.end(), {0, 0, 240, 200});
+    d.v.push_back(0);  // menu
+    d.v.push_back(0);  // class
+    d.str(L"大纲");
+    d.v.push_back(9);
+    d.str(L"Microsoft YaHei UI");
+    d.item(LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_BORDER | WS_TABSTOP, 7, 7, 226, 164, kOutlineList, 0x0083, L"");
+    d.item(BS_DEFPUSHBUTTON | WS_TABSTOP, 129, 178, 50, 15, IDOK, 0x0080, L"转到");
+    d.item(BS_PUSHBUTTON | WS_TABSTOP, 183, 178, 50, 15, IDCANCEL, 0x0080, L"取消");
+    if (quiet_ && outline_keys_.empty()) outline_keys_ = "escape";
+    OutlineState st{rows, current, quiet_ ? &outline_keys_ : nullptr, &last_outline_};
+    answer = ::DialogBoxIndirectParamW(reinterpret_cast<HINSTANCE>(::GetWindowLongPtrW(hwnd_, GWLP_HINSTANCE)),
+                                       reinterpret_cast<LPCDLGTEMPLATEW>(d.v.data()), hwnd_, outline_proc,
+                                       reinterpret_cast<LPARAM>(&st));
+    current = st.selected;
+  } catch (const std::bad_alloc&) {
+  }
+  if (answer == -1) {
+    message(L"内存不足，无法显示大纲。");
+    return;
+  }
+  // The dialog blocks editing; should the text still have changed, the positions no longer hold.
+  if (answer != IDOK || editor_->revision() != revision || (reading_ != nullptr) != shown) return;
+  displayed().set_caret(start(items[static_cast<size_t>(current)]), false);
+  view_.reset_preferred_x();
+  after_edit();
 }
 
 void MainWindow::cancel_reading() {
@@ -1626,6 +1824,7 @@ void MainWindow::finish_reading(const TaskEvent& event) {
     reading_result_.reset();
     return;
   }
+  if (outline_wanted_) return finish_outline(event);
   switch (event.state) {
     case TaskState::Published:
       enter_reading();
@@ -2130,6 +2329,21 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       ::SendMessageW(hwnd_, WM_COMMAND, ID_VIEW_READING, 0);
       if (cmd == "reading") await_reading();
       else hold_messages = true;
+    } else if (cmd == "outline-keys") {  // what the next outline dialog receives
+      last_outline_.clear();
+      outline_keys_ = arg;
+    } else if (cmd == "outline" || cmd == "begin-outline") {  // with the input for its real dialog
+      last_message_.clear();
+      last_outline_.clear();
+      outline_keys_ = arg;
+      ::SendMessageW(hwnd_, WM_COMMAND, ID_VIEW_OUTLINE, 0);
+      if (cmd == "outline") await_reading();
+      else hold_messages = true;
+    } else if (cmd == "expect-outline") {  // the rows the last dialog showed; nothing: it did not open
+      if (last_outline_ != arg) fail("outline is '" + last_outline_ + "'");
+    } else if (cmd == "expect-reading-caret") {
+      if (!reading_ || std::to_string(reading_->caret()) != arg)
+        fail("reading caret is " + (reading_ ? std::to_string(reading_->caret()) : std::string("absent")));
     } else if (cmd == "await-reading") {
       await_reading();
     } else if (cmd == "reading-ready") {  // the worker is done but nothing is collected yet
@@ -2258,13 +2472,14 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       const UINT id = arg.starts_with("wrap") ? ID_VIEW_WRAP : ID_VIEW_READING;
       const bool on = (::GetMenuState(menu_, id, MF_BYCOMMAND) & MF_CHECKED) != 0;
       if (on != arg.ends_with("1")) fail(std::string("check mark is ") + (on ? "on" : "off"));
-    } else if (cmd == "accel") {  // "ctrl+<key>" through the accelerator table, as the message loop does
+    } else if (cmd == "accel") {  // "ctrl+<key>" or "ctrl+shift+<key>" through the accelerator table, as the message loop does
       const char k = arg.empty() ? 0 : arg.back();
       const WPARAM vk = k == '/' ? VK_OEM_2 : static_cast<WPARAM>(std::toupper(static_cast<unsigned char>(k)));
       BYTE keys[256], saved[256];
       ::GetKeyboardState(saved);
       std::memcpy(keys, saved, sizeof keys);
       keys[VK_CONTROL] = keys[VK_LCONTROL] = 0x80;
+      if (arg.starts_with("ctrl+shift+")) keys[VK_SHIFT] = keys[VK_LSHIFT] = 0x80;
       ::SetKeyboardState(keys);
       MSG msg{hwnd_, WM_KEYDOWN, vk, 1, 0, {}};
       const bool done = ::TranslateAcceleratorW(hwnd_, accel_, &msg) != 0;
