@@ -155,7 +155,8 @@ class MainWindow {
   std::string last_context_;  // self-test: the context menu items, as last_stats_; "none" when refused
   std::wstring quiet_pick_;   // self-test: the context menu item to choose
   bool quiet_picked_ = false;
-  bool menu_seen_ = false;    // self-test: the menu bar was attached when the last menu loop started
+  int menu_loop_ = -1;   // self-test: last menu loop: -1 none, 0 without the bar (system menu), 1 with the bar
+  int menu_popup_ = -1;  // self-test: index of the last menu-bar menu opened, -1 none
 };
 
 }  // namespace markdow::app

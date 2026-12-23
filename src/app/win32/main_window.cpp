@@ -27,6 +27,14 @@ namespace markdow::app {
 
 namespace {
 
+// Self-test: end whatever menu loop is running 300 ms from now (the loops are modal).
+void end_menu_soon() {
+  ::SetTimer(nullptr, 0, 300, [](HWND, UINT, UINT_PTR id, DWORD) {
+    ::KillTimer(nullptr, id);
+    ::EndMenu();
+  });
+}
+
 constexpr UINT_PTR kOpenTimer = 2;
 constexpr UINT_PTR kTaskTimer = 1;
 constexpr uint64_t kFindSnapshotBytes = 72ull << 20;
@@ -493,10 +501,21 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       }
       break;
     case WM_ENTERMENULOOP:
-      if (!w) menu_seen_ = ::GetMenu(hwnd_) != nullptr;  // w: TrackPopupMenu
+      if (!w) menu_loop_ = ::GetMenu(hwnd_) ? 1 : 0;  // w: TrackPopupMenu
+      break;
+    case WM_INITMENUPOPUP:
+      if (!HIWORD(l) && menu_ && reinterpret_cast<HMENU>(w) == ::GetSubMenu(menu_, LOWORD(l))) menu_popup_ = LOWORD(l);
       break;
     case WM_CONTEXTMENU:
       if (reinterpret_cast<HWND>(w) != hwnd_) break;
+      if (l != -1) {  // from the mouse: only over the text
+        POINT p{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+        ::ScreenToClient(hwnd_, &p);
+        RECT rc;
+        ::GetClientRect(hwnd_, &rc);
+        if (!::PtInRect(&rc, p)) break;  // caption, frame and scroll bar keep the system's menus
+        if (view_.status_at(p.x, p.y) != TextView::StatusPart::None) return 0;  // the bar has its own entries
+      }
       show_context_menu(l);
       return 0;
     case WM_DESTROY:
@@ -2206,12 +2225,9 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
                                  static_cast<DWORD>(::GetWindowLongPtrW(hwnd_, GWL_EXSTYLE)), ::GetDpiForWindow(hwnd_));
       if (attached != (arg == "1")) fail(std::string("menu bar is ") + (attached ? "attached" : "away"));
       else if (adj.bottom - adj.top != wr.bottom - wr.top) fail("client height leaves " + std::to_string((wr.bottom - wr.top) - (adj.bottom - adj.top)) + " px");
-    } else if (cmd == "menu-key") {  // "alt", "f10" or a letter with Alt: real system keys, the menu ended by a timer
-      menu_seen_ = false;
-      ::SetTimer(nullptr, 0, 300, [](HWND, UINT, UINT_PTR id, DWORD) {
-        ::KillTimer(nullptr, id);
-        ::EndMenu();
-      });
+    } else if (cmd == "menu-key") {  // "alt", "f10", "space" or a letter with Alt: real system keys, ended by a timer
+      menu_loop_ = menu_popup_ = -1;
+      end_menu_soon();
       constexpr LPARAM alt = 1 | (1 << 29), up = alt | (1u << 30) | (1u << 31);
       if (arg == "alt") {
         ::SendMessageW(hwnd_, WM_SYSKEYDOWN, VK_MENU, alt);
@@ -2219,18 +2235,23 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       } else if (arg == "f10") {
         ::SendMessageW(hwnd_, WM_SYSKEYDOWN, VK_F10, 1);
         ::SendMessageW(hwnd_, WM_SYSKEYUP, VK_F10, 1 | (1u << 30) | (1u << 31));
-      } else if (arg.size() == 1) {
-        const WPARAM vk = static_cast<WPARAM>(std::toupper(static_cast<unsigned char>(arg[0])));
+      } else if (arg.size() == 1 || arg == "space") {
+        const char ch = arg == "space" ? ' ' : arg[0];
+        const WPARAM vk = ch == ' ' ? VK_SPACE : static_cast<WPARAM>(std::toupper(static_cast<unsigned char>(ch)));
         ::SendMessageW(hwnd_, WM_SYSKEYDOWN, VK_MENU, alt);
         ::SendMessageW(hwnd_, WM_SYSKEYDOWN, vk, alt);
-        ::SendMessageW(hwnd_, WM_SYSCHAR, static_cast<WPARAM>(arg[0]), alt);
+        ::SendMessageW(hwnd_, WM_SYSCHAR, static_cast<WPARAM>(ch), alt);
         ::SendMessageW(hwnd_, WM_SYSKEYUP, vk, up);
         ::SendMessageW(hwnd_, WM_SYSKEYUP, VK_MENU, up);
       } else {
         fail("unknown key");
       }
-    } else if (cmd == "expect-menu-seen") {
-      if (menu_seen_ != (arg == "1")) fail(std::string("menu loop ") + (menu_seen_ ? "had" : "lacked") + " the bar");
+    } else if (cmd == "expect-menu-seen") {  // "bar", "nobar" (a loop without the bar) or "none"
+      const std::string got = menu_loop_ < 0 ? "none" : menu_loop_ ? "bar" : "nobar";
+      if (got != arg) fail("menu loop: " + got);
+    } else if (cmd == "expect-menu-popup") {  // index of the menu-bar menu opened, or "none"
+      const std::string got = menu_popup_ < 0 ? "none" : std::to_string(menu_popup_);
+      if (got != arg) fail("opened menu: " + got);
     } else if (cmd == "expect-menu-check") {  // "wrap|reading 0|1", read from the menu even while it is away
       const UINT id = arg.starts_with("wrap") ? ID_VIEW_WRAP : ID_VIEW_READING;
       const bool on = (::GetMenuState(menu_, id, MF_BYCOMMAND) & MF_CHECKED) != 0;
@@ -2253,15 +2274,44 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       last_context_.clear();
       ::SendMessageW(hwnd_, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(hwnd_), static_cast<LPARAM>(-1));
       if (!arg.empty() && !quiet_picked_) fail("item not available");
-    } else if (cmd == "right-click") {  // a real right click just left of the caret
+    } else if (cmd == "right-click") {  // a real right click just left of the caret, or "away": 200 px right, 4 rows down
       last_context_.clear();
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       ::UpdateWindow(hwnd_);
       const POINT p = view_.caret_point_px();
-      const LPARAM where = MAKELPARAM(p.x - 2, p.y + static_cast<int>(view_.line_height_px() / 2));
+      const int rows = arg == "away" ? 4 : 0;
+      const LPARAM where = MAKELPARAM(p.x + (rows ? 200 : -2),
+                                      p.y + static_cast<int>(view_.line_height_px() * (static_cast<float>(rows) + 0.5f)));
       ::SendMessageW(hwnd_, WM_RBUTTONDOWN, MK_RBUTTON, where);
       ::SendMessageW(hwnd_, WM_RBUTTONUP, 0, where);
       if (last_context_.empty()) fail("no context menu");
+    } else if (cmd == "context-menu-at") {  // "caption", "scrollbar" or "status": WM_CONTEXTMENU at that screen point
+      last_context_.clear();
+      ::InvalidateRect(hwnd_, nullptr, FALSE);
+      ::UpdateWindow(hwnd_);
+      POINT p{-1, -1};
+      if (arg == "caption") {
+        RECT wr;
+        ::GetWindowRect(hwnd_, &wr);
+        for (LONG y = wr.top; y < wr.top + 80 && p.x < 0; ++y)
+          if (::SendMessageW(hwnd_, WM_NCHITTEST, 0, MAKELPARAM(wr.left + 100, y)) == HTCAPTION) p = {wr.left + 100, y};
+      } else if (arg == "scrollbar") {
+        SCROLLBARINFO sb{};
+        sb.cbSize = sizeof sb;
+        if (::GetScrollBarInfo(hwnd_, OBJID_VSCROLL, &sb))
+          p = {(sb.rcScrollBar.left + sb.rcScrollBar.right) / 2, (sb.rcScrollBar.top + sb.rcScrollBar.bottom) / 2};
+      } else if (arg == "status") {
+        p = view_.status_point_px(TextView::StatusPart::Bar);
+        if (p.x >= 0) ::ClientToScreen(hwnd_, &p);
+      }
+      if (p.x < 0 && arg != "caption") {
+        fail("no such place");
+      } else if (p.x < 0) {
+        fail("caption not found");
+      } else {
+        end_menu_soon();  // the system menu the caption may open
+        ::SendMessageW(hwnd_, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(hwnd_), MAKELPARAM(p.x, p.y));
+      }
     } else if (cmd == "expect-context") {
       if (last_context_ != arg) fail("context menu is '" + last_context_ + "'");
     } else if (cmd == "expect-drawn-left") {  // what a paint shows now, without forcing a repaint
