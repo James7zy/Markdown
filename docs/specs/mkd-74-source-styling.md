@@ -17,7 +17,7 @@
 |---|---|---|
 | 74a | 中立函数：由解析结果得到源码的样式区间与标记区间 | [mkd-74-source-runs.md](mkd-74-source-runs.md) |
 | 74b | 窗口着色：后台解析、编辑期间的过渡、取消与超预算退回 | [mkd-74-source-colours.md](mkd-74-source-colours.md) |
-| 74c | 行号与开关，选区、命中与输入法位置 | 待写 |
+| 74c | 行号与开关，选区、命中与输入法位置 | [mkd-74-line-numbers.md](mkd-74-line-numbers.md) |
 | 74d | 内测包（MKD-46） | 待写，版本号待用户确定 |
 
 ## 边界
