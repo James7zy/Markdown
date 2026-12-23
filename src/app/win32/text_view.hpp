@@ -59,6 +59,12 @@ class TextView {
   void set_editor(Editor* e) { ed_ = e; }
   void resize(UINT width_px, UINT height_px);
   void set_dpi(UINT dpi);
+  UINT dpi() const { return dpi_; }
+  struct Palette {
+    D2D1_COLOR_F back, text, selection, caret, bar, bar_text, code, link, dim;
+  };
+  void set_dark(bool dark);  // repaints when it changes
+  Palette painted() const;   // self-test: the colours the brushes of the last paint hold
   void paint();
   void discard_device();
 
@@ -169,6 +175,7 @@ class TextView {
   std::span<const md::StyleRun> runs_;
   std::wstring badge_ = L"源码", last_status_;
   Status drawn_status_;
+  bool dark_ = false;
   UINT width_px_ = 0, height_px_ = 0, dpi_ = 96;
   float font_size_ = 15.0f, default_font_size_ = 15.0f, line_height_ = 20.0f, char_width_ = 8.0f;
   bool wrap_ = true;

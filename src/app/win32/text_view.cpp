@@ -78,6 +78,18 @@ bool TextView::zoom(int steps) {
   return true;
 }
 
+namespace {
+constexpr D2D1_COLOR_F rgb(uint32_t c) {
+  return {static_cast<float>(c >> 16 & 0xFF) / 255.0f, static_cast<float>(c >> 8 & 0xFF) / 255.0f,
+          static_cast<float>(c & 0xFF) / 255.0f, 1.0f};
+}
+// back, text, selection, caret, bar, bar_text, code, link, dim
+constexpr TextView::Palette kLight{rgb(0xFFFFFF), rgb(0x212121), rgb(0xADD1FF), rgb(0x000000), rgb(0xF0F0F0),
+                                   rgb(0x4D4D4D), rgb(0x8C261A), rgb(0x0D59BF), rgb(0x737373)};
+constexpr TextView::Palette kDark{rgb(0x1E1E1E), rgb(0xD4D4D4), rgb(0x264F78), rgb(0xFFFFFF), rgb(0x2D2D2D),
+                                  rgb(0xC8C8C8), rgb(0xE0957B), rgb(0x6CB6FF), rgb(0x9A9A9A)};
+}  // namespace
+
 bool TextView::create_device() {
   if (rt_) return true;
   RECT rc;
@@ -88,14 +100,15 @@ bool TextView::create_device() {
           props, D2D1::HwndRenderTargetProperties(hwnd_, D2D1::SizeU(rc.right - rc.left, rc.bottom - rc.top)),
           rt_.put())))
     return false;
-  rt_->CreateSolidColorBrush(D2D1::ColorF(0.13f, 0.13f, 0.13f), text_brush_.put());
-  rt_->CreateSolidColorBrush(D2D1::ColorF(0.68f, 0.82f, 1.0f), sel_brush_.put());
-  rt_->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f), caret_brush_.put());
-  rt_->CreateSolidColorBrush(D2D1::ColorF(0.94f, 0.94f, 0.94f), status_brush_.put());
-  rt_->CreateSolidColorBrush(D2D1::ColorF(0.3f, 0.3f, 0.3f), status_text_brush_.put());
-  rt_->CreateSolidColorBrush(D2D1::ColorF(0.55f, 0.15f, 0.1f), code_brush_.put());
-  rt_->CreateSolidColorBrush(D2D1::ColorF(0.05f, 0.35f, 0.75f), link_brush_.put());
-  rt_->CreateSolidColorBrush(D2D1::ColorF(0.45f, 0.45f, 0.45f), dim_brush_.put());
+  const Palette& c = dark_ ? kDark : kLight;
+  rt_->CreateSolidColorBrush(c.text, text_brush_.put());
+  rt_->CreateSolidColorBrush(c.selection, sel_brush_.put());
+  rt_->CreateSolidColorBrush(c.caret, caret_brush_.put());
+  rt_->CreateSolidColorBrush(c.bar, status_brush_.put());
+  rt_->CreateSolidColorBrush(c.bar_text, status_text_brush_.put());
+  rt_->CreateSolidColorBrush(c.code, code_brush_.put());
+  rt_->CreateSolidColorBrush(c.link, link_brush_.put());
+  rt_->CreateSolidColorBrush(c.dim, dim_brush_.put());
   visible_.clear();  // layouts made before the device lack the style brushes
   return true;
 }
@@ -111,6 +124,19 @@ void TextView::discard_device() {
   dim_brush_.reset();
   bitmaps_.clear();
   rt_.reset();
+}
+
+void TextView::set_dark(bool dark) {
+  if (dark == dark_) return;
+  dark_ = dark;
+  discard_device();  // the next paint makes the brushes, and the layouts that refer to them, again
+  if (hwnd_) ::InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+TextView::Palette TextView::painted() const {
+  const auto of = [](const Com<ID2D1SolidColorBrush>& brush) { return brush ? brush->GetColor() : D2D1_COLOR_F{}; };
+  return {dark_ ? kDark.back : kLight.back, of(text_brush_), of(sel_brush_), of(caret_brush_), of(status_brush_),
+          of(status_text_brush_), of(code_brush_), of(link_brush_), of(dim_brush_)};
 }
 
 void TextView::resize(UINT w, UINT h) {
@@ -387,7 +413,7 @@ void TextView::paint() {
   const TextBuffer& b = ed_->buffer();
   const float area_h = static_cast<float>(height_px_) * 96.0f / static_cast<float>(dpi_) - kStatusHeight;
   rt_->BeginDraw();
-  rt_->Clear(D2D1::ColorF(1.0f, 1.0f, 1.0f));
+  rt_->Clear(dark_ ? kDark.back : kLight.back);
   visible_.clear();
   visible_y_.clear();
   drawn_.clear();

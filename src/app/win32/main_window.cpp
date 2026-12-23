@@ -1,11 +1,14 @@
 #include "app/win32/main_window.hpp"
 
 #include <dlgs.h>
+#include <dwmapi.h>
 #include <imm.h>
 #include <shellapi.h>
+#include <uxtheme.h>
 #include <windowsx.h>
 
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -274,6 +277,26 @@ struct DlgBuilder {
 
 }  // namespace
 
+namespace {
+// 1000 x 720 DIPs, but never larger than the work area.
+SIZE initial_size(UINT dpi, SIZE work) {
+  return {std::min<LONG>(::MulDiv(1000, static_cast<int>(dpi), 96), work.cx),
+          std::min<LONG>(::MulDiv(720, static_cast<int>(dpi), 96), work.cy)};
+}
+}  // namespace
+
+void MainWindow::apply_theme() {
+  DWORD light = 1, size = sizeof light;  // stays light where the setting is missing
+  if (::RegGetValueW(HKEY_CURRENT_USER, theme_key_, L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size) !=
+      ERROR_SUCCESS)
+    light = 1;
+  view_.set_dark(!light);
+  // Best effort: an older system keeps its light title bar and scroll bar.
+  const BOOL dark = !light;
+  ::DwmSetWindowAttribute(hwnd_, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
+  ::SetWindowTheme(hwnd_, dark ? L"DarkMode_Explorer" : nullptr, nullptr);
+}
+
 bool MainWindow::create(HINSTANCE inst, int show) {
   WNDCLASSEXW wc{};
   wc.cbSize = sizeof wc;
@@ -291,6 +314,19 @@ bool MainWindow::create(HINSTANCE inst, int show) {
   hwnd_ = ::CreateWindowExW(WS_EX_ACCEPTFILES, kClass, kAppName, WS_OVERLAPPEDWINDOW | WS_VSCROLL, CW_USEDEFAULT,
                             CW_USEDEFAULT, 1000, 720, nullptr, nullptr, inst, this);
   if (!hwnd_) return false;
+  MONITORINFO monitor{};
+  monitor.cbSize = sizeof monitor;
+  if (const UINT dpi = ::GetDpiForWindow(hwnd_);
+      dpi != 96 && ::GetMonitorInfoW(::MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &monitor)) {
+    const RECT& work = monitor.rcWork;
+    const SIZE size = initial_size(dpi, {work.right - work.left, work.bottom - work.top});
+    RECT now;
+    ::GetWindowRect(hwnd_, &now);  // the system chose the corner for the unscaled size
+    ::SetWindowPos(hwnd_, nullptr, std::max(work.left, std::min(now.left, work.right - size.cx)),
+                   std::max(work.top, std::min(now.top, work.bottom - size.cy)), size.cx, size.cy,
+                   SWP_NOZORDER | SWP_NOACTIVATE);
+  }
+  apply_theme();
   ::ShowWindow(hwnd_, show);
   ::UpdateWindow(hwnd_);
   return true;
@@ -377,12 +413,15 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
     case WM_SIZE:
       view_.resize(LOWORD(l), HIWORD(l));
       update_scrollbar();
+      ::InvalidateRect(hwnd_, nullptr, FALSE);  // shrinking alone uncovers nothing, so Windows would not ask for a paint
       return 0;
     case WM_DPICHANGED: {
       view_.set_dpi(HIWORD(w));
       const RECT* r = reinterpret_cast<RECT*>(l);
       ::SetWindowPos(hwnd_, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
                      SWP_NOZORDER | SWP_NOACTIVATE);
+      update_scrollbar();
+      ::InvalidateRect(hwnd_, nullptr, FALSE);  // the size may stay the same
       return 0;
     }
     case WM_PAINT: {
@@ -393,6 +432,9 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       update_ime();
       return 0;
     }
+    case WM_SETTINGCHANGE:
+      apply_theme();
+      break;
     case WM_DISPLAYCHANGE:
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       return 0;
@@ -2090,6 +2132,10 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     ++failures;
     log << "FAIL " << line << " :: " << what << "\n";
   };
+  theme_key_ = L"Software\\markdow-self-test\\Personalize";  // never the user's own setting
+  ::RegDeleteKeyW(HKEY_CURRENT_USER, theme_key_);
+  apply_theme();
+  std::optional<RECT> before_dpi;
   bool hold_messages = false;
   auto await_reading = [&] {
     hold_messages = false;
@@ -2554,7 +2600,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       }
       if (!found) fail("stats are '" + last_stats_ + "'");
     } else if (cmd == "width") {  // client width in DIPs
-      const int want = ::MulDiv(std::stoi(arg), static_cast<int>(::GetDpiForWindow(hwnd_)), 96);
+      const int want = ::MulDiv(std::stoi(arg), static_cast<int>(view_.dpi()), 96);
       RECT wr, cr;
       ::GetWindowRect(hwnd_, &wr);
       ::GetClientRect(hwnd_, &cr);
@@ -2563,6 +2609,64 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       pump(50);
       ::GetClientRect(hwnd_, &cr);
       if (cr.right != want) fail("client width is " + std::to_string(cr.right) + " px");
+    } else if (cmd == "theme") {  // "dark", "light" or "none": the setting, then the message Windows sends
+      const DWORD light = arg == "light";
+      if (arg == "none") ::RegDeleteKeyW(HKEY_CURRENT_USER, theme_key_);
+      else if (::RegSetKeyValueW(HKEY_CURRENT_USER, theme_key_, L"AppsUseLightTheme", REG_DWORD, &light, sizeof light))
+        fail("cannot write the test setting");
+      ::SendMessageW(hwnd_, WM_SETTINGCHANGE, 0, reinterpret_cast<LPARAM>(L"ImmersiveColorSet"));
+    } else if (cmd == "expect-theme") {  // the painted colours, and their contrast (WCAG)
+      pump(50);
+      const auto lum = [](const D2D1_COLOR_F& c) {
+        const auto f = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+        return 0.2126f * f(c.r) + 0.7152f * f(c.g) + 0.0722f * f(c.b);
+      };
+      const auto ratio = [&](const D2D1_COLOR_F& a, const D2D1_COLOR_F& b) {
+        return (std::max(lum(a), lum(b)) + 0.05f) / (std::min(lum(a), lum(b)) + 0.05f);
+      };
+      const auto p = view_.painted();
+      if ((lum(p.back) < 0.2f) != (arg == "dark") || (lum(p.bar) < 0.2f) != (arg == "dark")) fail("wrong background");
+      const std::tuple<const char*, float, float> pairs[] = {
+          {"text", ratio(p.text, p.back), 4.5f},  {"code", ratio(p.code, p.back), 4.5f},
+          {"link", ratio(p.link, p.back), 4.5f},  {"dim", ratio(p.dim, p.back), 4.5f},
+          {"selected text", ratio(p.text, p.selection), 4.5f}, {"status", ratio(p.bar_text, p.bar), 4.5f},
+          {"caret", ratio(p.caret, p.back), 3.0f}};
+      for (const auto& [name, got, least] : pairs)
+        if (got < least) fail(std::string(name) + " contrast is " + std::to_string(got));
+    } else if (cmd == "dpi") {  // WM_DPICHANGED with a suggested rectangle; 96 goes back to the first one
+      RECT r;
+      ::GetWindowRect(hwnd_, &r);
+      if (!before_dpi) before_dpi = r;
+      const int dpi = std::stoi(arg);
+      if (dpi == 96) r = *std::exchange(before_dpi, std::nullopt);
+      else r.right = r.left + 1200, r.bottom = r.top + 760;  // fits the test screen
+      ::SendMessageW(hwnd_, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), reinterpret_cast<LPARAM>(&r));
+      RECT now;
+      ::GetWindowRect(hwnd_, &now);
+      if (!::EqualRect(&now, &r)) fail("the suggested rectangle was not used");
+      if (view_.dpi() != static_cast<UINT>(dpi)) fail("the view kept its DPI");
+    } else if (cmd == "expect-frame") {  // what was painted without being asked to covers the client area
+      pump(50);
+      RECT rc;
+      ::GetClientRect(hwnd_, &rc);
+      const float k = static_cast<float>(view_.dpi()) / 96.0f;
+      const auto& bar = view_.drawn_status().bar;
+      if (std::abs(bar.right * k - static_cast<float>(rc.right)) > 1 || std::abs(bar.bottom * k - static_cast<float>(rc.bottom)) > 1)
+        fail("painted " + std::to_string(bar.right * k) + " x " + std::to_string(bar.bottom * k) + " px of " +
+             std::to_string(rc.right) + " x " + std::to_string(rc.bottom));
+    } else if (cmd == "expect-caret-clear") {  // the whole caret is in the text area, above the status bar
+      pump(50);
+      const POINT p = view_.caret_point_px();
+      const float top = view_.drawn_status().bar.top * static_cast<float>(view_.dpi()) / 96.0f;
+      if (p.y <= 0 || static_cast<float>(p.y) + view_.line_height_px() > top + 1)
+        fail("caret at " + std::to_string(p.y) + " px, status bar at " + std::to_string(top));
+    } else if (cmd == "expect-initial-size") {  // "<dpi> <work width> <work height> <width> <height>"
+      std::istringstream in(arg);
+      UINT dpi = 0;
+      SIZE work{}, want{};
+      in >> dpi >> work.cx >> work.cy >> want.cx >> want.cy;
+      const SIZE got = initial_size(dpi, work);
+      if (got.cx != want.cx || got.cy != want.cy) fail(std::to_string(got.cx) + " x " + std::to_string(got.cy));
     } else if (cmd == "expect-status-fit") {  // both painted entries inside the bar, apart, and the badge whole
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       ::UpdateWindow(hwnd_);
@@ -2576,10 +2680,10 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "sweep-status-width") {
       // Narrow the window 10 DIP at a time until it will not shrink: at every width the painted entries fit,
       // and the right entry goes from "行 N，列 M" to "行 N" to nothing, in that order and never back.
-      const int dpi = static_cast<int>(::GetDpiForWindow(hwnd_));
+      const int dpi = static_cast<int>(view_.dpi());
       int stage = 0;  // 0 full, 1 line only, 2 none
       bool seen[3] = {};
-      for (int dip = 1000; dip >= 60; dip -= 10) {
+      for (int dip = dpi > 96 ? 600 : 1000; dip >= 60; dip -= 10) {  // the test screen is 1280 px wide
         const int want = ::MulDiv(dip, dpi, 96);
         RECT wr, cr;
         ::GetWindowRect(hwnd_, &wr);

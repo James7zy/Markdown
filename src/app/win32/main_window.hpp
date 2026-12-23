@@ -86,6 +86,7 @@ class MainWindow {
   void cancel_find();
   void cmd_goto_line();
   int message(const std::wstring& text, UINT flags = MB_ICONWARNING);  // MessageBoxW result
+  void apply_theme();  // the system's light or dark app mode
   bool key_down(int vk) const;  // modifier state (faked in self-test)
   int test_mods_ = 0;           // 1 = ctrl, 2 = shift
 
@@ -161,6 +162,7 @@ class MainWindow {
   std::string last_context_;  // self-test: the context menu items, as last_stats_; "none" when refused
   std::wstring quiet_pick_;   // self-test: the context menu item to choose
   bool quiet_picked_ = false;
+  const wchar_t* theme_key_ = L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";  // self-test: its own
   int menu_loop_ = -1;   // self-test: last menu loop: -1 none, 0 without the bar (system menu), 1 with the bar
   int menu_popup_ = -1;  // self-test: index of the last menu-bar menu opened, -1 none
 };

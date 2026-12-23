@@ -16,7 +16,7 @@ EXE=build-win/markdow.exe
 [[ -f $EXE ]] || fail "markdow.exe not built"
 
 # G3: the GUI imports only system DLLs.
-allowed='^(KERNEL32|USER32|GDI32|ADVAPI32|SHELL32|OLE32|COMDLG32|IMM32|D2D1|DWRITE|PSAPI|msvcrt|api-ms-win-crt-[a-z0-9-]+)\.dll$'
+allowed='^(KERNEL32|USER32|GDI32|ADVAPI32|SHELL32|OLE32|COMDLG32|IMM32|D2D1|DWRITE|DWMAPI|UXTHEME|PSAPI|msvcrt|api-ms-win-crt-[a-z0-9-]+)\.dll$'
 shopt -s nocasematch
 while read -r dll; do
   [[ "$dll" =~ $allowed ]] || fail "markdow.exe imports $dll"

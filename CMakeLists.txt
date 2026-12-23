@@ -67,7 +67,7 @@ if(WIN32)
     src/app/win32/text_view.cpp
     src/app/win32/markdow.rc)
   target_link_libraries(markdow PRIVATE markdow_editor markdow_platform markdow_images
-    d2d1 dwrite imm32 comdlg32 ole32 shell32 user32 gdi32)
+    d2d1 dwrite dwmapi uxtheme imm32 comdlg32 ole32 shell32 user32 gdi32)
   configure_file(src/app/win32/version.h.in ${CMAKE_BINARY_DIR}/generated/app/win32/version.h)
   target_include_directories(markdow PRIVATE ${CMAKE_BINARY_DIR}/generated)
   target_compile_definitions(markdow PRIVATE UNICODE _UNICODE)
