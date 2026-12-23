@@ -164,6 +164,7 @@ class MainWindow {
   std::wstring quiet_pick_;   // self-test: the context menu item to choose
   bool quiet_picked_ = false;
   const wchar_t* theme_key_ = L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";  // self-test: its own
+  std::optional<bool> themed_;  // dark or light, once applied
   int restyled_ = 0;  // self-test: how often the title bar and scroll bar were set
   int menu_loop_ = -1;   // self-test: last menu loop: -1 none, 0 without the bar (system menu), 1 with the bar
   int menu_popup_ = -1;  // self-test: index of the last menu-bar menu opened, -1 none

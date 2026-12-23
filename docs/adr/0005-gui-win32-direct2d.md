@@ -36,7 +36,7 @@
 
 ## 后果
 
-- 零第三方依赖保持不变；只链接系统 DLL（`d2d1`、`dwrite`、`imm32`、`comdlg32`、`user32`、`gdi32`、`ole32`、`shell32`）。
+- 零第三方依赖保持不变；只链接系统 DLL（`d2d1`、`dwrite`、`imm32`、`comdlg32`、`user32`、`gdi32`、`ole32`、`shell32`）。 2026-12-23 补充：另链接 `advapi32`、`dwmapi`、`uxtheme`，后两者用于标题栏与滚动条跟随系统主题（MKD-73d）。
 - 编辑逻辑全部可在 host 测试；Windows 外壳很薄，Wine 冒烟能覆盖消息流与保存结果，覆盖不到的输入法与 DPI 明确记为验证缺口。
 - 以后换渲染（如 GPU 文本、富文本预览 MD-014）只动 `src/app/win32/`。
 - 后续 Linux / macOS 外壳以 `src/app/<平台>/` 方式加入，复用 `src/editor/`。

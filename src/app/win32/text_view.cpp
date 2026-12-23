@@ -86,7 +86,7 @@ constexpr D2D1_COLOR_F rgb(uint32_t c) {
 // back, text, selection, caret, bar, bar_text, code, link, dim
 constexpr TextView::Palette kLight{rgb(0xFFFFFF), rgb(0x212121), rgb(0xADD1FF), rgb(0x000000), rgb(0xF0F0F0),
                                    rgb(0x4D4D4D), rgb(0x8C261A), rgb(0x0D59BF), rgb(0x737373)};
-constexpr TextView::Palette kDark{rgb(0x1E1E1E), rgb(0xD4D4D4), rgb(0x264F78), rgb(0xFFFFFF), rgb(0x2D2D2D),
+constexpr TextView::Palette kDark{rgb(0x1E1E1E), rgb(0xD4D4D4), rgb(0x203F60), rgb(0xFFFFFF), rgb(0x2D2D2D),
                                   rgb(0xC8C8C8), rgb(0xE0957B), rgb(0x6CB6FF), rgb(0x9A9A9A)};
 }  // namespace
 

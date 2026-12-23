@@ -295,9 +295,11 @@ void MainWindow::apply_theme() {
   if (::RegGetValueW(HKEY_CURRENT_USER, theme_key_, L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size) !=
       ERROR_SUCCESS)
     light = 1;
-  view_.set_dark(!light);
-  // Best effort: an older system keeps its light title bar and scroll bar.
   const BOOL dark = !light;
+  if (themed_ == (dark != FALSE)) return;  // most settings broadcasts are about something else
+  themed_ = dark != FALSE;
+  view_.set_dark(dark);
+  // Best effort: an older system keeps its light title bar and scroll bar.
   ::DwmSetWindowAttribute(hwnd_, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
   ::SetWindowTheme(hwnd_, dark ? L"DarkMode_Explorer" : nullptr, nullptr);
   ++restyled_;
@@ -322,10 +324,9 @@ bool MainWindow::create(HINSTANCE inst, int show) {
   if (!hwnd_) return false;
   MONITORINFO monitor{};
   monitor.cbSize = sizeof monitor;
-  if (const UINT dpi = ::GetDpiForWindow(hwnd_);
-      dpi != 96 && ::GetMonitorInfoW(::MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &monitor)) {
+  if (::GetMonitorInfoW(::MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &monitor)) {
     const RECT& work = monitor.rcWork;
-    const SIZE size = initial_size(dpi, {work.right - work.left, work.bottom - work.top});
+    const SIZE size = initial_size(::GetDpiForWindow(hwnd_), {work.right - work.left, work.bottom - work.top});
     RECT now;
     ::GetWindowRect(hwnd_, &now);  // the system chose the corner for the unscaled size
     ::SetWindowPos(hwnd_, nullptr, std::max(work.left, std::min(now.left, work.right - size.cx)),
@@ -2841,6 +2842,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
   }
   log << (failures ? "FAIL" : "PASS") << ": " << steps << " steps, " << failures << " failed\n";
   log.close();
+  ::RegDeleteKeyW(HKEY_CURRENT_USER, theme_key_);
+  ::RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\markdow-self-test");
   exit_code_ = failures ? 1 : 0;
   editor_->mark_saved();  // never prompt at the end of a test
   if (::IsWindow(hwnd_)) ::DestroyWindow(hwnd_);
