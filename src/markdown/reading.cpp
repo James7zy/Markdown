@@ -204,6 +204,7 @@ struct Writer {
         case K::Link:
           siblings(i + 1, n.next, Sep::None);
           break;
+        case K::Mark: break;  // never a node
       }
       out.visible[i] = {begin, position()};
     }
@@ -325,8 +326,143 @@ std::expected<std::vector<StyleRun>, Error> style_runs(const Reading& reading, c
   return std::unexpected(Error::NoMemory);
 }
 
-std::expected<std::vector<StyleRun>, Error> source_runs(const Document&, const std::atomic_bool&, uint32_t) {
-  return std::vector<StyleRun>{};
+namespace {
+// Collects source runs line by line. text_at[i] is where line i's text starts once the quotes seen so far have taken
+// their '>'; preorder visits outer quotes first, so each level finds its own.
+class SourceRuns {
+ public:
+  SourceRuns(const Document& doc, const std::atomic_bool& stop, uint32_t max_runs)
+      : s_(doc.bytes), nodes_(doc.nodes), stop_(stop), max_(max_runs) {
+    starts_.push_back(0);
+    for (uint32_t p = 0; p < s_.size();) {
+      const auto eol = line_end(p, static_cast<uint32_t>(s_.size()));
+      p = eol + (s_.substr(eol, 2) == "\r\n" ? 2 : 1);
+      if (p <= s_.size()) starts_.push_back(p);
+    }
+    text_at_ = starts_;
+  }
+
+  std::vector<StyleRun> take() {
+    for (uint32_t i = 0; i < nodes_.size(); ++i) node(i);
+    // As in style_runs(): outer runs were added first and stay first where two start together.
+    std::ranges::stable_sort(runs_, {}, &StyleRun::begin);
+    return std::move(runs_);
+  }
+
+ private:
+  void check() const {
+    if (stop_.load(std::memory_order_relaxed)) throw Error::Cancelled;
+  }
+  uint32_t line_end(uint32_t from, uint32_t end) const {
+    const auto n = s_.substr(from, end - from).find_first_of("\r\n");
+    return n == std::string_view::npos ? end : from + static_cast<uint32_t>(n);
+  }
+  void add(uint32_t begin, uint32_t end, Kind kind, uint32_t value = 0) {
+    if (kind == Kind::Mark) {
+      while (begin < end && blank(begin)) ++begin;
+      while (end > begin && blank(end - 1)) --end;
+    }
+    if (begin >= end) return;
+    if (runs_.size() >= max_) throw Error::Limit;
+    runs_.push_back({begin, end, kind, value});
+  }
+  bool blank(uint32_t p) const { return s_[p] == ' ' || s_[p] == '\t'; }
+
+  // f(begin, end, line) for each line's part of span, without line breaks; later lines start at their text, after
+  // any indentation.
+  template <class F>
+  void each_line(Span span, F f) {
+    if (span.begin >= span.end) return;
+    auto line = static_cast<size_t>(std::ranges::upper_bound(starts_, span.begin) - starts_.begin()) - 1;
+    for (auto begin = span.begin; begin < span.end;) {
+      check();
+      f(begin, line_end(begin, span.end), line);
+      if (++line == starts_.size()) break;
+      begin = text_at_[line];
+      while (begin < span.end && blank(begin)) ++begin;
+    }
+  }
+  void style(Span span, Kind kind, uint32_t value = 0) {
+    each_line(span, [&](uint32_t begin, uint32_t end, size_t) { add(begin, end, kind, value); });
+  }
+
+  void node(uint32_t i) {
+    using K = Kind;
+    check();
+    const auto& n = nodes_[i];
+    switch (n.kind) {
+      case K::Quote:
+        each_line(n.source, [&](uint32_t begin, uint32_t end, size_t line) {
+          while (begin < end && blank(begin)) ++begin;
+          add(begin, end, K::Quote);
+          if (begin == end || s_[begin] != '>') return;
+          add(begin, begin + 1, K::Mark);
+          text_at_[line] = begin + 1;
+        });
+        return;
+      case K::CodeBlock: return fences(i);
+      case K::CodeLine: return style(n.source, n.kind);
+      case K::Rule: return style(n.content, n.kind);
+      case K::Table: return delimiter_row(i);
+      case K::Header:
+      case K::Row: {
+        if (n.kind == K::Header) style(n.content, n.kind);
+        auto from = n.source.begin;
+        for (auto c = i + 1; c < n.next; c = nodes_[c].next) {  // the bars around the cells
+          style({from, nodes_[c].source.begin}, K::Mark);
+          from = nodes_[c].source.end;
+        }
+        return style({from, n.source.end}, K::Mark);
+      }
+      case K::Link:
+      case K::Image: style(n.content, n.kind); break;
+      case K::Heading:
+      case K::Code:
+      case K::Emphasis:
+      case K::Strong:
+      case K::Strike: style(n.source, n.kind, n.kind == K::Heading ? n.value : 0); break;
+      case K::Item:
+      case K::Task:
+      case K::Text:
+      case K::HardBreak: break;
+      default: return;
+    }
+    style({n.source.begin, n.content.begin}, K::Mark);
+    style({n.content.end, n.source.end}, K::Mark);
+  }
+
+  // A fenced block's first line holds no CodeLine; neither does its closing line, if there is one.
+  void fences(uint32_t i) {
+    const auto& n = nodes_[i];
+    if (i + 1 < n.next && nodes_[i + 1].source.begin == n.source.begin) return;  // indented code
+    const auto open = line_end(n.source.begin, n.source.end);
+    style({n.source.begin, open}, Kind::Mark);
+    style({i + 1 < n.next ? nodes_[n.next - 1].source.end : open, n.source.end}, Kind::Mark);
+  }
+  // It lies between the header row and the next row.
+  void delimiter_row(uint32_t i) {
+    const auto& n = nodes_[i];
+    const auto row = nodes_[i + 1].next;
+    style({nodes_[i + 1].source.end, row < n.next ? nodes_[row].source.begin : n.source.end}, Kind::Mark);
+  }
+
+  std::string_view s_;
+  const std::vector<Node>& nodes_;
+  const std::atomic_bool& stop_;
+  uint32_t max_;
+  std::vector<uint32_t> starts_, text_at_;
+  std::vector<StyleRun> runs_;
+};
+}  // namespace
+
+std::expected<std::vector<StyleRun>, Error> source_runs(const Document& doc, const std::atomic_bool& stop,
+                                                        uint32_t max_runs) try {
+  if (stop.load()) return std::unexpected(Error::Cancelled);
+  return SourceRuns(doc, stop, max_runs).take();
+} catch (Error e) {
+  return std::unexpected(e);
+} catch (const std::bad_alloc&) {
+  return std::unexpected(Error::NoMemory);
 }
 
 std::span<const StyleRun> runs_in(std::span<const StyleRun> runs, uint32_t begin, uint32_t end) {
