@@ -168,8 +168,16 @@ void TextView::set_wrap(bool on) {
 }
 
 void TextView::set_line_numbers(bool on) {
+  const auto first = top_row_ ? first_visible() : std::nullopt;
   numbers_ = on;
-  visible_.clear();  // the text may wrap elsewhere
+  visible_.clear();
+  Layout l;
+  if (!first || !make_layout(top_line_, &l)) return;
+  // The line may wrap elsewhere now: keep the text of its top row there, to the nearest row.
+  const int64_t unit = unit_at(l, *first);
+  const auto starts = row_starts(l);
+  const auto nearest = std::ranges::min_element(starts, {}, [&](uint32_t start) { return std::abs(start - unit); });
+  top_row_ = static_cast<uint32_t>(nearest - starts.begin());
 }
 
 int TextView::number_columns() const {
@@ -502,7 +510,7 @@ void TextView::paint() {
   backs_.clear();
   drawn_numbers_.clear();
   const bool numbered = number_columns() > 0;
-  const uint64_t sel_s = ed_->sel_start(), sel_e = ed_->sel_end(), caret = ed_->caret();
+  const uint64_t sel_s = ed_->sel_start(), sel_e = ed_->sel_end(), caret = ed_->caret(), caret_line = ed_->caret_line();
   const uint64_t lines = b.line_count();
   if (top_line_ >= lines) top_line_ = lines - 1, top_row_ = 0;
   float y = 0;
@@ -530,9 +538,9 @@ void TextView::paint() {
       }
     }
     rt_->DrawTextLayout(D2D1::Point2F(text_left(), ly), l.layout.p, text_brush_.p);
-    if (numbered) draw_number(line, ly, line == ed_->caret_line());
+    if (numbered) draw_number(line, ly, line == caret_line);
     if (!figures_.empty()) draw_figure(l, ly);
-    if (caret >= l.start && caret <= l.shown_end && ed_->caret_line() == line) {
+    if (caret >= l.start && caret <= l.shown_end && line == caret_line) {
       float x = 0, cy = 0, h = 0;
       pos_of(l, unit_at(l, caret), &x, &cy, &h);
       rt_->FillRectangle(D2D1::RectF(text_left() + x, ly + cy, text_left() + x + 1.5f, ly + cy + h), caret_brush_.p);
