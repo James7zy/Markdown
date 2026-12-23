@@ -109,6 +109,7 @@ add_executable(markdow-unit
   tests/unit/test_editor.cpp
   tests/unit/test_markdown.cpp
   tests/unit/test_reading.cpp
+  tests/unit/test_source_runs.cpp
   tests/unit/test_resources.cpp
   tests/unit/test_raster.cpp
   tests/unit/test_resource_files.cpp

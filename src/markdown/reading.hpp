@@ -48,6 +48,12 @@ struct StyleRun {
 // More than max_runs parts fail with Limit, never a truncated list.
 std::expected<std::vector<StyleRun>, Error> style_runs(const Reading& reading, const std::atomic_bool& stop,
                                                        uint32_t max_runs = 1u << 20);
+// The same kinds of parts, except Table, over the bytes of the source itself, for styling it as typed. Headings, quotes
+// and paired delimiters include their markup, links and pictures only their label. Mark covers the markup:
+// source minus content, a fence line, a table's bars and delimiter row, each quote's '>'. Blanks around a mark are
+// left out. No part crosses a CR or LF. Ordering and errors as style_runs().
+std::expected<std::vector<StyleRun>, Error> source_runs(const Document& doc, const std::atomic_bool& stop,
+                                                        uint32_t max_runs = 1u << 20);
 // The runs that start in [begin, end), e.g. one line's runs.
 std::span<const StyleRun> runs_in(std::span<const StyleRun> runs, uint32_t begin, uint32_t end);
 

@@ -325,6 +325,10 @@ std::expected<std::vector<StyleRun>, Error> style_runs(const Reading& reading, c
   return std::unexpected(Error::NoMemory);
 }
 
+std::expected<std::vector<StyleRun>, Error> source_runs(const Document&, const std::atomic_bool&, uint32_t) {
+  return std::vector<StyleRun>{};
+}
+
 std::span<const StyleRun> runs_in(std::span<const StyleRun> runs, uint32_t begin, uint32_t end) {
   const auto first = std::ranges::lower_bound(runs, begin, {}, &StyleRun::begin);
   const auto last = std::ranges::lower_bound(first, runs.end(), end, {}, &StyleRun::begin);

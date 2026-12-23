@@ -32,7 +32,8 @@ enum class Kind {
   Strong,
   Strike,
   Link,
-  Image
+  Image,
+  Mark  // Markup in source_runs() only; never a node.
 };
 enum class Alignment : uint32_t { Default, Left, Center, Right };
 
