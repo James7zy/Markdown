@@ -175,7 +175,7 @@ class MainWindow {
   const wchar_t* settings_key_ = L"Software\\markdow\\Settings";  // self-test: its own
   DWORD setting(const wchar_t* name, DWORD least, DWORD most, DWORD fallback) const;
   void save_setting(const wchar_t* name, std::optional<DWORD> value);  // nothing: back to the default
-  void load_settings();
+  void load_settings(bool stored = true);  // false: the defaults, whatever is stored
   void choose_theme(DWORD choice);
   void zoom(int steps);
   DWORD theme_choice_ = 0;  // 0 follows the system, 1 light, 2 dark

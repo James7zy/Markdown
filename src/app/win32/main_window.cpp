@@ -330,15 +330,18 @@ void MainWindow::save_setting(const wchar_t* name, std::optional<DWORD> value) {
   else ::RegDeleteKeyValueW(HKEY_CURRENT_USER, settings_key_, name);
 }
 
-void MainWindow::load_settings() {  // at start-up, and after "back to the defaults" has deleted them
-  theme_choice_ = setting(L"Theme", 0, 2, 0);
+void MainWindow::load_settings(bool stored) {
+  const auto read = [&](const wchar_t* name, DWORD least, DWORD most, DWORD fallback) {
+    return stored ? setting(name, least, most, fallback) : fallback;
+  };
+  theme_choice_ = read(L"Theme", 0, 2, 0);
   ::CheckMenuRadioItem(menu_, ID_VIEW_THEME_SYSTEM, ID_VIEW_THEME_DARK, ID_VIEW_THEME_SYSTEM + theme_choice_, MF_BYCOMMAND);
   apply_theme();
-  if (const bool wrap = setting(L"Wrap", 0, 1, 1); wrap != view_.wrap()) view_.set_wrap(wrap);  // it goes to the line's start
+  if (const bool wrap = read(L"Wrap", 0, 1, 1); wrap != view_.wrap()) view_.set_wrap(wrap);  // it goes to the line's start
   ::CheckMenuItem(menu_, ID_VIEW_WRAP, view_.wrap() ? MF_CHECKED : MF_UNCHECKED);
-  view_.set_line_numbers(setting(L"LineNumbers", 0, 1, 1));
+  view_.set_line_numbers(read(L"LineNumbers", 0, 1, 1));
   ::CheckMenuItem(menu_, ID_VIEW_NUMBERS, view_.line_numbers() ? MF_CHECKED : MF_UNCHECKED);
-  view_.set_font_size(static_cast<float>(setting(L"FontSize", static_cast<DWORD>(TextView::kMinFontSize),
+  view_.set_font_size(static_cast<float>(read(L"FontSize", static_cast<DWORD>(TextView::kMinFontSize),
                                                  static_cast<DWORD>(TextView::kMaxFontSize),
                                                  static_cast<DWORD>(view_.default_font_size()))));
 }
@@ -926,8 +929,8 @@ void MainWindow::on_command(int id) {
     case ID_VIEW_THEME_LIGHT:
     case ID_VIEW_THEME_DARK: choose_theme(static_cast<DWORD>(id - ID_VIEW_THEME_SYSTEM)); return;
     case ID_VIEW_DEFAULTS:
-      ::RegDeleteKeyW(HKEY_CURRENT_USER, settings_key_);
-      load_settings();
+      ::RegDeleteTreeW(HKEY_CURRENT_USER, settings_key_);
+      load_settings(false);  // even where the key cannot be deleted
       view_.reset_preferred_x();
       after_edit(false);  // the view stays where it is, even away from the caret
       return;
@@ -3128,7 +3131,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
   log << (failures ? "FAIL" : "PASS") << ": " << steps << " steps, " << failures << " failed\n";
   log.close();
   ::RegDeleteKeyW(HKEY_CURRENT_USER, theme_key_);
-  if (!keep_settings) ::RegDeleteKeyW(HKEY_CURRENT_USER, settings_key_);
+  if (!keep_settings) ::RegDeleteTreeW(HKEY_CURRENT_USER, settings_key_);
   ::RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\markdow-self-test");  // fails while settings are kept in it
   exit_code_ = failures ? 1 : 0;
   editor_->mark_saved();  // never prompt at the end of a test

@@ -54,6 +54,7 @@ bool TextView::set_font_size(float size) {
                                    DWRITE_FONT_STRETCH_NORMAL, 12.0f, L"zh-cn", status_format.put()))) {
     return format_ && status_format_;  // keep the current size; at start-up the window is not created
   }
+  const auto first = top_row_ ? first_visible() : std::nullopt;
   font_size_ = size;
   format_ = std::move(text_format);
   status_format_ = std::move(status_format);
@@ -79,6 +80,7 @@ bool TextView::set_font_size(float size) {
                                       size, L"zh-cn", reading_format_.put())))
     reading_format_->SetIncrementalTabStop(char_width_ * 4);
   visible_.clear();
+  keep_first(first);
   return true;
 }
 
@@ -175,6 +177,10 @@ void TextView::set_line_numbers(bool on) {
   const auto first = top_row_ ? first_visible() : std::nullopt;
   numbers_ = on;
   visible_.clear();
+  keep_first(first);
+}
+
+void TextView::keep_first(std::optional<uint64_t> first) {
   Layout l;
   if (!first || !make_layout(top_line_, &l)) return;
   // The line may wrap elsewhere now: keep the text of its top row there, to the nearest row.
