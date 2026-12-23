@@ -79,6 +79,7 @@
 | 42 | Windows 0.1.5 内测包 | MKD-46 | [验收报告](docs/reports/mkd-46-beta-015.md) 与[试用及回退](docs/devlog/mkd-46-beta-015.md)，阅读模式，实机待验 |
 | 43 | GUI 门禁按检出隔离 Wine 前缀 | MKD-84 | [质量报告](docs/reports/mkd-84-gui-wineprefix.md)，两检出并行运行均通过 |
 | 44 | 紧凑状态栏：模式标记与位置入口 | MKD-73 | [验收报告](docs/reports/mkd-73-status-bar.md) 与[用法与原理](docs/devlog/mkd-73-status-bar.md)，弹出菜单与高 DPI 待实机 |
+| 45 | 收起菜单栏与右键常用操作 | MKD-73 | [验收报告](docs/reports/mkd-73-menu-bar.md) 与[用法与原理](docs/devlog/mkd-73-menu-bar.md)，真实弹出待实机 |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包验收 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 基线与原生构建待开始，打包已实现、待实机 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
@@ -90,8 +91,8 @@
 
 - **现状**：0.1.5（f7bd66a）已打包到本地 `dist/`，含源码与只读阅读模式切换（MKD-23），保留 0.1.4 供回退。
 - **等待**：Windows 11 实机按[试用说明](docs/devlog/mkd-46-beta-015.md)第 13、14 项反馈后关闭 MKD-23。
-- **进行中**：0.1.6 的 MKD-73 极简界面，按[产品验收](docs/specs/mkd-73-compact-window.md)拆为 73a–73e。73a 紧凑状态栏已合入（[报告](docs/reports/mkd-73-status-bar.md)）。
-- **下一步**：73b 菜单栏收起。
+- **进行中**：0.1.6 的 MKD-73 极简界面，按[产品验收](docs/specs/mkd-73-compact-window.md)拆为 73a–73e。已合入 73a 紧凑状态栏（[报告](docs/reports/mkd-73-status-bar.md)）和 73b 菜单栏与右键菜单（[报告](docs/reports/mkd-73-menu-bar.md)）。
+- **下一步**：73c 弹出式大纲。
 - **未结跟进**：MKD-83 首字节密集样本的查找耗时；MKD-47 远端 Windows CI；MKD-70 / MKD-71 实机基线与原生构建。
 - **门禁**：按 [Loop 必需门禁](docs/loop/README.md#必需门禁)。
 - **环境**：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
