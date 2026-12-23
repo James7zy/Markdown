@@ -85,9 +85,11 @@ constexpr D2D1_COLOR_F rgb(uint32_t c) {
 }
 // back, text, selection, caret, bar, bar_text, code, link, dim
 constexpr TextView::Palette kLight{rgb(0xFFFFFF), rgb(0x212121), rgb(0xADD1FF), rgb(0x000000), rgb(0xF0F0F0),
-                                   rgb(0x4D4D4D), rgb(0x8C261A), rgb(0x0D59BF), rgb(0x737373)};
+                                   rgb(0x4D4D4D), rgb(0x8C261A), rgb(0x0D59BF), rgb(0x737373),
+                                   rgb(0x6A1B9A), rgb(0x2E6B34), rgb(0xF5F5F5)};
 constexpr TextView::Palette kDark{rgb(0x1E1E1E), rgb(0xD4D4D4), rgb(0x203F60), rgb(0xFFFFFF), rgb(0x2D2D2D),
-                                  rgb(0xC8C8C8), rgb(0xE0957B), rgb(0x6CB6FF), rgb(0x9A9A9A)};
+                                  rgb(0xC8C8C8), rgb(0xE0957B), rgb(0x6CB6FF), rgb(0x9A9A9A),
+                                  rgb(0xC9A0F0), rgb(0x9CC79F), rgb(0x2B2B2B)};
 }  // namespace
 
 bool TextView::create_device() {
@@ -109,6 +111,9 @@ bool TextView::create_device() {
   rt_->CreateSolidColorBrush(c.code, code_brush_.put());
   rt_->CreateSolidColorBrush(c.link, link_brush_.put());
   rt_->CreateSolidColorBrush(c.dim, dim_brush_.put());
+  rt_->CreateSolidColorBrush(c.heading, heading_brush_.put());
+  rt_->CreateSolidColorBrush(c.quote, quote_brush_.put());
+  rt_->CreateSolidColorBrush(c.code_back, code_back_brush_.put());
   visible_.clear();  // layouts made before the device lack the style brushes
   return true;
 }
@@ -122,6 +127,9 @@ void TextView::discard_device() {
   code_brush_.reset();
   link_brush_.reset();
   dim_brush_.reset();
+  heading_brush_.reset();
+  quote_brush_.reset();
+  code_back_brush_.reset();
   bitmaps_.clear();
   rt_.reset();
 }
@@ -136,7 +144,8 @@ void TextView::set_dark(bool dark) {
 TextView::Palette TextView::painted() const {
   const auto of = [](const Com<ID2D1SolidColorBrush>& brush) { return brush ? brush->GetColor() : D2D1_COLOR_F{}; };
   return {dark_ ? kDark.back : kLight.back, of(text_brush_), of(sel_brush_), of(caret_brush_), of(status_brush_),
-          of(status_text_brush_), of(code_brush_), of(link_brush_), of(dim_brush_)};
+          of(status_text_brush_), of(code_brush_), of(link_brush_), of(dim_brush_), of(heading_brush_),
+          of(quote_brush_), of(code_back_brush_)};
 }
 
 void TextView::resize(UINT w, UINT h) {
@@ -211,7 +220,7 @@ bool TextView::make_layout(uint64_t line, Layout* out) {
                                    wrap ? layout_width() : 1.0e7f, 1.0e7f, out->layout.put())))
     return false;
   out->layout->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
-  if (reading_) apply_styles(*out);
+  if (!runs_.empty()) apply_styles(*out);
   DWRITE_TEXT_METRICS m{};
   out->layout->GetMetrics(&m);
   out->height = std::max(m.height, line_height_);
@@ -287,7 +296,8 @@ void TextView::apply_styles(Layout& l) {
         t->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, range);
         // Larger rows only where hit testing measures them; the grid estimate assumes one row height.
         static constexpr float kScale[] = {1.0f, 1.6f, 1.4f, 1.25f, 1.1f};  // levels 5 and 6: body size
-        if (hit_ok_ && run.value < std::size(kScale)) t->SetFontSize(font_size_ * kScale[run.value], range);
+        if (!reading_) effect(heading_brush_);  // one row height in the source, so only weight and colour
+        else if (hit_ok_ && run.value < std::size(kScale)) t->SetFontSize(font_size_ * kScale[run.value], range);
         break;
       }
       case K::Strong: t->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, range); break;
@@ -299,13 +309,14 @@ void TextView::apply_styles(Layout& l) {
         effect(code_brush_);
         break;
       case K::Link:
-        t->SetUnderline(TRUE, range);
+        if (reading_) t->SetUnderline(TRUE, range);
         effect(link_brush_);
         break;
       case K::Table: t->SetFontFamilyName(font_family_.c_str(), range); break;  // padded columns need a fixed pitch
       case K::Header: t->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, range); break;
-      case K::Image:
-      case K::Quote:
+      case K::Image: effect(reading_ ? dim_brush_ : link_brush_); break;
+      case K::Quote: effect(reading_ ? dim_brush_ : quote_brush_); break;
+      case K::Mark: t->SetStrikethrough(FALSE, range); [[fallthrough]];  // a line through "~~" hides it
       case K::Rule: effect(dim_brush_); break;
       default: break;
     }
@@ -339,7 +350,12 @@ TextView::Format TextView::format_at(uint64_t offset) const {
     f.large = size > font_size_ + 0.5f;
     f.mono = font_family_ == family;
     f.code = f.mono && code_brush_ && drawn.p == static_cast<IUnknown*>(code_brush_.p);
-    f.dim = dim_brush_ && drawn.p == static_cast<IUnknown*>(dim_brush_.p);
+    const auto drawn_with = [&](const Com<ID2D1SolidColorBrush>& b) { return b && drawn.p == static_cast<IUnknown*>(b.p); };
+    f.dim = drawn_with(dim_brush_);
+    f.link = drawn_with(link_brush_);
+    f.heading = drawn_with(heading_brush_);
+    f.quote = drawn_with(quote_brush_);
+    f.back = std::ranges::any_of(backs_, [&](md::Span s) { return offset >= s.begin && offset < s.end; });
     break;
   }
   return f;
@@ -408,6 +424,27 @@ uint32_t TextView::unit_at_xy(const Layout& l, float x, float y) const {
   return best;
 }
 
+void TextView::fill_units(const Layout& l, float ly, uint32_t us, uint32_t ue, ID2D1Brush* brush) {
+  UINT32 n = 0;
+  if (hit_ok_) l.layout->HitTestTextRange(us, ue - us, kMargin, ly, nullptr, 0, &n);
+  std::vector<DWRITE_HIT_TEST_METRICS> hm(n);
+  if (n && SUCCEEDED(l.layout->HitTestTextRange(us, ue - us, kMargin, ly, hm.data(), n, &n))) {
+    for (const auto& r : hm) rt_->FillRectangle(D2D1::RectF(r.left, r.top, r.left + r.width, r.top + r.height), brush);
+  } else {
+    rt_->FillRectangle(D2D1::RectF(kMargin + cells_x(l, us), ly, kMargin + cells_x(l, ue), ly + line_height_), brush);
+  }
+}
+
+void TextView::draw_code_back(const Layout& l, float ly) {
+  for (const auto& run : md::runs_in(runs_, static_cast<uint32_t>(l.start), static_cast<uint32_t>(l.shown_end))) {
+    if (run.kind != md::Kind::Code && run.kind != md::Kind::CodeLine) continue;
+    const uint32_t us = unit_at(l, run.begin), ue = unit_at(l, std::min<uint64_t>(run.end, l.shown_end));
+    if (ue <= us) continue;
+    fill_units(l, ly, us, ue, code_back_brush_.p);
+    backs_.push_back({run.begin, run.end});
+  }
+}
+
 void TextView::paint() {
   if (!ed_ || !create_device()) return;
   const TextBuffer& b = ed_->buffer();
@@ -417,6 +454,7 @@ void TextView::paint() {
   visible_.clear();
   visible_y_.clear();
   drawn_.clear();
+  backs_.clear();
   const uint64_t sel_s = ed_->sel_start(), sel_e = ed_->sel_end(), caret = ed_->caret();
   const uint64_t lines = b.line_count();
   if (top_line_ >= lines) top_line_ = lines - 1, top_row_ = 0;
@@ -430,21 +468,13 @@ void TextView::paint() {
       if (top_row_ >= tops.size()) top_row_ = static_cast<uint32_t>(tops.size() - 1);
       ly -= tops[top_row_];
     }
+    if (!reading_ && !runs_.empty()) draw_code_back(l, ly);
     // Selection inside this line (and a marker for a selected line break).
     if (sel_s < sel_e && sel_s <= l.shown_end && sel_e > l.start) {
       const uint32_t us = unit_at(l, std::max(sel_s, l.start));
       const uint32_t ue = unit_at(l, std::min(sel_e, l.shown_end));
       if (ue > us) {
-        UINT32 n = 0;
-        if (hit_ok_) l.layout->HitTestTextRange(us, ue - us, kMargin, ly, nullptr, 0, &n);
-        std::vector<DWRITE_HIT_TEST_METRICS> hm(n);
-        if (n && SUCCEEDED(l.layout->HitTestTextRange(us, ue - us, kMargin, ly, hm.data(), n, &n))) {
-          for (const auto& r : hm)
-            rt_->FillRectangle(D2D1::RectF(r.left, r.top, r.left + r.width, r.top + r.height), sel_brush_.p);
-        } else {
-          rt_->FillRectangle(D2D1::RectF(kMargin + cells_x(l, us), ly, kMargin + cells_x(l, ue), ly + line_height_),
-                             sel_brush_.p);
-        }
+        fill_units(l, ly, us, ue, sel_brush_.p);
       }
       if (sel_e > l.shown_end && !l.truncated) {  // the line break is selected
         float x = 0, cy = 0, hh = 0;

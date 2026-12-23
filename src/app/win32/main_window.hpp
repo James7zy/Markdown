@@ -136,6 +136,14 @@ class MainWindow {
   std::vector<md::Picture> reading_pictures_;
   std::string last_launch_;     // self-test: the web address a confirmed link would have opened
   std::string pending_anchor_;  // a heading to show once the next reading view is entered
+  // Source colours (MKD-74): shifted along with each edit, parsed again once typing pauses.
+  void sync_styles();
+  void show_styles();
+  void request_styles();
+  void finish_styles(const TaskEvent& event);
+  std::vector<md::StyleRun> style_runs_, style_result_;
+  uint64_t styled_revision_ = 0;  // the revision style_runs_ was last brought in line with
+  bool style_timer_ = false, styling_ = false;
   uint64_t source_line_ = 0;
   uint32_t source_row_ = 0;
   // Find (ADR-0004 §5: byte-exact, optional ASCII case-insensitive).

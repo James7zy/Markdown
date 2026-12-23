@@ -465,7 +465,18 @@ std::expected<std::vector<StyleRun>, Error> source_runs(const Document& doc, con
   return std::unexpected(Error::NoMemory);
 }
 
-void shift_runs(std::vector<StyleRun>&, uint64_t, uint64_t, uint64_t) {}
+void shift_runs(std::vector<StyleRun>& runs, uint64_t at, uint64_t removed, uint64_t inserted) {
+  const auto tail = at + removed;
+  std::erase_if(runs, [&](StyleRun& r) {
+    const bool line = r.kind == Kind::Heading || r.kind == Kind::Quote || r.kind == Kind::CodeLine;
+    const bool joins = r.end > at || (line && removed == 0);
+    if (r.end >= tail && joins) r.end = static_cast<uint32_t>(r.end - removed + inserted);
+    else if (r.end > at) r.end = static_cast<uint32_t>(at);
+    if (r.begin >= tail) r.begin = static_cast<uint32_t>(r.begin - removed + inserted);
+    else if (r.begin >= at) r.begin = static_cast<uint32_t>(at + inserted);
+    return r.begin >= r.end;
+  });
+}
 
 std::span<const StyleRun> runs_in(std::span<const StyleRun> runs, uint32_t begin, uint32_t end) {
   const auto first = std::ranges::lower_bound(runs, begin, {}, &StyleRun::begin);

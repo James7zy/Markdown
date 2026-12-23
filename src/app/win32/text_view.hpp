@@ -56,12 +56,12 @@ inline constexpr uint64_t kMaxRenderedLineBytes = 32u << 10;
 class TextView {
  public:
   bool init(HWND hwnd);
-  void set_editor(Editor* e) { ed_ = e; }
+  void set_editor(Editor* e) { ed_ = e, runs_ = {}; }
   void resize(UINT width_px, UINT height_px);
   void set_dpi(UINT dpi);
   UINT dpi() const { return dpi_; }
   struct Palette {
-    D2D1_COLOR_F back, text, selection, caret, bar, bar_text, code, link, dim;
+    D2D1_COLOR_F back, text, selection, caret, bar, bar_text, code, link, dim, heading, quote, code_back;
   };
   void set_dark(bool dark);  // repaints when it changes
   Palette painted() const;   // self-test: the colours the brushes of the last paint hold
@@ -101,6 +101,9 @@ class TextView {
   // until set_source().
   void set_reading(std::span<const md::StyleRun> runs);
   void set_source();
+  // Source mode (MKD-74): md::source_runs() of the shown editor, borrowed until the next call or set_editor(). The
+  // caller asks for the repaint.
+  void set_source_runs(std::span<const md::StyleRun> runs) { runs_ = runs; }
   // Status bar (MKD-73a): the mode badge on the left, set by the window, and on the right the caret position
   // (source) or a stats entry (reading). The badge always stays whole; the right entry drops its column, then
   // itself, when the bar is too narrow, so the two never overlap.
@@ -129,7 +132,8 @@ class TextView {
   // Self-test: what DirectWrite holds for the character at offset in the last painted layouts.
   struct Format {
     bool found = false, bold = false, italic = false, strike = false, underline = false, mono = false,
-         code = false, dim = false, large = false;  // mono: fixed-pitch family; code: mono with the code colour
+         code = false, dim = false, large = false, link = false, heading = false,
+         quote = false, back = false;  // mono: fixed-pitch family; code: mono with the code colour; back: painted behind
   };
   Format format_at(uint64_t offset) const;
   const std::wstring& last_status() const { return last_status_; }
@@ -153,6 +157,8 @@ class TextView {
   void pos_of(const Layout& l, uint32_t unit, float* x, float* y, float* h) const;
   uint32_t unit_at_xy(const Layout& l, float x, float y) const;
   void draw_figure(const Layout& l, float ly);
+  void fill_units(const Layout& l, float ly, uint32_t us, uint32_t ue, ID2D1Brush* brush);
+  void draw_code_back(const Layout& l, float ly);
   float cells_x(const Layout& l, uint32_t unit) const;
   uint64_t offset_at(const Layout& l, uint32_t unit) const;
   void apply_styles(Layout& l);
@@ -164,7 +170,8 @@ class TextView {
   Com<IDWriteFactory> dw_;
   Com<ID2D1HwndRenderTarget> rt_;
   Com<ID2D1SolidColorBrush> text_brush_, sel_brush_, caret_brush_, status_brush_, status_text_brush_;
-  Com<ID2D1SolidColorBrush> code_brush_, link_brush_, dim_brush_;
+  Com<ID2D1SolidColorBrush> code_brush_, link_brush_, dim_brush_, heading_brush_, quote_brush_, code_back_brush_;
+  std::vector<md::Span> backs_;  // self-test: the bytes the last paint put a code background behind
   std::span<const md::Figure> figures_;
   std::span<const md::Picture> pictures_;
   std::vector<Com<ID2D1Bitmap>> bitmaps_;  // made on first paint, per device

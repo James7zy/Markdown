@@ -134,8 +134,9 @@ bool DocumentTasks::busy(TaskKind kind) const {
 bool DocumentTasks::ready() const { return phase_.load() == Phase::Ready; }
 
 TaskEvent DocumentTasks::pump(bool input_pending, Disk disk_now) {
+  const auto disk_for = [&](TaskKind kind, const Disk& saved) { return kind == TaskKind::Style ? saved : disk_now; };
   if (active_ && (active_->view.revision() != editor_.revision() ||
-                  (!input_pending && !matches(active_->view.disk(), disk_now)))) {
+                  (!input_pending && !matches(active_->view.disk(), disk_for(active_->kind, active_->view.disk()))))) {
     active_->stale = true;
     cancelled_ = true;
   }
@@ -143,7 +144,7 @@ TaskEvent DocumentTasks::pump(bool input_pending, Disk disk_now) {
   if (active_) {
     const auto kind = active_->kind;
     if (!ready()) return {TaskState::Working, kind};
-    const bool stale = active_->stale || !editor_.is_current(active_->view, disk_now);
+    const bool stale = active_->stale || !editor_.is_current(active_->view, disk_for(kind, active_->view.disk()));
     auto publish = std::move(active_->publish);
     active_.reset();
     phase_.store(Phase::Idle);
@@ -159,7 +160,7 @@ TaskEvent DocumentTasks::pump(bool input_pending, Disk disk_now) {
     const auto kind = static_cast<TaskKind>(i);
     auto request = std::move(*pending_[i]);
     pending_[i].reset();
-    if (request.revision != editor_.revision() || !matches(request.disk, disk_now))
+    if (request.revision != editor_.revision() || !matches(request.disk, disk_for(kind, request.disk)))
       return {TaskState::Stale, kind};
     auto view = editor_.snapshot(budget_, request.disk);
     if (!view) return {TaskState::SnapshotFailed, kind, view.error()};

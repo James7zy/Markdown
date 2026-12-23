@@ -40,6 +40,8 @@ void end_menu_soon() {
 
 constexpr UINT_PTR kOpenTimer = 2;
 constexpr UINT_PTR kTaskTimer = 1;
+constexpr UINT_PTR kStyleTimer = 3;
+constexpr UINT kStyleDelayMs = 150;
 constexpr uint64_t kFindSnapshotBytes = 72ull << 20;
 constexpr wchar_t kClass[] = L"markdow.main";
 constexpr wchar_t kAppName[] = L"markdow";
@@ -466,6 +468,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
     case WM_TIMER:
       if (w == kOpenTimer) pump_open();
       if (w == kTaskTimer) pump_tasks();
+      if (w == kStyleTimer) request_styles();
       return 0;
     case WM_KEYDOWN:
       on_key(w);
@@ -653,7 +656,8 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       ::KillTimer(hwnd_, kOpenTimer);
       opening_.reset();
       if (task_timer_) ::KillTimer(hwnd_, kTaskTimer);
-      task_timer_ = find_timer_ = reading_pending_ = false;
+      ::KillTimer(hwnd_, kStyleTimer);
+      task_timer_ = find_timer_ = reading_pending_ = style_timer_ = styling_ = false;
       tasks_.reset();
       ::PostQuitMessage(exit_code_);
       return 0;
@@ -663,7 +667,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
 
 void MainWindow::after_edit(bool scroll) {
   cancel_find();  // Including caret moves that may be reversed before the next timer tick.
-  if (!opening_) sync_draft();
+  if (!opening_) sync_draft(), sync_styles();
   if (scroll && (!opening_ || preview_)) view_.ensure_caret_visible();
   update_title();
   update_scrollbar();
@@ -1092,6 +1096,7 @@ void MainWindow::end_preview(bool adopt) {
   }
   if (!preview_ && !adopt) return;
   view_.set_editor(editor_.get());
+  show_styles();
   if (adopt && !preview_) view_.scroll_to_line(0);
   else if (adopt) view_.scroll_to_line(view_.top_line(), view_.top_row());
   else view_.scroll_to_line(previous_line_, previous_row_);
@@ -1301,6 +1306,7 @@ bool MainWindow::save_to(const std::wstring& path) {
   const bool reading_current = reading_ && editor_->revision() == reading_revision_;
   editor_->mark_saved();
   if (reading_current) reading_revision_ = editor_->revision();
+  if (styled_revision_ + 1 == editor_->revision()) styled_revision_ = editor_->revision();
   clear_drafts();
   update_title();
   ::InvalidateRect(hwnd_, nullptr, FALSE);
@@ -1495,15 +1501,75 @@ void MainWindow::pump_tasks() {
   const bool find_done = find_timer_ && !tasks_->busy(TaskKind::Search);
   if (reading_done) reading_pending_ = false;
   if (find_done) find_timer_ = false;
+  const bool styles_done = styling_ && !tasks_->busy(TaskKind::Style);
+  if (styles_done) styling_ = false;
   // Stop polling before a handler can show a message box and run a nested message loop.
-  if (!find_timer_ && !reading_pending_) {
+  if (!find_timer_ && !reading_pending_ && !styling_) {
     ::KillTimer(hwnd_, kTaskTimer);
     task_timer_ = false;
   }
+  if (styles_done) finish_styles(terminal && *event.kind == TaskKind::Style ? event : TaskEvent{TaskState::Cancelled});
   if (reading_done)
     finish_reading(terminal && *event.kind == TaskKind::Parse ? event : TaskEvent{TaskState::Cancelled});
   // A search dropped while queued has no event of its own; only a cancelled one is dropped that way.
   if (find_done) finish_find(terminal && *event.kind == TaskKind::Search ? event : TaskEvent{TaskState::Cancelled});
+}
+
+// Colours cover the editor's own text only: reading text has its runs, and a preview has none.
+void MainWindow::show_styles() {
+  if (!reading_ && &displayed() == editor_.get()) view_.set_source_runs(style_runs_);
+}
+
+// Called after every change of the text. Its colours move along with one known edit; after anything else, such as
+// another document, they no longer fit.
+void MainWindow::sync_styles() {
+  const auto now = editor_->revision();
+  if (now == styled_revision_) return;
+  const auto& edit = editor_->last_edit();
+  const bool moved = edit && now == styled_revision_ + 1 && editor_->buffer().size() <= md::Limits{}.bytes;
+  if (moved) md::shift_runs(style_runs_, edit->start, edit->removed, edit->inserted);
+  else std::vector<md::StyleRun>().swap(style_runs_);
+  styled_revision_ = now;
+  show_styles();
+  style_timer_ = ::SetTimer(hwnd_, kStyleTimer, edit ? kStyleDelayMs : 1, nullptr) != 0;
+}
+
+void MainWindow::request_styles() {
+  if (opening_) return;  // The timer goes on: the text is still the editor's if the open is cancelled.
+  ::KillTimer(hwnd_, kStyleTimer);
+  style_timer_ = false;
+  if (editor_->buffer().size() > md::Limits{}.bytes) return;
+  // Without memory or a thread the text just stays as it is: colours are optional.
+  try {
+    if (!tasks_) tasks_.emplace(*editor_, kFindSnapshotBytes);
+    styling_ = tasks_->request(TaskKind::Style, {},
+                               [this](const ByteSource& source, const std::atomic_bool& stop) -> DocumentTasks::Publish {
+                                 const auto doc = md::parse(source, stop);
+                                 auto runs = doc ? md::source_runs(doc.document, stop) : std::unexpected(doc.error);
+                                 if (!runs) runs.emplace();
+                                 return [this, r = std::move(*runs)]() mutable noexcept { style_result_ = std::move(r); };
+                               }) &&
+               start_task_timer();
+    if (styling_) pump_tasks();
+  } catch (const std::exception&) {
+    styling_ = false;
+  }
+}
+
+void MainWindow::finish_styles(const TaskEvent& event) {
+  if (event.state == TaskState::Published) {
+    style_runs_ = std::move(style_result_);
+    style_result_ = {};
+    show_styles();
+    ::InvalidateRect(hwnd_, nullptr, FALSE);
+  } else if (event.state == TaskState::Stale && !style_timer_) {
+    // Saved meanwhile, or changed by an edit that is about to be synced: parse again.
+    style_timer_ = ::SetTimer(hwnd_, kStyleTimer, kStyleDelayMs, nullptr) != 0;
+  } else if (event.state != TaskState::Stale) {
+    std::vector<md::StyleRun>().swap(style_runs_);
+    show_styles();
+    ::InvalidateRect(hwnd_, nullptr, FALSE);
+  }
 }
 
 void MainWindow::finish_find(const TaskEvent& event) {
@@ -1949,6 +2015,7 @@ void MainWindow::leave_reading() {
   if (!reading_) return;
   view_.set_source();
   view_.set_editor(editor_.get());
+  view_.set_source_runs(style_runs_);
   view_.scroll_to_line(source_line_, source_row_);
   view_.reset_preferred_x();
   reading_.reset();
@@ -2191,11 +2258,14 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "expect-preview") {
       while (opening_ && !opening_->preview() && !opening_->ready() && ::GetTickCount64() - requested < 10000)
         ::Sleep(1);
+      const auto queued = HIWORD(::GetQueueStatus(QS_INPUT));  // input waiting to be handled puts the preview off
       ::SendMessageW(hwnd_, WM_TIMER, kOpenTimer, 0);
       ::UpdateWindow(hwnd_);
       log << "preview paint ms " << ::GetTickCount64() - requested << "\n";
       if (!preview_ || preview_->buffer().size() > 65536 || preview_->buffer().read(0, arg.size()) != arg ||
-          view_.max_visible_layout_width() <= 0) fail("missing visible preview");
+          view_.max_visible_layout_width() <= 0)
+        fail("missing visible preview; " + std::string(!opening_ ? "open ended" : preview_ ? "wrong text or no paint" : "none") +
+             ", queued input " + std::to_string(queued));
     } else if (cmd == "expect-scrolled") {
       if (!view_.top_line()) fail("expected a scrolled viewport");
     } else if (cmd == "await-open") {
@@ -2647,6 +2717,9 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       const std::tuple<const char*, float, float> pairs[] = {
           {"text", ratio(p.text, p.back), 4.5f},  {"code", ratio(p.code, p.back), 4.5f},
           {"link", ratio(p.link, p.back), 4.5f},  {"dim", ratio(p.dim, p.back), 4.5f},
+          {"heading", ratio(p.heading, p.back), 4.5f}, {"quote", ratio(p.quote, p.back), 4.5f},
+          {"code on its background", ratio(p.code, p.code_back), 4.5f},
+          {"mark on a code background", ratio(p.dim, p.code_back), 4.0f},
           {"selected text", ratio(p.text, p.selection), 4.5f}, {"status", ratio(p.bar_text, p.bar), 4.5f},
           {"caret", ratio(p.caret, p.back), 3.0f}};
       for (const auto& [name, got, least] : pairs)
@@ -2727,7 +2800,14 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       }
       if (!seen[0] || !seen[1] || !seen[2]) fail("stages seen: full " + std::to_string(seen[0]) + ", line " +
                                                 std::to_string(seen[1]) + ", none " + std::to_string(seen[2]));
-    } else if (cmd == "expect-format") {  // "<shown text>|bold,italic,strike,underline,mono,code,dim,large"
+    } else if (cmd == "await-styles") {
+      const auto start = ::GetTickCount64();
+      while ((style_timer_ || styling_) && ::GetTickCount64() - start < 10000) pump(10);
+      if (style_timer_ || styling_) fail("colours did not settle");
+    } else if (cmd == "expect-style-runs") {
+      if (style_runs_.size() != std::stoull(arg)) fail("there are " + std::to_string(style_runs_.size()));
+    } else if (cmd == "expect-format") {
+      // "<shown text>|bold,italic,strike,underline,mono,code,dim,large,link,heading,quote,back,unstruck" or "...|plain"
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       pump(50);
       const auto bar = arg.find('|');
@@ -2740,7 +2820,11 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         // Headings grow only with precise layout; the grid estimate must keep the body size instead.
         const bool have = attr == "bold" ? f.bold : attr == "italic" ? f.italic : attr == "strike" ? f.strike
                         : attr == "underline" ? f.underline : attr == "mono" ? f.mono : attr == "code" ? f.code
-                        : attr == "dim" ? f.dim
+                        : attr == "dim" ? f.dim : attr == "link" ? f.link : attr == "heading" ? f.heading
+                        : attr == "quote" ? f.quote : attr == "back" ? f.back
+                        : attr == "unstruck" ? !f.strike
+                        : attr == "plain" ? !(f.bold || f.italic || f.strike || f.underline || f.code || f.dim ||
+                                              f.large || f.link || f.heading || f.quote || f.back)
                         : attr == "large" ? f.large == view_.precise() : false;
         if (attr == "large" && !view_.precise()) log << "note imprecise layout: heading checked at body size\n";
         if (attr == "mono" && !view_.precise()) log << "note imprecise layout: all reading text is fixed-pitch\n";
