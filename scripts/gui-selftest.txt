@@ -741,53 +741,72 @@ answer no
 new
 expect-status-left 源码
 expect-status-right 行 1，列 1
-type ab\ncd
+type **ab**\ncd
 # Wrap off: Wine has no DirectWrite hit testing, so wrapping is never on there (TextView::precise)
 cmd wrap
 expect-status-left 源码 · 未保存
+expect-drawn-left 源码 · 未保存
 expect-status-right 行 2，列 3
 click-status right
-expect-stats -UTF-8|-LF|-5 字节|-2 行|-不换行|转到行…\tCtrl+G
-# A click on the badge switches like Ctrl+/; while the view is generated it shows so and a click cancels
+expect-stats -UTF-8|-LF|-9 字节|-2 行|-不换行|转到行…\tCtrl+G
+# A click on the bar between the entries never moves the caret (gate-2 finding)
+key ctrl+home
+click-status bar
+expect-caret 0
+# A click on the badge switches like Ctrl+/; while the view is generated it shows so and a click cancels.
+# The painted bar follows at once, not at the next unrelated repaint (gate-2 finding).
 click-status left
 expect-status-left 正在生成阅读视图…
+expect-drawn-left 正在生成阅读视图…
 click-status left
+expect-drawn-left 源码 · 未保存
 await-reading
 expect-mode source
+expect-drawn-left 源码 · 未保存
 expect-no-message
+# A double click is two clicks: the second one cancels (gate-2 finding)
+double-click-status left
+await-reading
+expect-mode source
 click-status left
 await-reading
 expect-mode reading
 expect-status-left 阅读 · 只读 · 未保存
+expect-drawn-left 阅读 · 只读 · 未保存
 expect-status-right 统计
-# The figures describe the unsaved source, not the reading text
+# The figures describe the unsaved source, not the shorter reading text
 click-status right
-expect-stats -UTF-8|-LF|-5 字节|-2 行|-不换行|-Ctrl+/ 返回源码|-Ctrl+单击或回车打开链接
+expect-stats -UTF-8|-LF|-9 字节|-2 行|-不换行|-Ctrl+/ 返回源码|-Ctrl+单击或回车打开链接
 click-status left
 expect-mode source
-expect-text ab\ncd
+expect-drawn-left 源码 · 未保存
+expect-text **ab**\ncd
 expect-dirty 1
-expect-caret 5
+expect-caret 0
 # A signed CRLF file counts its signature
 answer no
 open @DIR@/bom.md
 click-status right
 expect-stats -UTF-8（有 BOM）|-CRLF|-11 字节|-3 行|-不换行|转到行…\tCtrl+G
-# Narrow windows: both entries stay inside the bar, apart, and the badge is whole
+# Narrow windows: both entries stay inside the bar, apart, and the badge is whole; going narrower the
+# right entry drops its column, then itself (gate-2 finding: the dropping was never exercised)
 type !
 width 1000
-expect-status-fit
-width 480
 expect-status-fit
 width 240
 expect-status-fit
 expect-status-left 源码 · 未保存
+sweep-status-width
 width 1000
 cmd wrap
-# The badge does nothing while a document opens in the background
+# The badge shows a background open and its preview, and does nothing meanwhile
 answer no
 begin-open @DIR@/preview.md
+expect-status-left 正在打开…
+expect-drawn-left 正在打开…
 expect-preview 预览 abc
+expect-status-left 只读预览
+expect-drawn-left 只读预览
 click-status left
 expect-mode source
 key escape
