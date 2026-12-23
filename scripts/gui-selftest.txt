@@ -812,6 +812,59 @@ expect-mode source
 key escape
 await-open 0
 # End MKD-73a compact status bar
+# MKD-73b collapsed menu bar: away by default, attached for the native menu loop on Alt, F10 and Alt+letter
+answer no
+new
+expect-menu-bar 0
+menu-key alt
+expect-menu-seen 1
+expect-menu-bar 0
+menu-key f10
+expect-menu-seen 1
+expect-menu-bar 0
+menu-key f
+expect-menu-seen 1
+expect-menu-bar 0
+# Shortcuts go through the accelerator table and check marks stay right while the bar is away
+type 甲乙
+accel ctrl+a
+expect-selection 甲乙
+expect-menu-check wrap 1
+cmd wrap
+expect-menu-check wrap 0
+cmd wrap
+expect-menu-check wrap 1
+accel ctrl+/
+await-reading
+expect-mode reading
+expect-menu-check reading 1
+# The context menu gathers the common commands; reading mode greys the editing ones
+context-menu
+expect-context -撤销\tCtrl+Z|-重做\tCtrl+Y|-剪切\tCtrl+X|复制\tCtrl+C|-粘贴\tCtrl+V|全选\tCtrl+A|-查找…\tCtrl+F|-替换…\tCtrl+H|返回源码\tCtrl+/
+context-menu 返回源码\tCtrl+/
+expect-mode source
+expect-menu-check reading 0
+# A right click keeps the caret and the selection, so the selected text can be cut from the menu
+key ctrl+home
+key shift+end
+right-click
+expect-selection 甲乙
+expect-context 撤销\tCtrl+Z|重做\tCtrl+Y|剪切\tCtrl+X|复制\tCtrl+C|粘贴\tCtrl+V|全选\tCtrl+A|查找…\tCtrl+F|替换…\tCtrl+H|阅读模式\tCtrl+/
+context-menu 剪切\tCtrl+X
+expect-text
+expect-clip 甲乙
+context-menu 撤销\tCtrl+Z
+expect-text 甲乙
+expect-menu-bar 0
+# No context menu while a document opens in the background
+answer no
+begin-open @DIR@/preview.md
+expect-preview 预览 abc
+context-menu
+expect-context none
+key escape
+await-open 0
+# End MKD-73b collapsed menu bar
 # MKD-50 background find
 new
 type Abc 猫🙂 abc
