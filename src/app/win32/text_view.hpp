@@ -173,6 +173,7 @@ class TextView {
   uint32_t unit_at_xy(const Layout& l, float x, float y) const;
   void draw_figure(const Layout& l, float ly);
   void fill_units(const Layout& l, float ly, uint32_t us, uint32_t ue, ID2D1Brush* brush);
+  void draw_number(uint64_t line, float ly, bool current);
   void draw_code_back(const Layout& l, float ly);
   float cells_x(const Layout& l, uint32_t unit) const;
   uint64_t offset_at(const Layout& l, uint32_t unit) const;

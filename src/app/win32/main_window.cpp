@@ -97,6 +97,7 @@ HMENU build_menu() {
   ::AppendMenuW(view, MF_STRING, ID_VIEW_OUTLINE, L"大纲(&L)…\tCtrl+Shift+O");
   ::AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
   ::AppendMenuW(view, MF_STRING | MF_CHECKED, ID_VIEW_WRAP, L"自动换行(&W)");
+  ::AppendMenuW(view, MF_STRING | MF_CHECKED, ID_VIEW_NUMBERS, L"行号(&N)");
   ::AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
   ::AppendMenuW(view, MF_STRING, ID_VIEW_ZOOM_IN, L"放大(&I)\tCtrl+滚轮");
   ::AppendMenuW(view, MF_STRING, ID_VIEW_ZOOM_OUT, L"缩小(&O)\tCtrl+滚轮");
@@ -866,6 +867,12 @@ void MainWindow::on_command(int id) {
       ::CheckMenuItem(menu_, ID_VIEW_WRAP, view_.wrap() ? MF_CHECKED : MF_UNCHECKED);
       break;
     }
+    case ID_VIEW_NUMBERS:
+      view_.set_line_numbers(!view_.line_numbers());
+      ::CheckMenuItem(menu_, ID_VIEW_NUMBERS, view_.line_numbers() ? MF_CHECKED : MF_UNCHECKED);
+      view_.reset_preferred_x();
+      after_edit(false);  // the view stays where it is, even away from the caret
+      return;
     case ID_VIEW_ZOOM_IN: view_.zoom(1); break;
     case ID_VIEW_ZOOM_OUT: view_.zoom(-1); break;
     case ID_VIEW_ZOOM_RESET: view_.zoom(0); break;
@@ -2008,6 +2015,7 @@ void MainWindow::enter_reading() {
   view_.scroll_to_line(0);
   view_.reset_preferred_x();
   ::CheckMenuItem(menu_, ID_VIEW_READING, MF_CHECKED);
+  ::EnableMenuItem(menu_, ID_VIEW_NUMBERS, MF_GRAYED);
   after_edit(false);
 }
 
@@ -2026,6 +2034,7 @@ void MainWindow::leave_reading() {
   if (dragging_) ::ReleaseCapture();
   dragging_ = false;
   ::CheckMenuItem(menu_, ID_VIEW_READING, MF_UNCHECKED);
+  ::EnableMenuItem(menu_, ID_VIEW_NUMBERS, MF_ENABLED);
   after_edit(false);
 }
 
