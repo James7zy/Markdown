@@ -1446,7 +1446,24 @@ cmd theme-dark
 expect-top-kept
 cmd defaults
 expect-top-kept
+# ... also when the text gets smaller again, and with a key inside the settings key (gate-2 findings)
+key ctrl+home
+cmd zoomin
+cmd zoomin
+cmd zoomin
+scroll-rows 40
+settings-subkey
+cmd defaults
+expect-no-settings
+expect-font-size 15
+expect-top-kept
 wrap-anyway 0
+ctrl-wheel 1
+expect-font-size 16
+expect-setting FontSize 16
+ctrl-wheel -1
+expect-setting FontSize 15
+cmd defaults
 # End MKD-78a settings
 
 # MKD-73d theme and DPI: the theme comes from a private registry key through WM_SETTINGCHANGE; colours are read

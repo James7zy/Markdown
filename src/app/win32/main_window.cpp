@@ -316,6 +316,7 @@ void MainWindow::apply_theme() {
   ::DwmSetWindowAttribute(hwnd_, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
   ::SetWindowTheme(hwnd_, dark ? L"DarkMode_Explorer" : nullptr, nullptr);
   ++restyled_;
+  if (::IsWindowVisible(hwnd_)) ++restyled_shown_;
 }
 
 DWORD MainWindow::setting(const wchar_t* name, DWORD least, DWORD most, DWORD fallback) const {
@@ -2885,6 +2886,17 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (view_.top_line() != kept_top) fail("top line went from " + std::to_string(kept_top) + " to " + std::to_string(view_.top_line()));
     } else if (cmd == "forget-restyled") {
       restyled_ = 0;
+    } else if (cmd == "expect-no-flash") {  // first step: the window was shown in its theme at once
+      if (restyled_shown_) fail("the theme changed after the window was shown");
+    } else if (cmd == "ctrl-wheel") {  // notches
+      ::SendMessageW(hwnd_, WM_MOUSEWHEEL, MAKEWPARAM(MK_CONTROL, std::stoi(arg) * WHEEL_DELTA), 0);
+    } else if (cmd == "setting-bytes") {  // NAME: four bytes of 0 that are not a number
+      const DWORD zero = 0;
+      if (::RegSetKeyValueW(HKEY_CURRENT_USER, settings_key_, to_wide(arg).c_str(), REG_BINARY, &zero, sizeof zero))
+        fail("cannot write the setting");
+    } else if (cmd == "settings-subkey") {
+      if (::RegSetKeyValueW(HKEY_CURRENT_USER, (std::wstring(settings_key_) + L"\\Sub").c_str(), L"x", REG_SZ, L"", 2))
+        fail("cannot write the key");
     } else if (cmd == "expect-restyled") {  // since then, or since the last time asked
       if (std::to_string(restyled_) != arg) fail("restyled " + std::to_string(restyled_) + " times");
       restyled_ = 0;

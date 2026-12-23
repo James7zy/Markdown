@@ -201,14 +201,32 @@ run_settings() {  # <name> <steps...>: one process
   grep -q '^PASS: ' "$work/settings.log" || fail "settings, $1: $(grep -m3 '^FAIL' "$work/settings.log" | tr -d '\r' | tr '\n' ' ')"
 }
 run_settings "save" "cmd theme-dark" "cmd wrap" "cmd numbers" "cmd zoomin" "cmd zoomin" "keep-settings"
-run_settings "restart" "expect-restyled 1" "expect-theme dark" "expect-menu-theme dark" "expect-menu-check wrap 0" \
+run_settings "restart" "expect-no-flash" "expect-restyled 1" "expect-theme dark" "expect-menu-theme dark" "expect-menu-check wrap 0" \
   "expect-menu-check numbers 0" "type a" "expect-numbers none" "expect-font-size 17" "cmd theme-light" "keep-settings"
 run_settings "restart after a change" "expect-restyled 1" "expect-theme light" "expect-font-size 17" "setting Theme 7" \
   "setting Wrap yes" "setting LineNumbers 2" "setting FontSize 500" "keep-settings"
 run_settings "damaged values" "expect-menu-theme system" "expect-theme light" "expect-menu-check wrap 1" \
   "expect-menu-check numbers 1" "expect-font-size 15" "setting Theme 2" "setting FontSize 5" "setting LineNumbers 0" "keep-settings"
-run_settings "one damaged value" "expect-theme dark" "expect-font-size 15" "expect-menu-check numbers 0" "cmd defaults" "keep-settings"
+run_settings "one damaged value" "expect-theme dark" "expect-font-size 15" "expect-menu-check numbers 0" "setting FontSize 73" \
+  "setting-bytes Wrap" "keep-settings"
+run_settings "wrong type and limit" "expect-font-size 15" "expect-menu-check wrap 1" "cmd defaults" "keep-settings"
 run_settings "defaults" "expect-no-settings" "expect-theme light" "expect-menu-check numbers 1" "expect-font-size 15"
+# The program as users start it reads its own key, not the one of the self-test.
+settings='HKCU\Software\markdow\Settings'
+"$WINE" reg add "$settings" /v Theme /t REG_DWORD /d 2 /f >/dev/null 2>&1
+"$WINE" "$EXE" >/dev/null 2>&1 &
+APP=$!
+dark=
+for _ in $(seq 40); do
+  sleep 0.5
+  xwd -root -silent -display ":$DISPLAY_NUM" > "$work/normal.xwd" && python3 scripts/xwd2png.py "$work/normal.xwd" "$work/normal.png" 2>/dev/null || continue
+  python3 -c 'import sys; from PIL import Image
+p = list(Image.open(sys.argv[1]).convert("RGB").getdata()); sys.exit(p.count((0x1E, 0x1E, 0x1E)) < 400000)' "$work/normal.png" && dark=1 && break
+done
+kill $APP 2>/dev/null || true
+wait $APP 2>/dev/null || true
+"$WINE" reg delete "$settings" /f >/dev/null 2>&1 || true
+[[ -n "$dark" ]] || fail "a normal start does not use the stored theme"
 echo "PASS: settings over a restart, damaged settings, and defaults"
 echo "screenshots:$taken (in $shots)"
 rm -rf "$work"

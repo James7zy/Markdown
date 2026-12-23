@@ -181,6 +181,7 @@ class MainWindow {
   DWORD theme_choice_ = 0;  // 0 follows the system, 1 light, 2 dark
   std::optional<bool> themed_;  // dark or light, once applied
   int restyled_ = 0;  // self-test: how often the title bar and scroll bar were set
+  int restyled_shown_ = 0;  // self-test: the same, while the window was visible
   int menu_loop_ = -1;   // self-test: last menu loop: -1 none, 0 without the bar (system menu), 1 with the bar
   int menu_popup_ = -1;  // self-test: index of the last menu-bar menu opened, -1 none
 };
