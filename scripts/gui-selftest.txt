@@ -1005,11 +1005,48 @@ outline return
 expect-outline
 expect-message 8 MiB
 expect-mode source
+# Refused while a file opens: an accepted request would list the old document later (gate-2 finding)
+new
+type # 旧
 begin-open @DIR@/preview.md
 begin-outline return
-expect-outline
 key escape
 await-open 0
+await-reading
+expect-outline
+expect-idle
+# The view menu names it too (gate-2 finding)
+expect-outline-menu 大纲(&L)…\tCtrl+Shift+O
+# A jump scrolls the heading into view (gate-2 finding)
+new
+type # 甲\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n# 乙\n
+key ctrl+home
+outline down return
+expect-outline *甲|乙
+expect-scrolled
+# Rows: a tab is a space, blank titles are named, and a cut never splits a surrogate pair (gate-2 finding)
+new
+type # a\tb\n\n# ` `\n\n# 长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长😀尾\n\n# 短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短
+key ctrl+home
+outline escape
+expect-outline *a b|（无标题）|长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长…|短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短
+# Asked for again right after a cancel it still opens (gate-2 finding)
+begin-outline return
+key escape
+begin-outline escape
+await-reading
+expect-outline *a b|（无标题）|长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长…|短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短短
+# A link's anchor that an outline replaced is not followed by a later view (gate-2 finding)
+answer no
+open @DIR@/out/links.md
+reading
+ctrl-click 大
+begin-outline escape
+begin-reading
+await-reading
+expect-mode reading
+expect-caret-at 开头
+reading
 # End MKD-73c outline
 # MKD-50 background find
 new

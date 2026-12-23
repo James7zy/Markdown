@@ -2341,6 +2341,10 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       else hold_messages = true;
     } else if (cmd == "expect-outline") {  // the rows the last dialog showed; nothing: it did not open
       if (last_outline_ != arg) fail("outline is '" + last_outline_ + "'");
+    } else if (cmd == "expect-outline-menu") {
+      wchar_t text[64]{};
+      ::GetMenuStringW(menu_, ID_VIEW_OUTLINE, text, 64, MF_BYCOMMAND);
+      if (to_utf8(text) != arg) fail("menu item is '" + to_utf8(text) + "'");
     } else if (cmd == "expect-reading-caret") {
       if (!reading_ || std::to_string(reading_->caret()) != arg)
         fail("reading caret is " + (reading_ ? std::to_string(reading_->caret()) : std::string("absent")));

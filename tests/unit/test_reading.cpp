@@ -328,6 +328,17 @@ TEST(reading_outline_titles_are_the_shown_text) {
   check_outline("> a\\\n> b\n> ---\n", {{2, 2, 4, "a b"}});
 }
 
+TEST(reading_outline_titles_ignore_the_rows_kept_for_pictures) {
+  const FigureRows three = [](const Document&, uint32_t) { return 3u; };
+  const std::string input = "![a](p)\\\nb\n---\n";
+  const auto plain = make_reading(*memory_source(input), running);
+  const auto pictures = make_reading(*memory_source(input), running, 8u << 20, three);
+  CHECK(plain && pictures);
+  if (!plain || !pictures) return;
+  CHECK(outline(*plain) == (std::vector<OutlineItem>{{2, 0, 0, "[a] b"}}));
+  CHECK(outline(*pictures) == outline(*plain));
+}
+
 TEST(reading_outline_counts_bom_crlf_and_containers) {
   check_outline("\xEF\xBB\xBF# A\r\n\r\n## B\r\n", {{1, 3, 0, "A"}, {2, 10, 3, "B"}});
   check_outline("> # q\n\n- # i\n", {{1, 2, 4, "q"}, {1, 9, 11, "i"}});
