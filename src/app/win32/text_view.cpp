@@ -489,21 +489,31 @@ TextView::Status TextView::status() {
   return s;
 }
 
-TextView::StatusPart TextView::status_at(int x, int y) {
+void TextView::set_badge(std::wstring badge) {
+  if (badge == badge_) return;
+  badge_ = std::move(badge);
+  if (hwnd_) ::InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+TextView::StatusPart TextView::status_at(int x, int y) const {
   const float dx = static_cast<float>(x) * 96.0f / static_cast<float>(dpi_);
   const float dy = static_cast<float>(y) * 96.0f / static_cast<float>(dpi_);
-  const Status s = status();
-  if (dy < s.bar.top) return StatusPart::None;
+  const Status& s = drawn_status_;
+  if (s.bar.bottom <= s.bar.top || dy < s.bar.top) return StatusPart::None;
   constexpr float slack = 4.0f;  // a little room around the text for the pointer
   if (dx >= s.left_rect.left - slack && dx < s.left_rect.right + slack) return StatusPart::Badge;
   if (!s.right.empty() && dx >= s.right_rect.left - slack && dx < s.right_rect.right + slack) return StatusPart::Position;
   return StatusPart::Bar;
 }
 
-POINT TextView::status_point_px(StatusPart part) {
-  const Status s = status();
-  const D2D1_RECT_F* r = part == StatusPart::Badge ? &s.left_rect : part == StatusPart::Position && !s.right.empty() ? &s.right_rect : nullptr;
-  if (!r) return {-1, -1};
+POINT TextView::status_point_px(StatusPart part) const {
+  const Status& s = drawn_status_;
+  D2D1_RECT_F gap = D2D1::RectF(s.left_rect.right + 8, s.bar.top, s.right_rect.left - 8, s.bar.bottom);
+  const D2D1_RECT_F* r = part == StatusPart::Badge                          ? &s.left_rect
+                         : part == StatusPart::Position && !s.right.empty() ? &s.right_rect
+                         : part == StatusPart::Bar && gap.right > gap.left   ? &gap
+                                                                             : nullptr;
+  if (!r || s.bar.bottom <= s.bar.top) return {-1, -1};
   const float k = static_cast<float>(dpi_) / 96.0f;
   return {static_cast<LONG>((r->left + r->right) / 2 * k), static_cast<LONG>((r->top + r->bottom) / 2 * k)};
 }
@@ -516,6 +526,7 @@ void TextView::draw_status() {
     rt_->DrawText(s.right.c_str(), static_cast<UINT32>(s.right.size()), status_format_.p, s.right_rect,
                   status_text_brush_.p);
   last_status_ = s.left + L"    " + s.right;
+  drawn_status_ = s;
 }
 
 void TextView::scroll_rows(int64_t rows) {

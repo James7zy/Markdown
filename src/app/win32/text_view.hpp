@@ -98,15 +98,17 @@ class TextView {
   // Status bar (MKD-73a): the mode badge on the left, set by the window, and on the right the caret position
   // (source) or a stats entry (reading). The badge always stays whole; the right entry drops its column, then
   // itself, when the bar is too narrow, so the two never overlap.
-  void set_badge(std::wstring badge) { badge_ = std::move(badge); }
+  void set_badge(std::wstring badge);  // repaints when the badge changes
   enum class StatusPart { None, Bar, Badge, Position };
   struct Status {
     std::wstring left, right;
     D2D1_RECT_F bar{}, left_rect{}, right_rect{};  // DIPs; right_rect has no width when right is empty
   };
-  Status status();                           // the parts and rectangles the next paint draws
-  StatusPart status_at(int x, int y);        // client pixels; None above the bar
-  POINT status_point_px(StatusPart part);    // centre of an entry in client pixels; x < 0 if not shown
+  Status status();                                    // the parts and rectangles the next paint draws
+  const Status& drawn_status() const { return drawn_status_; }  // what the last paint drew
+  // Hit testing goes by the last paint, so a click lands on what the user sees.
+  StatusPart status_at(int x, int y) const;  // client pixels; None above the bar
+  POINT status_point_px(StatusPart part) const;  // centre of a drawn entry (Bar: between them); x < 0 if none
   float status_text_width(const std::wstring& text);  // DIPs, as DirectWrite lays it out
   // Pictures drawn over the rows the reading text reserved for them; figures[k] shows pictures[k]. Both spans
   // must outlive the reading view.
@@ -166,6 +168,7 @@ class TextView {
   bool reading_ = false;
   std::span<const md::StyleRun> runs_;
   std::wstring badge_ = L"源码", last_status_;
+  Status drawn_status_;
   UINT width_px_ = 0, height_px_ = 0, dpi_ = 96;
   float font_size_ = 15.0f, default_font_size_ = 15.0f, line_height_ = 20.0f, char_width_ = 8.0f;
   bool wrap_ = true;

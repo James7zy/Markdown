@@ -356,7 +356,9 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
     case WM_LBUTTONDBLCLK: {
       if (opening_ && !preview_) return 0;
       if (const auto part = view_.status_at(GET_X_LPARAM(l), GET_Y_LPARAM(l)); part != TextView::StatusPart::None) {
-        if (m == WM_LBUTTONDOWN) on_status_click(part);  // the bar never moves the caret
+        // The bar never moves the caret. A double click on the badge is its second click; on the position entry
+        // the first click already opened the menu.
+        if (m == WM_LBUTTONDOWN || part == TextView::StatusPart::Badge) on_status_click(part);
         return 0;
       }
       ::SetFocus(hwnd_);
@@ -2096,18 +2098,27 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       pump(50);
       if (view_.last_status().find(to_wide(arg)) == std::wstring::npos) fail("status is '" + to_utf8(view_.last_status()) + "'");
-    } else if (cmd == "click-status") {  // "left": the mode badge, "right": the position entry; a real click
-      const auto part = arg == "left" ? TextView::StatusPart::Badge
+    } else if (cmd == "click-status" || cmd == "double-click-status") {
+      // A real click where the bar is painted: "left" the mode badge, "right" the position entry, "bar" between.
+      const auto part = arg == "left"    ? TextView::StatusPart::Badge
                         : arg == "right" ? TextView::StatusPart::Position
+                        : arg == "bar"   ? TextView::StatusPart::Bar
                                          : TextView::StatusPart::None;
+      ::InvalidateRect(hwnd_, nullptr, FALSE);
+      ::UpdateWindow(hwnd_);  // paint only: queued background results stay queued
       const POINT p = part == TextView::StatusPart::None ? POINT{-1, -1} : view_.status_point_px(part);
       if (p.x < 0) {
         fail("entry not shown");
       } else {
         last_message_.clear();
         last_stats_.clear();
-        ::SendMessageW(hwnd_, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(p.x, p.y));
-        ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, MAKELPARAM(p.x, p.y));
+        const LPARAM at = MAKELPARAM(p.x, p.y);
+        ::SendMessageW(hwnd_, WM_LBUTTONDOWN, MK_LBUTTON, at);
+        ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, at);
+        if (cmd == "double-click-status") {
+          ::SendMessageW(hwnd_, WM_LBUTTONDBLCLK, MK_LBUTTON, at);
+          ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, at);
+        }
         // Keep a view being generated observable until await-reading; never release an earlier hold.
         hold_messages = hold_messages || reading_pending_;
       }
@@ -2115,6 +2126,10 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       const auto st = view_.status();
       const std::string got = to_utf8(cmd == "expect-status-left" ? st.left : st.right);
       if (got != arg) fail("entry is '" + got + "'");
+    } else if (cmd == "expect-drawn-left") {  // what a paint shows now, without forcing a repaint
+      ::UpdateWindow(hwnd_);
+      const std::string got = to_utf8(view_.drawn_status().left);
+      if (got != arg) fail("painted badge is '" + got + "'");
     } else if (cmd == "expect-stats") {
       if (last_stats_ != arg) fail("stats are '" + last_stats_ + "'");
     } else if (cmd == "expect-stats-has") {
@@ -2138,14 +2153,45 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       pump(50);
       ::GetClientRect(hwnd_, &cr);
       if (cr.right != want) fail("client width is " + std::to_string(cr.right) + " px");
-    } else if (cmd == "expect-status-fit") {  // both entries inside the bar, apart, and the badge whole
-      const auto st = view_.status();
+    } else if (cmd == "expect-status-fit") {  // both painted entries inside the bar, apart, and the badge whole
+      ::InvalidateRect(hwnd_, nullptr, FALSE);
+      ::UpdateWindow(hwnd_);
+      const auto& st = view_.drawn_status();
       const auto inside = [&](const D2D1_RECT_F& r) {
         return r.left >= st.bar.left && r.right <= st.bar.right && r.top >= st.bar.top && r.bottom <= st.bar.bottom;
       };
       if (!inside(st.left_rect) || !inside(st.right_rect)) fail("an entry leaves the bar");
       else if (!st.right.empty() && st.left_rect.right > st.right_rect.left) fail("entries overlap");
       else if (st.left_rect.right - st.left_rect.left < view_.status_text_width(st.left)) fail("badge is cut");
+    } else if (cmd == "sweep-status-width") {
+      // Narrow the window 10 DIP at a time until it will not shrink: at every width the painted entries fit,
+      // and the right entry goes from "行 N，列 M" to "行 N" to nothing, in that order and never back.
+      const int dpi = static_cast<int>(::GetDpiForWindow(hwnd_));
+      int stage = 0;  // 0 full, 1 line only, 2 none
+      bool seen[3] = {};
+      for (int dip = 1000; dip >= 60; dip -= 10) {
+        const int want = ::MulDiv(dip, dpi, 96);
+        RECT wr, cr;
+        ::GetWindowRect(hwnd_, &wr);
+        ::GetClientRect(hwnd_, &cr);
+        ::SetWindowPos(hwnd_, nullptr, 0, 0, wr.right - wr.left - cr.right + want, wr.bottom - wr.top,
+                       SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        ::GetClientRect(hwnd_, &cr);
+        if (cr.right != want) break;  // the system minimum
+        ::InvalidateRect(hwnd_, nullptr, FALSE);
+        ::UpdateWindow(hwnd_);
+        const auto& st = view_.drawn_status();
+        const int now = st.right.empty() ? 2 : st.right.find(L"，列") == std::wstring::npos ? 1 : 0;
+        const std::string at = " at " + std::to_string(dip) + " DIP";
+        if (now < stage) { fail("right entry grew back" + at); break; }
+        if (!st.right.empty() && st.left_rect.right > st.right_rect.left) { fail("entries overlap" + at); break; }
+        if (st.left_rect.left < st.bar.left || st.right_rect.right > st.bar.right) { fail("an entry leaves the bar" + at); break; }
+        if (st.left_rect.right - st.left_rect.left < view_.status_text_width(st.left)) { fail("badge is cut" + at); break; }
+        stage = now;
+        seen[now] = true;
+      }
+      if (!seen[0] || !seen[1] || !seen[2]) fail("stages seen: full " + std::to_string(seen[0]) + ", line " +
+                                                std::to_string(seen[1]) + ", none " + std::to_string(seen[2]));
     } else if (cmd == "expect-format") {  // "<shown text>|bold,italic,strike,underline,mono,code,dim,large"
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       pump(50);
