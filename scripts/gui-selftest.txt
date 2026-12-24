@@ -2013,11 +2013,32 @@ expect-text x\n![b](assets/b-9.png)一二\n三四
 cmd undo
 cmd undo
 expect-text 一二\n三四
+# The same after a long copy, and behind a pasted picture
+drop-twice 二 @DIR@/照 片/big.png|@DIR@/照 片/big.png|@DIR@/照 片/big.png|@DIR@/照 片/big.png|@DIR@/照 片/big.png|@DIR@/照 片/big.png|@DIR@/照 片/big.png|@DIR@/照 片/big.png|@DIR@/照 片/big.png|@DIR@/照 片/big.png|@DIR@/照 片/big.png|@DIR@/照 片/big.png|@DIR@/照 片/big.png|@DIR@/照 片/big.png|@DIR@/照 片/big.png|@DIR@/照 片/big.png|@DIR@/照 片/big.png|@DIR@/照 片/big.png|@DIR@/照 片/big.png|@DIR@/照 片/big.png
+expect-text 一![big](assets/big.png) ![big](assets/big-2.png) ![big](assets/big-3.png) ![big](assets/big-4.png) ![big](assets/big-5.png) ![big](assets/big-6.png) ![big](assets/big-7.png) ![big](assets/big-8.png) ![big](assets/big-9.png) ![big](assets/big-10.png) ![big](assets/big-11.png) ![big](assets/big-12.png) ![big](assets/big-13.png) ![big](assets/big-14.png) ![big](assets/big-15.png) ![big](assets/big-16.png) ![big](assets/big-17.png) ![big](assets/big-18.png) ![big](assets/big-19.png) ![big](assets/big-20.png)![big](assets/big-21.png) ![big](assets/big-22.png) ![big](assets/big-23.png) ![big](assets/big-24.png) ![big](assets/big-25.png) ![big](assets/big-26.png) ![big](assets/big-27.png) ![big](assets/big-28.png) ![big](assets/big-29.png) ![big](assets/big-30.png) ![big](assets/big-31.png) ![big](assets/big-32.png) ![big](assets/big-33.png) ![big](assets/big-34.png) ![big](assets/big-35.png) ![big](assets/big-36.png) ![big](assets/big-37.png) ![big](assets/big-38.png) ![big](assets/big-39.png) ![big](assets/big-40.png)二\n三四
+cmd undo
+cmd undo
+key ctrl+home
+clip-image 40 20
+drop-pasted 二 @DIR@/照 片/b.png
+expect-text ![图片](assets/image.png)![b](assets/b-10.png)一二\n三四
+cmd undo
+cmd undo
+# Without a place in the text the caret counts, and the selection stays in the text
+key ctrl+home
+key shift+right
+drop - @DIR@/照 片/b.png
+expect-text 一![b](assets/b-11.png)二\n三四
+cmd undo
+key ctrl+home
+drop-minimized 二 @DIR@/照 片/b.png
+expect-text ![b](assets/b-12.png)一二\n三四
+cmd undo
 # On the title bar: at the caret, although its point also lies somewhere in the text
 key ctrl+home
 key right
 drop + @DIR@/照 片/b.png
-expect-text 一![b](assets/b-10.png)二\n三四
+expect-text 一![b](assets/b-13.png)二\n三四
 cmd undo
 # While a dialog holds the window nothing is taken
 drop-disabled 二 @DIR@/照 片/b.png
@@ -2044,11 +2065,15 @@ expect-text 一二\n三四
 key ctrl+home
 clip-image 4 4 file @DIR@/照 片/b.png
 cmd paste
-expect-text ![b](assets/b-31.png)一二\n三四
+expect-text ![b](assets/b-34.png)一二\n三四
 cmd undo
 clip-image 4 4 file @DIR@/crlf.md
 cmd paste
-expect-text ![图片](assets/image.png)一二\n三四
+expect-text ![图片](assets/image-2.png)一二\n三四
+cmd undo
+clip-image 4 4 text-file @DIR@/照 片/b.png
+cmd paste
+expect-text 字一二\n三四
 cmd undo
 cmd save
 # While a document opens

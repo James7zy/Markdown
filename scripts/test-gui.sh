@@ -71,7 +71,7 @@ png(sys.argv[1] + "/wide.png", 4096, 64)
 png(sys.argv[1] + "/big.png", 4096, 2048)
 PNG
 mkdir "$work/drop" "$work/照 片"  # MKD-76b: picture files outside the document's directory
-cp "$work/out/pic.png" "$work/照 片/猫 (1).PNG" && cp "$work/out/wide.png" "$work/照 片/b.png"
+cp "$work/out/pic.png" "$work/照 片/猫 (1).PNG" && cp "$work/out/wide.png" "$work/照 片/b.png" && cp "$work/out/big.png" "$work/照 片/"
 printf 'MKD' > "$work/照 片/fake.jpg"
 head -c 9437184 /dev/zero > "$work/照 片/huge.png"
 python3 - "$work/照 片" <<'PNG'  # one with damaged pixels, one of a pixel row over the limit

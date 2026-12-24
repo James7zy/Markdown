@@ -2844,7 +2844,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd.starts_with("drop") || cmd == "clip-files") {
       // "a|b": as Explorer gives them. "drop TEXT a|b" before that text, "drop - a|b" on the status bar, "drop + a|b"
       // on the title bar. "-twice": again at the same point before anything is drawn; "-stale": behind an edit that
-      // is not drawn yet; "-disabled": while a dialog holds the window.
+      // is not drawn yet; "-pasted": behind a paste that is not drawn yet; "-disabled": while a dialog holds the window;
+      // "-minimized".
       const bool drop = cmd != "clip-files";
       std::string_view rest = arg;
       DROPFILES head{sizeof(DROPFILES), {}, FALSE, TRUE};
@@ -2888,10 +2889,13 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       last_message_.clear();
       if (drop) {
         if (cmd == "drop-stale") editor_->set_caret(0, false), editor_->insert("x\n");
+        if (cmd == "drop-pasted") ::SendMessageW(hwnd_, WM_COMMAND, ID_EDIT_PASTE, 0);
+        if (cmd == "drop-minimized") ::ShowWindow(hwnd_, SW_MINIMIZE);
         if (cmd == "drop-disabled") ::EnableWindow(hwnd_, FALSE);
         for (int i = cmd == "drop-twice" ? 2 : 1; i > 0; --i)
           ::SendMessageW(hwnd_, WM_DROPFILES, reinterpret_cast<WPARAM>(data()), 0);
         if (cmd == "drop-disabled") ::EnableWindow(hwnd_, TRUE);
+        if (cmd == "drop-minimized") ::ShowWindow(hwnd_, SW_RESTORE);
         if (opening_ && !hold_messages) await_open();
       } else if (::OpenClipboard(hwnd_)) {
         ::EmptyClipboard();
@@ -2908,7 +2912,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       };
       const auto a = read(arg.substr(0, bar));
       if (a == "no file" || a != read(arg.substr(bar + 1))) fail("files differ");
-    } else if (cmd == "clip-image") {  // "<width> <height> [png|torn-png|bad-png|text|file PATH]": a bitmap, and with it a real PNG of half the size, one with damaged pixels, a broken one or text
+    } else if (cmd == "clip-image") {  // "<width> <height> [png|torn-png|bad-png|text|file PATH|text-file PATH]": a bitmap, and with it a real PNG of half the size, one with damaged pixels, a broken one or text
       std::istringstream in(arg);
       int w = 0, h = 0;
       std::string with;
@@ -2940,9 +2944,9 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
           else fail("cannot encode");
         }
         if (with == "bad-png") ::SetClipboardData(png, global("\x89PNG\r\n\x1a\n and no more"));
-        if (with == "text") ::SetClipboardData(CF_UNICODETEXT, global(std::string_view("\x57\x5b\0\0", 4)));  // 字
+        if (with.starts_with("text")) ::SetClipboardData(CF_UNICODETEXT, global(std::string_view("\x57\x5b\0\0", 4)));  // 字
         std::string file;
-        if (with == "file" && std::getline(in >> std::ws, file)) {
+        if (with.ends_with("file") && std::getline(in >> std::ws, file)) {
           std::wstring name = to_wide(file);
           std::replace(name.begin(), name.end(), L'/', L'\\');
           name.append(2, L'\0');
