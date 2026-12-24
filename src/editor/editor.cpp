@@ -287,7 +287,8 @@ EditResult Editor::insert(std::string_view text) {
 EditResult Editor::newline() { return replace(sel_start(), sel_end(), eol_ == LineEnding::CrLf ? "\r\n" : "\n"); }
 
 EditResult Editor::newline_continued() {
-  constexpr uint64_t kLook = 1024;  // of the line; a longer prefix is not continued
+  // Longer marks are not continued. The few bytes more tell whether one that starts before the limit is complete.
+  constexpr uint64_t kLongest = 1024, kLook = kLongest + 16;
   if (has_selection()) return newline();
   const uint64_t line = caret_line();
   const uint64_t start = std::max(*buf_->line_start(line), content_start_), end = line_content_end(line);
@@ -310,11 +311,11 @@ EditResult Editor::newline_continued() {
   const size_t mark = i;
   size_t digits = i;
   while (digits < s.size() && s[digits] >= '0' && s[digits] <= '9') ++digits;
-  bool item = false;
+  bool item = false, last = false;
   if (digits > i && digits - i <= 9 && (s[digits] == '.' || s[digits] == ')') && blank(digits + 1)) {
     const unsigned long number = std::stoul(s.substr(i, digits - i));
-    if (number == 999'999'999) return newline();  // the largest one in Markdown
     item = true;
+    last = number == 999'999'999;  // the largest one in Markdown
     i = skip(digits + 1);
     next += std::to_string(number + 1) + s.substr(digits, i - digits);
   } else if (i < s.size() && (s[i] == '-' || s[i] == '*' || s[i] == '+') && blank(i + 1)) {
@@ -334,8 +335,9 @@ EditResult Editor::newline_continued() {
     next += "[ ]" + s.substr(box + 3, i - box - 3);
   }
 
-  if ((!item && !quote) || i >= kLook || caret_ < start + i) return newline();
+  if ((!item && !quote) || i > kLongest || caret_ < start + i) return newline();
   if (start + i == end) return replace(start + (item ? quote : 0), end, "");  // nothing in it: leave the list or quote
+  if (last) return newline();
   return replace(caret_, caret_, (eol_ == LineEnding::CrLf ? "\r\n" : "\n") + next);
 }
 
