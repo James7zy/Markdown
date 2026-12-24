@@ -142,6 +142,7 @@ class Editor {
   void record_change(EditSpan span, uint64_t caret);
   EditResult indent(bool more);
   std::pair<uint64_t, uint64_t> selected_lines() const;  // first and last
+  bool in_list(uint64_t line, size_t columns) const;     // is that indentation the one of a list item above?
   void select(const Selection& s);
   void select_after(const Selection& s);  // also what a redo of the last edit gives back
   char char_at(uint64_t pos) const;       // 0 at the end and before the start

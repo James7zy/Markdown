@@ -960,7 +960,7 @@ TEST(a_huge_selection_is_not_wrapped) {
 TEST(a_code_block_takes_the_place_of_a_blank_line) {
   check_edit(&Editor::insert_code_block, "|", "```\n|\n```");
   check_edit(&Editor::insert_code_block, "a\n|\nb", "a\n```\n|\n```\nb");
-  check_edit(&Editor::insert_code_block, "a\n | \t\nb", "a\n  \t```\n  \t|\n  \t```\nb");
+  check_edit(&Editor::insert_code_block, "a\n |  \nb", "a\n   ```\n   |\n   ```\nb");
   check_edit(&Editor::insert_code_block, "> |", "> ```\n> |\n> ```");
   check_edit(&Editor::insert_code_block, ">|\nb", ">```\n>|\n>```\nb");
   check_edit(&Editor::insert_code_block, "a\r\n|\r\nb", "a\r\n```\r\n|\r\n```\r\nb");

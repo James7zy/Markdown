@@ -442,6 +442,28 @@ EditResult Editor::tab() {
   return indent(true);
 }
 
+namespace {
+// Of the indentation behind the quote marks.
+size_t indentation(std::string_view line, const LineMarks& m) {
+  size_t columns = 0;
+  for (size_t i = m.quote; i < m.mark; ++i) columns = line[i] == '\t' ? columns / 4 * 4 + 4 : columns + 1;
+  return columns;
+}
+}  // namespace
+
+bool Editor::in_list(uint64_t line, size_t columns) const {
+  for (int left = 100; left > 0 && line > 0; --left) {
+    const uint64_t start = std::max(*buf_->line_start(--line), content_start_);
+    const std::string s = buf_->read(start, std::min(line_content_end(line), start + kLook));
+    const LineMarks m = parse_marks(s);
+    if (m.mark == s.size()) continue;  // blank
+    const size_t here = indentation(s, m);
+    if (m.item && here < columns) return true;
+    if (!m.item && !here) return false;  // text at the margin ends every list
+  }
+  return false;
+}
+
 EditResult Editor::insert_code_block() {
   const std::string eol = eol_ == LineEnding::CrLf ? "\r\n" : "\n";
   const bool selected = has_selection();
@@ -449,11 +471,14 @@ EditResult Editor::insert_code_block() {
   const uint64_t base = std::max(*buf_->line_start(first), content_start_), end = line_content_end(last);
   const std::string head = buf_->read(base, std::min(line_content_end(first), base + kLook));
   const LineMarks marks = parse_marks(head);
-  std::string prefix = marks.mark <= kLongestMarks ? head.substr(0, marks.mark) : "";
+  // Four columns are code already, where a fence is only text; unless they belong to a list item.
+  const size_t columns = indentation(head, marks);
+  const bool code = columns >= 4 && !in_list(first, columns);
+  std::string prefix = marks.mark <= kLongestMarks ? head.substr(0, code ? marks.quote : marks.mark) : "";
 
   if (!selected) {
     const bool blank = base + marks.mark == end;
-    if (!blank && marks.item && marks.text <= kLongestMarks)  // the block belongs to the item
+    if (!blank && !code && marks.item && marks.text <= kLongestMarks)  // the block belongs to the item
       for (size_t i = marks.mark; i < marks.text; ++i) prefix += head[i] == '\t' ? '\t' : ' ';
     const std::string open = (blank ? "" : eol) + prefix + "```" + eol + prefix;
     const uint64_t at = blank ? base : end;
