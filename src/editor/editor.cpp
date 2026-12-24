@@ -359,6 +359,8 @@ constexpr uint64_t kLongestMarks = 1024, kLook = kLongestMarks + 16;
 // What a line starts with: indentation and quote marks, then perhaps a list mark and a task box.
 struct LineMarks {
   size_t quote = 0;   // ends the last quote mark with the one blank that belongs to it
+  size_t mark = 0;    // ends indentation and quote marks: where the list mark starts, if there is one
+  size_t text = 0;    // of the list item, or the same: ends the list mark and its blanks, but not a task box
   size_t end = 0;     // of all marks and the blanks after them
   bool item = false;  // there is a list mark
   bool last = false;  // with the largest number in Markdown
@@ -381,7 +383,7 @@ LineMarks parse_marks(std::string_view s) {
   m.next = s.substr(0, i);
 
   // A list mark with blanks after it; "- - -" and "* * *" are rules.
-  const size_t mark = i;
+  const size_t mark = m.mark = i;
   size_t digits = i;
   while (digits < s.size() && s[digits] >= '0' && s[digits] <= '9') ++digits;
   if (digits > i && digits - i <= 9 && digits < s.size() && (s[digits] == '.' || s[digits] == ')') && blank(digits + 1)) {
@@ -400,6 +402,7 @@ LineMarks parse_marks(std::string_view s) {
       m.next += s.substr(mark, i - mark);
     }
   }
+  m.text = i;
   if (m.item && i + 3 < s.size() && s[i] == '[' && (s[i + 1] == ' ' || s[i + 1] == 'x' || s[i + 1] == 'X') &&
       s[i + 2] == ']' && blank(i + 3)) {
     const size_t box = i;
@@ -422,6 +425,13 @@ EditResult Editor::newline_continued() {
   return replace(caret_, caret_, (eol_ == LineEnding::CrLf ? "\r\n" : "\n") + m.next);
 }
 
+std::pair<uint64_t, uint64_t> Editor::selected_lines() const {
+  const uint64_t first = *buf_->line_of(sel_start());
+  uint64_t last = *buf_->line_of(sel_end());
+  if (last > first && *buf_->line_start(last) == sel_end()) --last;  // the selection ends before that line
+  return {first, last};
+}
+
 EditResult Editor::tab() {
   if (!has_selection()) {
     const uint64_t line = caret_line();
@@ -432,16 +442,50 @@ EditResult Editor::tab() {
   return indent(true);
 }
 
-EditResult Editor::insert_code_block() { return EditResult::NoChange; }
+EditResult Editor::insert_code_block() {
+  const std::string eol = eol_ == LineEnding::CrLf ? "\r\n" : "\n";
+  const bool selected = has_selection();
+  const auto [first, last] = selected_lines();
+  const uint64_t base = std::max(*buf_->line_start(first), content_start_), end = line_content_end(last);
+  const std::string head = buf_->read(base, std::min(line_content_end(first), base + kLook));
+  const LineMarks marks = parse_marks(head);
+  std::string prefix = marks.mark <= kLongestMarks ? head.substr(0, marks.mark) : "";
+
+  if (!selected) {
+    const bool blank = base + marks.mark == end;
+    if (!blank && marks.item && marks.text <= kLongestMarks)  // the block belongs to the item
+      for (size_t i = marks.mark; i < marks.text; ++i) prefix += head[i] == '\t' ? '\t' : ' ';
+    const std::string open = (blank ? "" : eol) + prefix + "```" + eol + prefix;
+    const uint64_t at = blank ? base : end;
+    const EditResult result = replace(at, end, open + eol + prefix + "```");
+    if (result == EditResult::Ok) select_after({at + open.size(), at + open.size()});
+    return result;
+  }
+
+  if (end - base > kMaxPasteBytes) return EditResult::Rejected;
+  const std::string text = buf_->read(base, end);
+  size_t fence = 3;
+  for (size_t at = 0; at < text.size();) {
+    const size_t stop = std::min(text.find('\n', at), text.size());
+    const std::string_view line = std::string_view(text).substr(at, stop - at);
+    const size_t from = parse_marks(line.substr(0, kLook)).mark;
+    const size_t run = std::min(line.find_first_not_of('`', from), line.size()) - from;
+    if (run >= 3) fence = std::max(fence, run + 1);
+    at = stop + 1;
+  }
+  const std::string marker(fence, '`'), open = prefix + marker + eol;
+  const Selection moved{anchor_ + open.size(), caret_ + open.size()};
+  const EditResult result = replace(base, end, open + text + eol + prefix + marker);
+  if (result == EditResult::Ok) select_after(moved);
+  return result;
+}
 
 EditResult Editor::outdent() { return indent(false); }
 
 EditResult Editor::indent(bool more) {
   constexpr std::string_view kLevel = "    ";
-  const uint64_t from = sel_start(), to = sel_end();
-  const uint64_t first = *buf_->line_of(from);
-  uint64_t last = *buf_->line_of(to);
-  if (last > first && *buf_->line_start(last) == to) --last;  // the selection ends before that line
+  const uint64_t to = sel_end();
+  const auto [first, last] = selected_lines();
   const uint64_t base = std::max(*buf_->line_start(first), content_start_);
   const uint64_t end = std::min(line_content_end(last), std::max(*buf_->line_start(last), base) + kLook);
   if (end - base > kMaxPasteBytes) return EditResult::Rejected;

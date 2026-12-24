@@ -87,6 +87,8 @@ HMENU build_menu() {
   ::AppendMenuW(edit, MF_STRING, ID_EDIT_PASTE, L"粘贴(&P)\tCtrl+V");
   ::AppendMenuW(edit, MF_STRING, ID_EDIT_SELECT_ALL, L"全选(&A)\tCtrl+A");
   ::AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
+  ::AppendMenuW(edit, MF_STRING, ID_EDIT_CODE_BLOCK, L"插入代码块(&K)\tCtrl+Shift+K");
+  ::AppendMenuW(edit, MF_SEPARATOR, 0, nullptr);
   ::AppendMenuW(edit, MF_STRING, ID_EDIT_FIND, L"查找(&F)…\tCtrl+F");
   ::AppendMenuW(edit, MF_STRING, ID_EDIT_REPLACE, L"替换(&H)…\tCtrl+H");
   ::AppendMenuW(edit, MF_STRING, ID_EDIT_FIND_NEXT, L"查找下一个(&N)\tF3");
@@ -148,6 +150,7 @@ HACCEL build_accelerators() {
       {FVIRTKEY, VK_F3, ID_EDIT_FIND_NEXT},
       {FVIRTKEY | FSHIFT, VK_F3, ID_EDIT_FIND_PREV},
       {FVIRTKEY | FCONTROL, 'G', ID_EDIT_GOTO},
+      {FVIRTKEY | FCONTROL | FSHIFT, 'K', ID_EDIT_CODE_BLOCK},
       {FVIRTKEY | FCONTROL, '0', ID_VIEW_ZOOM_RESET},
       {FVIRTKEY | FCONTROL, VK_OEM_2, ID_VIEW_READING},
       {FVIRTKEY | FCONTROL | FSHIFT, 'O', ID_VIEW_OUTLINE},
@@ -1085,6 +1088,7 @@ void MainWindow::on_command(int id) {
     switch (id) {
       case ID_EDIT_UNDO: case ID_EDIT_REDO: case ID_EDIT_CUT: case ID_EDIT_PASTE: case ID_EDIT_FIND:
       case ID_EDIT_REPLACE: case ID_EDIT_FIND_NEXT: case ID_EDIT_FIND_PREV: case ID_EDIT_GOTO:
+      case ID_EDIT_CODE_BLOCK:
         ::MessageBeep(MB_ICONWARNING);  // reading text is not a second editable document
         return;
     }
@@ -1098,6 +1102,7 @@ void MainWindow::on_command(int id) {
     case ID_FILE_EXIT: ::SendMessageW(hwnd_, WM_CLOSE, 0, 0); return;
     case ID_EDIT_UNDO: if (!e.undo()) ::MessageBeep(MB_OK); break;
     case ID_EDIT_REDO: if (!e.redo()) ::MessageBeep(MB_OK); break;
+    case ID_EDIT_CODE_BLOCK: if (e.insert_code_block() == EditResult::Rejected) ::MessageBeep(MB_ICONWARNING); break;
     case ID_EDIT_CUT: cmd_copy(true); break;
     case ID_EDIT_COPY: cmd_copy(false); return;
     case ID_EDIT_PASTE: cmd_paste(); break;

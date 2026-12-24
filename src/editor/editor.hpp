@@ -141,6 +141,7 @@ class Editor {
   std::string normalise(std::string_view text) const;
   void record_change(EditSpan span, uint64_t caret);
   EditResult indent(bool more);
+  std::pair<uint64_t, uint64_t> selected_lines() const;  // first and last
   void select(const Selection& s);
   void select_after(const Selection& s);  // also what a redo of the last edit gives back
   char char_at(uint64_t pos) const;       // 0 at the end and before the start
