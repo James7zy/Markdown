@@ -179,6 +179,7 @@ class MainWindow {
   void choose_theme(DWORD choice);
   int place_window(int show);  // before it is shown; how to show it
   void save_window() const;
+  std::optional<RECT> evaded_;  // where place_window() put it because another window was at the stored place
   RECT start_rect_{};  // self-test: just before the window was first shown
   void cmd_font(bool source);
   std::wstring font_setting(const wchar_t* name) const;  // "" if there is none
