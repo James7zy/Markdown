@@ -8,10 +8,12 @@
 
 namespace markdow {
 
-enum class StoreError { Format, Limit, Directory, Write, Unreadable };
+// Unreadable: the reading mode cannot open files in this place, and nothing was written. Kept: the picture was
+// written, but does not read back; it stays, since by then the name may belong to someone else.
+enum class StoreError { Format, Limit, Directory, Write, Unreadable, Kept };
 struct StoreFailure {
   StoreError error;
-  std::string detail;  // of the system, UTF-8; may be empty
+  std::string detail;  // Write: of the system, may be empty. Kept: the relative path. UTF-8
 };
 
 // Writes a PNG or JPEG as a new file, never over another one, and reads it back as the reading mode will.

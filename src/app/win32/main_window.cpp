@@ -1632,6 +1632,14 @@ void MainWindow::cmd_copy(bool cut) {
 
 constexpr wchar_t kImageLimit[] = L"图片超过上限（文件 8 MiB、每边 8192 像素、共约 839 万像素），没有插入。";
 
+std::string MainWindow::image_name() const {
+  SYSTEMTIME t;
+  ::GetLocalTime(&t);
+  char name[40];
+  std::snprintf(name, sizeof name, "image-%04u%02u%02u-%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+  return name;
+}
+
 // The file stays when the edit is undone: it is the user's from now on.
 void MainWindow::insert_image(std::span<const char> bytes, const std::string& name, const std::string& alt) {
   if (path_.empty()) {
@@ -1685,11 +1693,7 @@ void MainWindow::cmd_paste() {
     return;
   }
   if (image) {
-    SYSTEMTIME t;
-    ::GetLocalTime(&t);
-    char name[40];
-    std::snprintf(name, sizeof name, "image-%04u%02u%02u-%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
-    insert_image(*image, quiet_ ? "image" : name, "图片");
+    insert_image(*image, quiet_ ? "image" : image_name(), "图片");
     return;
   }
   if (image.error() == md::ResourceError::Limit) message(kImageLimit);
@@ -2719,7 +2723,18 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       quiet_save_ = to_wide(arg);
     } else if (cmd == "clip-nothing") {
       if (::OpenClipboard(hwnd_)) ::EmptyClipboard(), ::CloseClipboard();
-    } else if (cmd == "clip-image") {  // "<width> <height> [png|bad-png|text]": a bitmap, and with it a real PNG of half the size, a broken one or text
+    } else if (cmd == "cd") {
+      if (!::SetCurrentDirectoryW(to_wide(arg).c_str())) fail("cannot change the directory");
+    } else if (cmd == "expect-image-name") {  // the real one; pasting uses a fixed name here
+      SYSTEMTIME t;
+      ::GetLocalTime(&t);
+      const auto name = image_name();
+      unsigned y = 0, mo = 0, d = 0, h = 0, mi = 0, s = 0;
+      int end = 0;
+      if (std::sscanf(name.c_str(), "image-%4u%2u%2u-%2u%2u%2u%n", &y, &mo, &d, &h, &mi, &s, &end) != 6 || end != 21 ||
+          name.size() != 21 || y < t.wYear - 1u || y > t.wYear || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 59)
+        fail("name is " + name);
+    } else if (cmd == "clip-image") {  // "<width> <height> [png|torn-png|bad-png|text]": a bitmap, and with it a real PNG of half the size, one with damaged pixels, a broken one or text
       std::istringstream in(arg);
       int w = 0, h = 0;
       std::string with;
@@ -2742,9 +2757,10 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       } else {
         ::EmptyClipboard();
         ::SetClipboardData(CF_BITMAP, bitmap(w, h));
-        if (with == "png") {
+        if (with == "png" || with == "torn-png") {
           const HBITMAP half = bitmap(w / 2, h / 2);
-          const auto bytes = win32::encode_png(half);
+          auto bytes = win32::encode_png(half);
+          if (bytes && with == "torn-png") (*bytes)[bytes->find("IDAT") + 4] = '\xff';
           ::DeleteObject(half);
           if (bytes) ::SetClipboardData(png, global(*bytes + "padding"));
           else fail("cannot encode");

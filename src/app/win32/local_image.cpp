@@ -127,6 +127,8 @@ std::expected<std::string, md::ResourceError> encode_png(HBITMAP bitmap) try {
   return std::unexpected(E::NoMemory);
 }
 
+bool decode_picture(std::span<const char>, md::Extent, std::span<uint32_t>) { return false; }
+
 std::expected<std::string, md::ResourceError> clipboard_png() try {
   constexpr md::ImageLimits limits{};
   static const UINT png = ::RegisterClipboardFormatW(L"PNG");

@@ -194,4 +194,27 @@ TEST(raster_windows_real_document_and_pixels) {
   CHECK_EQ(d.bytes, raw);
   CHECK_EQ(d.nodes, nodes);
 }
+
+TEST(clipboard_bitmap_keeps_its_colours_and_rows) {
+  // Red, green | blue, grey | white, black: neither order of rows nor of channels can hide.
+  const uint32_t pixels[] = {0x00ff0000, 0x0000ff00, 0x000000ff, 0x00102030, 0x00ffffff, 0};
+  BITMAPINFO info{};
+  info.bmiHeader = {sizeof(BITMAPINFOHEADER), 2, -3, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+  void* bits = nullptr;
+  const HBITMAP bitmap = ::CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+  CHECK(bitmap != nullptr);
+  if (!bitmap) return;
+  std::copy(std::begin(pixels), std::end(pixels), static_cast<uint32_t*>(bits));
+  const auto png = win32::encode_png(bitmap);
+  ::DeleteObject(bitmap);
+  CHECK(png.has_value());
+  if (!png) return;
+  std::vector<uint32_t> out(6);
+  CHECK(win32::decode_picture(*png, {2, 3}, out));
+  for (size_t i = 0; i < 6; ++i) CHECK_EQ(out[i], pixels[i] | 0xff000000);
+  auto torn = *png;
+  torn[torn.find("IDAT") + 4] = '\xff';  // the head of the compressed data: the framing stays sound
+  CHECK(inspect_raster(Raster::Png, torn).has_value());
+  CHECK(!win32::decode_picture(torn, {2, 3}, out));
+}
 #endif

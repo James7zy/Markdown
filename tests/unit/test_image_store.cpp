@@ -107,14 +107,64 @@ TEST(image_store_reports_a_directory_that_cannot_be) {
   CHECK(error(doc, "a", png(1, 1)) == StoreError::Directory);
   CHECK_EQ(content(doc, "assets"), std::string("mine"));
   CHECK_EQ(files(doc), 1u);
-  CHECK(error("relative.md", "a", png(1, 1)) == StoreError::Directory);
-  CHECK(error("", "a", png(1, 1)) == StoreError::Directory);
+  for (const char* relative : {"", "relative.md", "build/relative.md"}) CHECK(error(relative, "a", png(1, 1)) == StoreError::Unreadable);
+  CHECK(!fs::exists("build/assets") && !fs::exists("assets"));
 }
 
 TEST(image_store_passes_a_directory_with_that_name) {
   const auto doc = document("taken");
   CHECK(platform::make_dirs(doc.substr(0, doc.rfind('/')) + "/assets/a.png"));
   CHECK_EQ(store_image(doc, "a", png(1, 1)).value_or(""), std::string("assets/a-2.png"));
+}
+
+TEST(image_store_does_not_bring_a_directory_back) {
+  const auto doc = document("moved");
+  const fs::path dir = fs::path(std::u8string(doc.begin(), doc.end())).parent_path();
+  fs::remove(dir);
+  CHECK(error(doc, "a", png(1, 1)) == StoreError::Directory);
+  CHECK(!fs::exists(dir));
+}
+
+TEST(image_store_shortens_a_long_name) {
+  const auto doc = document("long");
+  std::string name;
+  for (int i = 0; i < 100; ++i) name += "图";
+  for (int i = 0; i < 2; ++i) {
+    const auto got = store_image(doc, name, png(1, 1));
+    CHECK(got && got->starts_with("assets/图图图") && content(doc, *got) == png(1, 1));
+  }
+}
+
+// Another program that replaces each new picture at once, as an optimizer or a sync tool may (gate-2 B1).
+TEST(image_store_never_deletes_the_file_of_another) {
+  const auto doc = document("replaced");
+  const fs::path dir = fs::path(std::u8string(doc.begin(), doc.end())).parent_path();
+  int replaced = 0, lost = 0;
+  for (int i = 0; i < 200; ++i) {
+    const auto target = dir / "assets" / "a.png", mine = dir / "mine";
+    CHECK(platform::write_file(utf8(mine), "mine"));
+    std::atomic_bool stop{false}, done{false};
+    std::thread other([&] {
+      std::error_code ec;
+      while (!stop && !done) {
+        if (!fs::exists(target, ec)) continue;
+        fs::rename(mine, target, ec);
+        if (!ec) done = true;
+      }
+    });
+    const auto got = store_image(doc, "a", png(1, 1));
+    stop = true;
+    other.join();
+    if (done) {
+      ++replaced;
+      lost += content(doc, "assets/a.png") != "mine";
+    }
+    if (!got) CHECK(got.error().error == StoreError::Kept && got.error().detail == "assets/a.png");
+    fs::remove(target);
+    fs::remove(mine);
+  }
+  if (!replaced) std::fprintf(stderr, "no picture was replaced in time\n");
+  CHECK_EQ(lost, 0);
 }
 
 TEST(image_store_two_writers_never_share_a_name) {
@@ -150,7 +200,8 @@ TEST(image_store_failures_leave_nothing_behind) {
   ::setrlimit(RLIMIT_FSIZE, &old);
   ::signal(SIGXFSZ, handler);
   CHECK(!r && r.error().error == StoreError::Write && !r.error().detail.empty());
-  CHECK_EQ(files(doc), 0u);
+  CHECK_EQ(files(doc), 1u);  // the empty directory
+  fs::remove(dir + "/assets");
   if (::geteuid() != 0) {
     ::chmod(dir.c_str(), 0555);
     CHECK(error(doc, "a", png(1, 1)) == StoreError::Directory);
@@ -185,6 +236,7 @@ TEST(image_link_gives_back_both_texts) {
     }
   };
   CHECK_EQ(image_link("图片", "assets/image-20261224-153012.png"), std::string("![图片](assets/image-20261224-153012.png)"));
+  CHECK_EQ(image_link("a&b~c<d", "a.png"), std::string("![a\\&b\\~c\\<d](a.png)"));
   CHECK_EQ(image_link("a [b]", "assets/我 的.png"), std::string("![a \\[b\\]](assets/我%20的.png)"));
   CHECK_EQ(image_link("*a*", "assets/a.png"), std::string("![\\*a\\*](assets/a.png)"));
   for (std::string name : {"a", "图 片", "a(b", "a)b", "(a)", "a#b", "a&amp;b", "a&b", "a'b", "a;b=c+d,e", "a[b]c",

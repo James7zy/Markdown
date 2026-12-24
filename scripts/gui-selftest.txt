@@ -1902,6 +1902,34 @@ reading
 expect-figures 1 10x6
 reading
 new
+# A PNG whose pixels cannot be decoded gives way to the bitmap
+clip-image 20 10 torn-png
+next-save @DIR@/out/torn.md
+cmd paste
+expect-message 图片保存在文档所在的文件夹中
+cmd save
+reading
+expect-figures 1 20x10
+reading
+expect-image-name
+# A relative path, as on the command line
+cd @DIR@/out
+open paste.md
+clip-image 12 6
+cmd paste
+cmd save
+reading
+expect-figures 3 12x6 64x48 32x16
+reading
+# Without a usable assets directory the text stays as it was
+new
+type 原文
+saveas @DIR@/blocked/x.md
+cmd paste
+expect-message 无法在文档所在的文件夹中使用 assets
+expect-text 原文
+expect-dirty 0
+new
 # End MKD-76a
 
 # MKD-73d theme and DPI: the theme comes from a private registry key through WM_SETTINGCHANGE; colours are read

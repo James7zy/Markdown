@@ -12,4 +12,6 @@ md::ImageResult load_local_image(const md::Document&, size_t index, std::string_
 // Unavailable: there is none. Limit: larger than the reading mode shows. Any thread with COM.
 std::expected<std::string, md::ResourceError> clipboard_png();
 std::expected<std::string, md::ResourceError> encode_png(HBITMAP bitmap);
+// The decoder of the reading mode, for a PNG that inspect_raster() measured. Any thread.
+bool decode_picture(std::span<const char> png, md::Extent size, std::span<uint32_t> out);
 }  // namespace markdow::win32

@@ -58,6 +58,7 @@ open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(
                               + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 PNG
 printf 'bad' > "$work/out/bad.png"
+mkdir "$work/blocked" && printf 'mine' > "$work/blocked/assets"  # MKD-76: a file where the directory should be
 python3 - "$work/out" <<'PNG'  # gate-2 fixtures: a tall, a wide and a 32 MiB picture of one colour
 import struct, sys, zlib
 def png(path, w, h):
