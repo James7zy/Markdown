@@ -1665,17 +1665,13 @@ std::expected<std::string, std::wstring> MainWindow::store_link(std::span<const 
   return std::unexpected(L"不是可用的 PNG 或 JPEG 图片");
 }
 
-// Copies the files; `at`: where they were dropped, in client pixels, instead of the selection.
-void MainWindow::insert_image_files(const std::vector<std::wstring>& files, std::optional<POINT> at) {
-  if (files.size() > 100) {
-    message(L"一次最多插入 100 个图片文件，没有插入。");
-    return;
+// Copies the files and puts their links at `offset`, else in place of the selection. False: the text is as it was.
+bool MainWindow::insert_image_files(const std::vector<std::wstring>& files, std::optional<uint64_t> offset) {
+  if (files.size() > 20) {  // the window does not answer meanwhile
+    message(L"一次最多插入 20 个图片文件，没有插入。");
+    return false;
   }
-  // The place in the text, before a dialog can move or resize anything.
-  std::optional<uint64_t> offset;
-  if (at && view_.status_at(at->x, at->y) == TextView::StatusPart::None) offset = view_.offset_at_point(at->x, at->y);
-  else if (at) offset = editor_->caret();
-  if (!place_for_images()) return;
+  if (!place_for_images()) return false;
   std::string links;
   std::wstring failures;
   size_t failed = 0;
@@ -1684,13 +1680,17 @@ void MainWindow::insert_image_files(const std::vector<std::wstring>& files, std:
     const std::filesystem::path path(file);
     const std::string name = to_utf8(path.stem().wstring());
     std::expected<std::string, std::wstring> link = std::unexpected(L"无法读取");
-    if (const auto source = platform::open_file_source(to_utf8(file))) {
-      if (source->size() > md::ImageLimits{}.bytes) {
+    try {
+      const auto source = platform::open_file_source(to_utf8(file));
+      if (!source) {
+      } else if (source->size() > md::ImageLimits{}.bytes) {
         link = std::unexpected(kImageLimit);
       } else if (std::string bytes(static_cast<size_t>(source->size()), '\0'); source->read_at(0, bytes)) {
         if (win32::sound_picture(bytes)) link = store_link(bytes, name, name);
         else link = std::unexpected(L"不是可用的 PNG 或 JPEG 图片");
       }
+    } catch (const std::bad_alloc&) {
+      link = std::unexpected(L"内存不足");
     }
     if (link) {
       links += (links.empty() ? "" : " ") + *link;
@@ -1702,9 +1702,11 @@ void MainWindow::insert_image_files(const std::vector<std::wstring>& files, std:
   if (!links.empty()) {
     if (offset) editor_->set_caret(*offset, false);
     if (editor_->insert(links) == EditResult::Rejected) message(L"无法插入图片链接；图片已在 assets 文件夹中。");
+    images_inserted_ = ::GetTickCount64();
   }
-  if (failed > 10) failures += L"\n……";
+  if (failed > 10) failures += L"\n……另有 " + std::to_wstring(failed - 10) + L" 个";
   if (failed) message(L"有 " + std::to_wstring(failed) + L" 个文件没有插入：" + failures);
+  return !links.empty();
 }
 
 namespace {
@@ -1726,10 +1728,15 @@ bool is_image(const std::wstring& file) {
 }  // namespace
 
 void MainWindow::on_drop(HDROP drop) {
+  if (!drop) return;
   const auto files = files_of(drop);
   POINT at{};
-  ::DragQueryPoint(drop, &at);
+  const bool inside = ::DragQueryPoint(drop, &at);  // else on the frame, in screen coordinates
   ::DragFinish(drop);
+  if (!::IsWindowEnabled(hwnd_)) {  // a dialog is open: its answer must meet the document it asked about
+    ::MessageBeep(MB_ICONWARNING);
+    return;
+  }
   const auto document = std::find_if_not(files.begin(), files.end(), is_image);
   if (document != files.end()) {
     open_path(*document);
@@ -1737,8 +1744,15 @@ void MainWindow::on_drop(HDROP drop) {
     ::MessageBeep(MB_ICONWARNING);
   } else if (!files.empty()) {
     cancel_find();
-    insert_image_files(files, at);
-    after_edit();
+    // While pictures are copied the window keeps its old image. What was let go over that one came for a place that
+    // may now be inside a new link: it goes behind the last pictures.
+    const bool late = images_inserted_ && ::GetTickCount64() - images_inserted_ < 500;
+    uint64_t offset = editor_->caret();
+    if (inside && !late && view_.status_at(at.x, at.y) == TextView::StatusPart::None) {
+      ::RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);  // lay out the text as it is now
+      offset = view_.offset_at_point(at.x, at.y);
+    }
+    if (insert_image_files(files, offset)) after_edit();
   }
 }
 

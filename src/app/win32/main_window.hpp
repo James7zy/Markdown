@@ -86,7 +86,7 @@ class MainWindow {
   bool place_for_images();
   std::expected<std::string, std::wstring> store_link(std::span<const char> bytes, const std::string& name,
                                                       const std::string& alt);
-  void insert_image_files(const std::vector<std::wstring>& files, std::optional<POINT> at = std::nullopt);
+  bool insert_image_files(const std::vector<std::wstring>& files, std::optional<uint64_t> offset = std::nullopt);
   void on_drop(HDROP drop);
   void cmd_find_dialog(bool replace = false);
   static UINT_PTR CALLBACK search_hook(HWND dialog, UINT m, WPARAM w, LPARAM l);
@@ -192,6 +192,7 @@ class MainWindow {
   RECT start_rect_{};  // self-test: just before the window was first shown
   void cmd_font(bool source);
   std::wstring font_setting(const wchar_t* name) const;  // "" if there is none
+  uint64_t images_inserted_ = 0;  // when the last pictures went in; 0: none yet
   std::wstring quiet_save_;  // self-test: the path chosen in the next save dialog; empty: cancelled
   std::wstring quiet_font_;  // self-test: the face chosen in the font dialog; empty: cancelled
   int caret_height_ = 0;  // of the system caret

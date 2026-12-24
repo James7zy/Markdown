@@ -2054,7 +2054,7 @@ cmd save
 # While a document opens
 begin-open @DIR@/preview.md
 expect-preview
-drop 预 @DIR@/照 片/b.png
+drop - @DIR@/照 片/b.png
 await-open 1
 expect-title preview.md - markdow
 expect-dirty 0
