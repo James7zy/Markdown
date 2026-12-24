@@ -706,9 +706,16 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       if (w == kStyleTimer) request_styles();
       return 0;
     case WM_KEYDOWN: {
+      // Enter in reading mode follows a link. Its character is in the queue already and would be typed into the document
+      // behind the link; held, the key would go on there, or through the links of that one.
       const bool repeat = (l & (1 << 30)) != 0;
-      if (!repeat) return_used_ = false;
-      if (!(repeat && reading_ && w == VK_RETURN)) on_key(w);  // held, Enter would go on through the links of the next document
+      if (!repeat) return_used_ = w == VK_RETURN && reading_;
+      if (return_used_ && w == VK_RETURN) {
+        MSG character;
+        ::PeekMessageW(&character, hwnd_, WM_CHAR, WM_CHAR, PM_REMOVE);
+        if (repeat) return 0;
+      }
+      on_key(w);
       return 0;
     }
     case WM_CHAR:
@@ -995,7 +1002,6 @@ void MainWindow::on_key(WPARAM vk) {
   Editor& e = displayed();
   bool vertical = false;
   if (reading_ && vk == VK_RETURN) {
-    return_used_ = true;  // its character is still to come, maybe to the document behind the link
     if (!activate_link(e.caret())) ::MessageBeep(MB_ICONWARNING);
     return;
   }
@@ -1049,7 +1055,6 @@ void MainWindow::on_char(wchar_t ch, bool typed) {
     if (pair) return;
     ch = L'\r';
   }
-  if (typed && return_used_ && (ch == L'\r' || ch == L'\n')) return;
   if (opening_ || reading_) {
     // Enter in reading mode was handled as a key: it opens the link under the caret.
     if (ch >= 0x20 || (ch == L'\r' && !reading_) || ch == L'\t') ::MessageBeep(MB_ICONWARNING);
