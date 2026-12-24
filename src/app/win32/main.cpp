@@ -33,6 +33,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
   markdow::app::MainWindow win;
   // Held until our window knows the file and can answer for it (ADR-0015).
   std::optional<markdow::app::OpenLock> lock;
+  std::wstring failed;
+  const auto tell = [&] {
+    if (!failed.empty()) ::MessageBoxW(win.hwnd(), failed.c_str(), L"markdow", MB_ICONWARNING);
+  };
   if (!self_test && args.size() > markdow::app::kMaxFiles) {
     ::MessageBoxW(nullptr, L"一次最多打开 20 份文档，没有打开。", L"markdow", MB_ICONWARNING);
     return 1;
@@ -41,10 +45,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     for (auto& arg : args)
       if (const auto full = markdow::platform::win32::full_path(arg); !full.empty()) arg = full;
     lock.emplace();  // the others wait until this one has its window
-    for (size_t i = 1; i < args.size(); ++i)
-      if (!markdow::app::start_with(args[i]))
-        ::MessageBoxW(nullptr, (L"无法打开新窗口，请稍后重试。\n" + args[i]).c_str(), L"markdow", MB_ICONWARNING);
-    if (markdow::app::hand_over(args[0], true)) return 0;
+    failed = markdow::app::start_with_each(args, 1);
+    if (markdow::app::hand_over(args[0], true)) {
+      lock.reset();
+      tell();
+      return 0;
+    }
     win.expect_file(args[0]);
   }
   if (self_test) win.use_test_settings();
@@ -58,6 +64,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     win.run_self_test(args[1], args[2], local);
   } else {
     if (!args.empty()) win.open_expected();
+    tell();
     win.start_recovery(local, !from_window);
   }
   MSG msg;

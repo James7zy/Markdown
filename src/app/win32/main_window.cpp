@@ -1824,13 +1824,10 @@ void MainWindow::open_documents(std::vector<std::wstring> files) {
   // window, and read after that: a message about it must not keep them waiting.
   const bool here = !files.empty() && blank();
   const bool ours = here && claim(files[0]);
-  for (size_t i = here ? 1 : 0; i < files.size(); ++i) {  // each new process asks everyone, us included
-    if (start_with(files[i])) continue;
-    message(L"无法打开新窗口，请稍后重试。\n" + files[i]);
-    break;
-  }
+  const auto failed = start_with_each(files, here ? 1 : 0);  // each new process asks everyone, us included
   if (ours) open_path(files[0]);
   if (here) expected_path_.clear();
+  if (!failed.empty()) message(failed);
 }
 
 void MainWindow::open_expected() {

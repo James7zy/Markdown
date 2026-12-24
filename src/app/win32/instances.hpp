@@ -48,5 +48,8 @@ inline constexpr size_t kMaxFiles = 20;         // at once, dropped or on the co
 // Another markdow.exe, for this file or (empty) for a new document.
 inline constexpr wchar_t kFromWindow[] = L"--from-window";  // first argument: its user is at work, do not ask about drafts
 bool start_with(const std::wstring& path);
+// One for each, from the given one on. What to tell the user about those that failed, else empty: only after everything
+// else is done, since a message waits for the user.
+std::wstring start_with_each(const std::vector<std::wstring>& files, size_t from);
 
 }  // namespace markdow::app

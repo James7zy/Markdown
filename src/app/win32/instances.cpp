@@ -129,4 +129,11 @@ bool start_with(const std::wstring& path) {
   return true;
 }
 
+std::wstring start_with_each(const std::vector<std::wstring>& files, size_t from) {
+  std::wstring failed;
+  for (size_t i = from; i < files.size(); ++i)
+    if (!start_with(files[i])) failed += L"\n" + files[i];
+  return failed.empty() ? failed : L"无法打开新窗口，以下文件没有打开，请稍后重试。" + failed;
+}
+
 }  // namespace markdow::app
