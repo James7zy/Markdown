@@ -81,6 +81,7 @@ class MainWindow {
   void cmd_open();
   void cmd_copy(bool cut);
   void cmd_paste();
+  void insert_image(std::span<const char> bytes, const std::string& name, const std::string& alt);
   void cmd_find_dialog(bool replace = false);
   static UINT_PTR CALLBACK search_hook(HWND dialog, UINT m, WPARAM w, LPARAM l);
   void cmd_find_next(bool forward, std::optional<std::string_view> replacement = {}, bool all = false);

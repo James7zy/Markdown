@@ -22,6 +22,7 @@
 #include "app/win32/version.h"
 #include "buffer/piece_tree.hpp"
 #include "editor/document_source.hpp"
+#include "editor/image_store.hpp"
 #include "editor/line_text.hpp"
 #include "platform/platform.hpp"
 #include "platform/win32/win_path.hpp"
@@ -1629,6 +1630,33 @@ void MainWindow::cmd_copy(bool cut) {
   }
 }
 
+constexpr wchar_t kImageLimit[] = L"图片超过上限（文件 8 MiB、每边 8192 像素、共约 839 万像素），没有插入。";
+
+// The file stays when the edit is undone: it is the user's from now on.
+void MainWindow::insert_image(std::span<const char> bytes, const std::string& name, const std::string& alt) {
+  if (path_.empty()) {
+    message(L"图片保存在文档所在的文件夹中，请先保存文档。", MB_ICONINFORMATION);
+    if (!save_as() || path_.empty()) return;
+  }
+  const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
+  const auto stored = store_image(to_utf8(path_), name, bytes);
+  ::SetCursor(old);
+  if (stored) {
+    editor_->insert(image_link(alt, *stored));
+    return;
+  }
+  const std::wstring detail = stored.error().detail.empty() ? L"" : L"\n" + to_wide(stored.error().detail);
+  switch (stored.error().error) {
+    case StoreError::Format: message(L"这不是可用的 PNG 或 JPEG 图片，没有插入。"); break;
+    case StoreError::Limit: message(kImageLimit); break;
+    case StoreError::Directory: message(L"无法在文档所在的文件夹中使用 assets 文件夹，没有插入图片。"); break;
+    case StoreError::Write: message(L"无法写入图片，没有插入。" + detail); break;
+    case StoreError::Unreadable:
+      message(L"此位置的图片无法在阅读模式中打开（例如网络位置，或 assets 是链接），没有插入。");
+      break;
+  }
+}
+
 void MainWindow::cmd_paste() {
   if (!::OpenClipboard(hwnd_)) return;
   std::string text;
@@ -1645,11 +1673,27 @@ void MainWindow::cmd_paste() {
       ::GlobalUnlock(h);
     }
   }
+  std::expected<std::string, md::ResourceError> image = std::unexpected(md::ResourceError::Unavailable);
+  if (text.empty() && !too_big) {  // text comes first
+    const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
+    image = win32::clipboard_png();
+    ::SetCursor(old);
+  }
   ::CloseClipboard();
   if (too_big) {
     message(L"粘贴内容超过 64 MiB，已拒绝。");
     return;
   }
+  if (image) {
+    SYSTEMTIME t;
+    ::GetLocalTime(&t);
+    char name[40];
+    std::snprintf(name, sizeof name, "image-%04u%02u%02u-%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    insert_image(*image, quiet_ ? "image" : name, "图片");
+    return;
+  }
+  if (image.error() == md::ResourceError::Limit) message(kImageLimit);
+  else if (image.error() != md::ResourceError::Unavailable) message(L"无法读取剪贴板中的图片。");
   if (text.empty()) return;
   if (editor_->insert(text) == EditResult::Rejected) message(L"粘贴内容超过 64 MiB，已拒绝。");
 }

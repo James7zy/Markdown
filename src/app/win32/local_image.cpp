@@ -94,8 +94,10 @@ std::expected<std::string, md::ResourceError> encode_png(HBITMAP bitmap) try {
   check(factory->CreateBitmapFromHBITMAP(bitmap, nullptr, WICBitmapIgnoreAlpha, source.GetAddressOf()));
   UINT w = 0, h = 0;
   check(source->GetSize(&w, &h));
-  ComPtr<IWICBitmapSource> pixels;
-  check(::WICConvertBitmapSource(GUID_WICPixelFormat24bppBGR, source.Get(), pixels.GetAddressOf()));
+  ComPtr<IWICFormatConverter> pixels;
+  check(factory->CreateFormatConverter(pixels.GetAddressOf()), E::Unavailable);
+  check(pixels->Initialize(source.Get(), GUID_WICPixelFormat24bppBGR, WICBitmapDitherTypeNone, nullptr, 0,
+                           WICBitmapPaletteTypeCustom));
   ComPtr<IStream> stream;
   check(::CreateStreamOnHGlobal(nullptr, TRUE, stream.GetAddressOf()), E::NoMemory);
   ComPtr<IWICBitmapEncoder> encoder;
