@@ -25,6 +25,8 @@ class MainWindow {
   HACCEL accelerators() const { return accel_; }
   HWND find_dialog() const { return find_dlg_; }
   bool open_path(const std::wstring& path);     // asks to save unsaved changes first
+  void expect_file(const std::wstring& path) { expected_path_ = path; }  // this window has it from now on
+  void open_expected();
   void start_recovery(std::string local);
   void run_self_test(const std::wstring& script, const std::wstring& log, const std::string& local);
   void use_test_settings();  // self-test, before create(): never the user's own theme setting
@@ -89,6 +91,8 @@ class MainWindow {
   void insert_links(const std::string& links, std::optional<uint64_t> offset);
   bool insert_image_files(const std::vector<std::wstring>& files, std::optional<uint64_t> offset = std::nullopt);
   void on_drop(HDROP drop);
+  bool on_request(const COPYDATASTRUCT& data);  // another process is about to open a file (ADR-0015)
+  bool blank() const;                           // nothing in it that a file would replace
   void cmd_find_dialog(bool replace = false);
   static UINT_PTR CALLBACK search_hook(HWND dialog, UINT m, WPARAM w, LPARAM l);
   void cmd_find_next(bool forward, std::optional<std::string_view> replacement = {}, bool all = false);
@@ -105,7 +109,7 @@ class MainWindow {
   std::unique_ptr<Editor> editor_;
   std::optional<DocumentOpen> opening_;
   std::unique_ptr<Editor> preview_;
-  std::wstring pending_path_;
+  std::wstring pending_path_, expected_path_;  // being read; promised to another process, or by the command line
   uint64_t previous_line_ = 0;
   uint32_t previous_row_ = 0;
   bool cancelling_ = false;

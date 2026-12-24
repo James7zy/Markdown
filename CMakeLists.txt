@@ -64,6 +64,7 @@ if(WIN32)
   add_executable(markdow WIN32
     src/app/win32/main.cpp
     src/app/win32/crash_log.cpp
+    src/app/win32/instances.cpp
     src/app/win32/main_window.cpp
     src/app/win32/text_view.cpp
     src/app/win32/markdow.rc)

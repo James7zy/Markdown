@@ -2,6 +2,7 @@
 //   markdow.exe [file]                     open file (if given)
 //   markdow.exe --self-test SCRIPT LOG     run a scripted GUI smoke test and exit (0 = pass)
 #include "app/win32/crash_log.hpp"
+#include "app/win32/instances.hpp"
 #include "app/win32/main_window.hpp"
 #include "platform/win32/win_path.hpp"
 
@@ -9,6 +10,7 @@
 #include <shellapi.h>
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -27,15 +29,25 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
       : markdow::platform::local_data_directory();
   markdow::app::install_crash_log(local);
   markdow::app::MainWindow win;
+  // Held until our window knows the file and can answer for it (ADR-0015).
+  std::optional<markdow::app::OpenLock> lock;
+  if (!self_test && !args.empty()) {
+    const auto full = markdow::platform::win32::full_path(args[0]);
+    if (!full.empty()) args[0] = full;
+    lock.emplace();
+    if (markdow::app::hand_over(args[0])) return 0;
+    win.expect_file(args[0]);
+  }
   if (self_test) win.use_test_settings();
   if (!win.create(inst, self_test ? SW_SHOWNOACTIVATE : show)) {
     ::MessageBoxW(nullptr, L"无法创建窗口（Direct2D 初始化失败）。", L"markdow", MB_ICONERROR);
     return 1;
   }
+  lock.reset();
   if (self_test) {
     win.run_self_test(args[1], args[2], local);
   } else {
-    if (!args.empty()) win.open_path(args[0]);
+    if (!args.empty()) win.open_expected();
     win.start_recovery(local);
   }
   MSG msg;

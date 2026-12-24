@@ -1,0 +1,44 @@
+// One process per window (ADR-0015): before a file is opened, the other windows are asked whether they have it.
+#pragma once
+#include <windows.h>
+
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "platform/platform.hpp"
+
+namespace markdow::app {
+
+inline constexpr wchar_t kWindowClass[] = L"markdow.main";
+
+struct FileRequest {
+  bool take = false;           // false: do you have this file? true: are you blank, and will you open it?
+  platform::FileVersion disk;  // only the identity is sent
+  uint64_t deadline = 0;       // GetTickCount64(): afterwards nobody waits for the answer
+  std::wstring path;           // absolute
+};
+inline constexpr ULONG_PTR kFileRequest = 0x314B444D;  // "MDK1"
+std::vector<char> pack_request(const FileRequest& request);
+// Any program can send one: nothing unless it is well formed, in time and names an absolute path.
+std::optional<FileRequest> parse_request(const COPYDATASTRUCT& data);
+
+// Held from asking until a window knows the file, so that two processes cannot both be told "no".
+class OpenLock {
+ public:
+  OpenLock();  // waits at most 5 s, then goes on without it
+  ~OpenLock();
+  OpenLock(const OpenLock&) = delete;
+  OpenLock& operator=(const OpenLock&) = delete;
+
+ private:
+  HANDLE mutex_;
+  bool held_ = false;
+};
+
+// True when another window has the file and came to the front, or was blank and opens it now.
+bool hand_over(const std::wstring& path);
+// Another markdow.exe for this file.
+bool start_with(const std::wstring& path);
+
+}  // namespace markdow::app
