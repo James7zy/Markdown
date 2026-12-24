@@ -415,7 +415,9 @@ EditResult Editor::indent(bool more) {
       if (out.size() > kMaxPasteBytes) return EditResult::Rejected;
       const uint64_t here = base + place;
       const auto shift = [&](uint64_t old, uint64_t& now) {
-        if (more && (old > here || (old == here && !(selected && old == from)))) now += kLevel.size();
+        // At that very place: a selection from the line's start grows, any other keeps what it had.
+        const bool stays = selected && (old == to || place == at);
+        if (more && (old > here || (old == here && !stays))) now += kLevel.size();
         if (!more && old > here) now -= std::min<uint64_t>(old - here, removed);
       };
       shift(anchor_, anchor);

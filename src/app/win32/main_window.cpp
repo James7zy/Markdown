@@ -1049,7 +1049,7 @@ void MainWindow::on_char(wchar_t ch) {
     after_edit();
     return;
   } else if (ch == L'\t' || ch >= 0x20) {
-    if (ch == 0x7F) return;
+    if (ch == 0x7F || (ch == L'\t' && key_down(VK_CONTROL))) return;  // Ctrl+Backspace, Ctrl+I
     units = {static_cast<char16_t>(ch)};
   } else {
     return;  // control characters (backspace is handled on WM_KEYDOWN; Ctrl shortcuts by accelerators)
