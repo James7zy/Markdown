@@ -2697,7 +2697,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     const size_t failures_before = static_cast<size_t>(failures);
     // These steps look at one worker's progress, and colours still due would take its place. Not while other work is
     // under way: then the step is about interrupting it.
-    if ((cmd == "begin-find" || cmd == "begin-replace" || cmd == "begin-reading" || cmd == "begin-outline") &&
+    if ((cmd == "begin-find" || cmd == "begin-replace" || cmd == "begin-reading" || cmd == "begin-outline" ||
+         cmd == "expect-markdown") &&
         !reading_pending_ && !find_timer_)
       settle_styles();
     if (cmd == "raise-exception") {
