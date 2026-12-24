@@ -639,6 +639,8 @@ TEST(enter_looks_at_the_first_kilobyte_only) {
   check_enter(blanks(1022) + ">- a|", blanks(1022) + ">- a\n|");
   check_enter(blanks(1018) + "- [x] a|", blanks(1018) + "- [x] a\n" + blanks(1018) + "- [ ] |");
   check_enter(blanks(1019) + "- [x] a|", blanks(1019) + "- [x] a\n|");
+  check_enter(blanks(1023) + ">123456789. a|", blanks(1023) + ">123456789. a\n|");
+  check_enter(blanks(1020) + "- -" + blanks(16) + "-|", blanks(1020) + "- -" + blanks(16) + "-\n|");
   check_enter(blanks(1020) + "- - -|", blanks(1020) + "- - -\n|");
   check_enter(blanks(1013) + "123456789. a|", blanks(1013) + "123456789. a\n" + blanks(1013) + "123456790. |");
   check_enter(blanks(1014) + "123456789. a|", blanks(1014) + "123456789. a\n|");
