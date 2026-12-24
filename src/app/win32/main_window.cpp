@@ -3690,7 +3690,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (kind == "short") data.cbData = 34;
       if (kind == "none") data = {kFileRequest, 0, nullptr};
       if (kind == "magic") data.dwData ^= 1;
-      if (kind == "kind") bytes[0] = 2;
+      if (kind == "kind") bytes[0] = 2;  // for a window that has the file: it may not count as the other question
       if (::SendMessageW(hwnd_, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data)) || !expected_path_.empty()) fail("it was taken");
     } else if (cmd == "expect-windows") {  // of all processes, within 15 s
       size_t shown = 0;
@@ -3708,6 +3708,14 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       const auto there = [&] { return std::filesystem::exists(std::filesystem::path(to_wide(arg))); };
       for (const auto start = ::GetTickCount64(); !there() && ::GetTickCount64() - start < 40000;) pump(50);
       if (!there()) fail("it never came");
+    } else if (cmd == "enable") {  // "0": as while one of our dialogs is open
+      ::EnableWindow(hwnd_, arg == "1");
+    } else if (cmd == "open-find") {
+      cmd_find_dialog();
+      if (!find_dlg_) fail("no dialog");
+    } else if (cmd == "close-find") {
+      ::SendDlgItemMessageW(find_dlg_, IDCANCEL, BM_CLICK, 0, 0);
+      if (find_dlg_) fail("still open");
     } else if (cmd == "hang") {  // answer nobody
       log.flush();
       ::Sleep(static_cast<DWORD>(std::stoul(arg)));
