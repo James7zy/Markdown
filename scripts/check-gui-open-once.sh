@@ -1,53 +1,9 @@
 #!/usr/bin/env bash
 # MKD-79a: a file that is open somewhere is not opened again. The second process is started as Explorer does it.
 set -euo pipefail
-EXE=$(realpath "$EXE")  # one start is from another directory
-work=$(mktemp -d "$WINEPREFIX/drive_c/markdow-once.XXXXXX")
-APPS=()
-kill_all() {  # Wine's taskkill ends one process of that name at a time; at most 60
-  for _ in $(seq 60); do "$WINE" taskkill /f /im "$(basename "$EXE")" >/dev/null 2>&1 || break; done
-}
-cleanup() {
-  kill_all
-  for p in ${APPS[@]+"${APPS[@]}"}; do kill "$p" 2>/dev/null || true; done
-  wait 2>/dev/null || true
-  rm -rf "$work"
-}
-trap cleanup EXIT
-dir="C:/$(basename "$work")"
-win="C:\\$(basename "$work")"
-esc="C:\\\\$(basename "$work")\\\\文档"  # in a step
-fail() { echo "FAIL: open once: $1" >&2; [[ -f "$work/a.log" ]] && grep -v '^ok' "$work/a.log" >&2; exit 1; }
-mkdir "$work/文档"
+name="open once"
+source scripts/gui-windows.sh
 fresh() { head -c 3000000 /dev/zero | tr '\0' a > "$work/文档/big.md"; printf '甲' > "$work/文档/甲 a.md"; printf '乙' > "$work/文档/b.md"; ln -f "$work/文档/甲 a.md" "$work/文档/hard.md"; rm -f "$work"/done*; }
-
-first() {  # <steps>: the window that is there before
-  fresh
-  printf '%s\n' "$@" > "$work/a.txt"
-  : > "$work/a.log"
-  timeout 90 "$WINE" "$EXE" --self-test "$dir/a.txt" "$dir/a.log" >/dev/null 2>&1 &
-  FIRST=$!
-  APPS+=("$FIRST")
-  for _ in $(seq 80); do grep -q '^ok   pause 1$' "$work/a.log" && return; sleep 0.25; done
-  fail "the first window did not get ready"
-}
-first_passes() {
-  touch "$work/done"
-  wait "$FIRST" || true
-  grep -q '^PASS: ' "$work/a.log" || fail "$1"
-  echo "ok   $1"
-}
-returns() {  # <file>: a second start that ends by itself, with success
-  local rc=0
-  timeout 15 "$WINE" "$EXE" "$1" >/dev/null 2>&1 || rc=$?
-  [[ $rc == 0 ]] || fail "a second start with $1 ended with $rc"
-}
-stays() { "$WINE" "$EXE" "$1" >/dev/null 2>&1 & APPS+=($!); }
-close_others() {  # also those that a window started; only in our own prefix
-  kill_all
-  wait 2>/dev/null || true
-  APPS=()
-}
 
 first "open $dir/文档/甲 a.md" "type x" "key shift+left" "show-window min" "pause 1" "await-file $dir/done1" "expect-foreground" \
   "expect-windows 1" "expect-text x甲" "expect-caret 0" "expect-selection x" "expect-dirty 1" "cmd save" "pause 1" "await-file $dir/done" "expect-windows 1" "expect-text x甲"
@@ -129,7 +85,7 @@ first "new" "request take 0 relative.md" \
   "bad-request late $esc\\\\b.md" "bad-request relative $esc\\\\b.md" "bad-request embedded $esc\\\\b.md" \
   "bad-request unterminated $esc\\\\b.md" "bad-request odd $esc\\\\b.md" "bad-request short $esc\\\\b.md" \
   "bad-request none $esc\\\\b.md" "bad-request magic $esc\\\\b.md" "bad-request quote $esc\\\\b\".md" \
-  "request have 0 $esc\\\\b.md" "request take 1 $esc\\\\b.md" "request take 0 $esc\\\\甲 a.md" \
+  "request have 0 $esc\\\\b.md" "request take 1 $esc\\\\b.md" "request take 0 $esc\\\\甲 a.md" "request only 1 $esc\\\\b.md" "request only 0 $esc\\\\甲 a.md" \
   "request have 1 $esc\\\\b.md" "await-text 乙" "request have 1 $esc\\\\b.md" "request take 0 $esc\\\\甲 a.md" \
   "request have 0 $esc\\\\甲 a.md" "bad-request kind $esc\\\\b.md" "pause 1" "await-file $dir/done"
 first_passes "malformed requests are ignored"
