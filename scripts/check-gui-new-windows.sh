@@ -22,7 +22,7 @@ mkdir "$work/文档"
 fresh() {
   printf '甲' > "$work/文档/a.md"
   printf '乙' > "$work/文档/b.md"
-  printf '[乙](b.md) [丙](c%%20c.md#丙) [己](links.md#尾)\n\n# 尾' > "$work/文档/links.md"
+  printf '[乙](b.md) [丙](c%%20c.md#丙) [己](links.md#尾) [辛](hard.md)\n\n# 尾' > "$work/文档/links.md"
   printf '# 头\n\n# 丙\n' > "$work/文档/c c.md"
   printf '[乙](b.md)' > "$work/文档/one.md"
   seq 400 > "$work/文档/long.md"
@@ -111,8 +111,17 @@ stays "$win\\文档\\b.md"
 first_passes "a link to a file that another window has leads there, others open here"
 close_others
 
+# A hard link is refused, also when another window has its file: nobody is asked before that check.
+first "open $dir/文档/links.md" "reading" "pause 1" "await-title a.md - markdow" "show-window min" "show-window normal" "ctrl-click 辛" \
+  "expect-message 无法打开链接" "pause 300" "expect-foreground" "await-file $dir/done"
+ln "$work/文档/a.md" "$work/文档/hard.md"
+stays "$win\\文档\\a.md"
+first_passes "a refused link leads nowhere"
+rm "$work/文档/hard.md"
+close_others
+
 # Enter follows the link and nothing more: its character must not reach the document that comes (0.1.7 put a line there).
-for held in "" " held"; do
+for held in "" " held" " twice"; do
   first "open $dir/文档/one.md" "reading" "enter$held" "pause 500" "expect-title b.md - 阅读模式 - markdow" "expect-dirty 0" "expect-text 乙" \
     "reading" "enter" "expect-dirty 1" "pause 1" "await-file $dir/done"
   first_passes "Enter on a link changes no document$held"

@@ -2899,6 +2899,12 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       test_mods_ = arg == "shift" ? 2 : 0;
       ::PostMessageW(hwnd_, WM_KEYDOWN, VK_RETURN, 0x001C0001);
       for (int i = arg == "held" ? 5 : 0; i > 0; --i) ::PostMessageW(hwnd_, WM_KEYDOWN, VK_RETURN, 0x401C0001);
+      if (arg == "twice") {  // pressed again at once, and typed on
+        ::PostMessageW(hwnd_, WM_KEYDOWN, VK_RETURN, 0x001C0001);
+        ::PostMessageW(hwnd_, WM_CHAR, L'y', 0);
+        ::PostMessageW(hwnd_, WM_KEYDOWN, VK_DELETE, 0x01530001);
+        ::PostMessageW(hwnd_, WM_COMMAND, ID_EDIT_CODE_BLOCK, 0);
+      }
       pump(30);
       test_mods_ = 0;
     } else if (cmd == "ime") {  // text that an input method commits
