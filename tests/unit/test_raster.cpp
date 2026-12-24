@@ -210,11 +210,12 @@ TEST(clipboard_bitmap_keeps_its_colours_and_rows) {
   CHECK(png.has_value());
   if (!png) return;
   std::vector<uint32_t> out(6);
-  CHECK(win32::decode_picture(*png, {2, 3}, out));
+  CHECK(win32::decode_picture(Raster::Png, *png, {2, 3}, out));
   for (size_t i = 0; i < 6; ++i) CHECK_EQ(out[i], pixels[i] | 0xff000000);
   auto torn = *png;
   torn[torn.find("IDAT") + 4] = '\xff';  // the head of the compressed data: the framing stays sound
   CHECK(inspect_raster(Raster::Png, torn).has_value());
-  CHECK(!win32::decode_picture(torn, {2, 3}, out));
+  CHECK(!win32::decode_picture(Raster::Png, torn, {2, 3}, out));
+  CHECK(win32::sound_picture(*png) && !win32::sound_picture(torn) && !win32::sound_picture("MKD"));
 }
 #endif

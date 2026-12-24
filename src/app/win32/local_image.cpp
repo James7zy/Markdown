@@ -128,13 +128,29 @@ std::expected<std::string, md::ResourceError> encode_png(HBITMAP bitmap) try {
   return std::unexpected(E::NoMemory);
 }
 
-bool decode_picture(std::span<const char> png, md::Extent size, std::span<uint32_t> out) {
-  return LocalImage({}).decode(md::Raster::Png, png, size, out).has_value();
+bool decode_picture(md::Raster type, std::span<const char> bytes, md::Extent size, std::span<uint32_t> out) {
+  return LocalImage({}).decode(type, bytes, size, out).has_value();
+}
+
+namespace {
+bool fits(uint64_t w, uint64_t h) {
+  constexpr md::ImageLimits limits{};
+  return w <= limits.side && h <= limits.side && w * h <= limits.pixels;
+}
+}  // namespace
+
+bool sound_picture(std::span<const char> bytes) {
+  for (const auto type : {md::Raster::Png, md::Raster::Jpeg}) {
+    const auto size = md::inspect_raster(type, bytes);
+    if (!size) continue;
+    if (!fits(size->width, size->height)) return true;
+    std::vector<uint32_t> pixels(size_t(size->width) * size->height);
+    return decode_picture(type, bytes, *size, pixels);
+  }
+  return false;
 }
 
 std::expected<std::string, md::ResourceError> clipboard_png() try {
-  constexpr md::ImageLimits limits{};
-  const auto fits = [&](uint64_t w, uint64_t h) { return w <= limits.side && h <= limits.side && w * h <= limits.pixels; };
   static const UINT png = ::RegisterClipboardFormatW(L"PNG");
   if (HANDLE h = ::GetClipboardData(png)) {
     const size_t size = ::GlobalSize(h);
@@ -143,12 +159,7 @@ std::expected<std::string, md::ResourceError> clipboard_png() try {
       std::string_view all(p, size);
       const auto end = all.rfind("IEND");
       if (end != all.npos && size - end >= 8) all = all.substr(0, end + 8);
-      const auto measured = md::inspect_raster(md::Raster::Png, all);
-      bool good = measured.has_value();
-      if (good && fits(measured->width, measured->height)) {  // a larger one is refused later, with the reason
-        std::vector<uint32_t> pixels(size_t(measured->width) * measured->height);
-        good = decode_picture(all, *measured, pixels);
-      }
+      const bool good = sound_picture(all);
       std::string bytes(good ? all : std::string_view{});
       ::GlobalUnlock(h);
       if (good) return bytes;

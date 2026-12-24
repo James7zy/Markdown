@@ -3,6 +3,7 @@
 #include "app/win32/text_view.hpp"
 
 #include <commdlg.h>
+#include <shellapi.h>
 
 #include <memory>
 #include <string>
@@ -82,7 +83,11 @@ class MainWindow {
   void cmd_copy(bool cut);
   void cmd_paste();
   std::string image_name() const;
-  void insert_image(std::span<const char> bytes, const std::string& name, const std::string& alt);
+  bool place_for_images();
+  std::expected<std::string, std::wstring> store_link(std::span<const char> bytes, const std::string& name,
+                                                      const std::string& alt);
+  void insert_image_files(const std::vector<std::wstring>& files, std::optional<POINT> at = std::nullopt);
+  void on_drop(HDROP drop);
   void cmd_find_dialog(bool replace = false);
   static UINT_PTR CALLBACK search_hook(HWND dialog, UINT m, WPARAM w, LPARAM l);
   void cmd_find_next(bool forward, std::optional<std::string_view> replacement = {}, bool all = false);

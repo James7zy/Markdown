@@ -820,12 +820,9 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       return 0;
     }
-    case WM_DROPFILES: {
-      wchar_t path[32768];
-      if (::DragQueryFileW(reinterpret_cast<HDROP>(w), 0, path, 32768)) open_path(path);
-      ::DragFinish(reinterpret_cast<HDROP>(w));
+    case WM_DROPFILES:
+      on_drop(reinterpret_cast<HDROP>(w));
       return 0;
-    }
     case WM_COMMAND:
       on_command(LOWORD(w));
       return 0;
@@ -1633,7 +1630,7 @@ void MainWindow::cmd_copy(bool cut) {
   }
 }
 
-constexpr wchar_t kImageLimit[] = L"图片超过上限（文件 8 MiB、每边 8192 像素、共约 839 万像素），没有插入。";
+constexpr wchar_t kImageLimit[] = L"图片超过上限（文件 8 MiB、每边 8192 像素、共约 839 万像素）";
 
 std::string MainWindow::image_name() const {
   SYSTEMTIME t;
@@ -1643,31 +1640,105 @@ std::string MainWindow::image_name() const {
   return name;
 }
 
-// The file stays when the edit is undone: it is the user's from now on.
-void MainWindow::insert_image(std::span<const char> bytes, const std::string& name, const std::string& alt) {
-  if (path_.empty()) {
-    message(L"图片保存在文档所在的文件夹中，请先保存文档。", MB_ICONINFORMATION);
-    if (!save_as() || path_.empty()) return;
-  }
-  const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
+// Pictures live beside the document, so it needs a place first. False: the user gave none.
+bool MainWindow::place_for_images() {
+  if (!path_.empty()) return true;
+  message(L"图片保存在文档所在的文件夹中，请先保存文档。", MB_ICONINFORMATION);
+  return save_as() && !path_.empty();
+}
+
+// The link to a new file, or why there is none. The file stays when the edit is undone: it is the user's from now on.
+std::expected<std::string, std::wstring> MainWindow::store_link(std::span<const char> bytes, const std::string& name,
+                                                                const std::string& alt) {
   const auto stored = store_image(to_utf8(path_), name, bytes);
-  ::SetCursor(old);
-  if (stored) {
-    editor_->insert(image_link(alt, *stored));
+  if (stored) return image_link(alt, *stored);
+  const std::wstring detail = to_wide(stored.error().detail);
+  switch (stored.error().error) {
+    case StoreError::Limit: return std::unexpected(kImageLimit);
+    case StoreError::Directory: return std::unexpected(L"无法在文档所在的文件夹中使用 assets 文件夹");
+    case StoreError::Write: return std::unexpected(L"无法写入图片" + (detail.empty() ? L"" : L"（" + detail + L"）"));
+    case StoreError::Unreadable:
+      return std::unexpected(L"此位置的图片无法在阅读模式中打开（例如网络位置，或 assets 是链接）");
+    case StoreError::Kept: return std::unexpected(L"图片已存为 " + detail + L"，但无法读回核对，没有插入链接");
+    case StoreError::Format: break;
+  }
+  return std::unexpected(L"不是可用的 PNG 或 JPEG 图片");
+}
+
+// Copies the files; `at`: where they were dropped, in client pixels, instead of the selection.
+void MainWindow::insert_image_files(const std::vector<std::wstring>& files, std::optional<POINT> at) {
+  if (files.size() > 100) {
+    message(L"一次最多插入 100 个图片文件，没有插入。");
     return;
   }
-  const std::wstring detail = stored.error().detail.empty() ? L"" : L"\n" + to_wide(stored.error().detail);
-  switch (stored.error().error) {
-    case StoreError::Format: message(L"这不是可用的 PNG 或 JPEG 图片，没有插入。"); break;
-    case StoreError::Limit: message(kImageLimit); break;
-    case StoreError::Directory: message(L"无法在文档所在的文件夹中使用 assets 文件夹，没有插入图片。"); break;
-    case StoreError::Write: message(L"无法写入图片，没有插入。" + detail); break;
-    case StoreError::Unreadable:
-      message(L"此位置的图片无法在阅读模式中打开（例如网络位置，或 assets 是链接），没有插入。");
-      break;
-    case StoreError::Kept:
-      message(L"图片已存为 " + to_wide(stored.error().detail) + L"，但无法读回核对，没有插入链接。");
-      break;
+  // The place in the text, before a dialog can move or resize anything.
+  std::optional<uint64_t> offset;
+  if (at && view_.status_at(at->x, at->y) == TextView::StatusPart::None) offset = view_.offset_at_point(at->x, at->y);
+  else if (at) offset = editor_->caret();
+  if (!place_for_images()) return;
+  std::string links;
+  std::wstring failures;
+  size_t failed = 0;
+  const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
+  for (const auto& file : files) {
+    const std::filesystem::path path(file);
+    const std::string name = to_utf8(path.stem().wstring());
+    std::expected<std::string, std::wstring> link = std::unexpected(L"无法读取");
+    if (const auto source = platform::open_file_source(to_utf8(file))) {
+      if (source->size() > md::ImageLimits{}.bytes) {
+        link = std::unexpected(kImageLimit);
+      } else if (std::string bytes(static_cast<size_t>(source->size()), '\0'); source->read_at(0, bytes)) {
+        if (win32::sound_picture(bytes)) link = store_link(bytes, name, name);
+        else link = std::unexpected(L"不是可用的 PNG 或 JPEG 图片");
+      }
+    }
+    if (link) {
+      links += (links.empty() ? "" : " ") + *link;
+    } else if (++failed <= 10) {
+      failures += L"\n" + path.filename().wstring() + L"：" + link.error();
+    }
+  }
+  ::SetCursor(old);
+  if (!links.empty()) {
+    if (offset) editor_->set_caret(*offset, false);
+    if (editor_->insert(links) == EditResult::Rejected) message(L"无法插入图片链接；图片已在 assets 文件夹中。");
+  }
+  if (failed > 10) failures += L"\n……";
+  if (failed) message(L"有 " + std::to_wstring(failed) + L" 个文件没有插入：" + failures);
+}
+
+namespace {
+std::vector<std::wstring> files_of(HDROP drop) {
+  std::vector<std::wstring> files(::DragQueryFileW(drop, 0xffffffff, nullptr, 0));
+  for (UINT i = 0; i < files.size(); ++i) {
+    files[i].resize(::DragQueryFileW(drop, i, nullptr, 0) + 1);
+    files[i].resize(::DragQueryFileW(drop, i, files[i].data(), static_cast<UINT>(files[i].size())));
+  }
+  return files;
+}
+
+bool is_image(const std::wstring& file) {
+  const std::wstring ext = std::filesystem::path(file).extension().wstring();
+  for (const wchar_t* known : {L".png", L".jpg", L".jpeg"})
+    if (::CompareStringOrdinal(ext.c_str(), -1, known, -1, TRUE) == CSTR_EQUAL) return true;
+  return false;
+}
+}  // namespace
+
+void MainWindow::on_drop(HDROP drop) {
+  const auto files = files_of(drop);
+  POINT at{};
+  ::DragQueryPoint(drop, &at);
+  ::DragFinish(drop);
+  const auto document = std::find_if_not(files.begin(), files.end(), is_image);
+  if (document != files.end()) {
+    open_path(*document);
+  } else if (opening_ || reading_) {
+    ::MessageBeep(MB_ICONWARNING);
+  } else if (!files.empty()) {
+    cancel_find();
+    insert_image_files(files, at);
+    after_edit();
   }
 }
 
@@ -1688,7 +1759,12 @@ void MainWindow::cmd_paste() {
     }
   }
   std::expected<std::string, md::ResourceError> image = std::unexpected(md::ResourceError::Unavailable);
-  if (text.empty() && !too_big) {  // text comes first
+  std::vector<std::wstring> files;
+  if (text.empty() && !too_big) {  // text comes first, then files
+    if (HANDLE h = ::GetClipboardData(CF_HDROP)) files = files_of(static_cast<HDROP>(h));
+    if (!std::ranges::all_of(files, is_image)) files.clear();
+  }
+  if (text.empty() && !too_big && files.empty()) {
     const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
     image = win32::clipboard_png();
     ::SetCursor(old);
@@ -1698,11 +1774,20 @@ void MainWindow::cmd_paste() {
     message(L"粘贴内容超过 64 MiB，已拒绝。");
     return;
   }
-  if (image) {
-    insert_image(*image, quiet_ ? "image" : image_name(), "图片");
+  if (!files.empty()) {
+    insert_image_files(files);
     return;
   }
-  if (image.error() == md::ResourceError::Limit) message(kImageLimit);
+  if (image) {
+    if (!place_for_images()) return;
+    const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
+    const auto link = store_link(*image, quiet_ ? "image" : image_name(), "图片");
+    ::SetCursor(old);
+    if (link) editor_->insert(*link);
+    else message(L"没有插入图片：" + link.error() + L"。");
+    return;
+  }
+  if (image.error() == md::ResourceError::Limit) message(L"没有插入图片：" + std::wstring(kImageLimit) + L"。");
   else if (image.error() != md::ResourceError::Unavailable) message(L"无法读取剪贴板中的图片。");
   if (text.empty()) return;
   if (editor_->insert(text) == EditResult::Rejected) message(L"粘贴内容超过 64 MiB，已拒绝。");
