@@ -43,6 +43,8 @@ CASE
 cat >"$work/second.txt" <<CASE
 open $dir/文档/笔记.md
 expect-numbers none
+expect-format [x]|dim
+expect-format 乙|plain
 menu-item 恢复默认设置(&F)
 expect-numbers *1|2
 expect-no-settings
@@ -64,4 +66,4 @@ rc=0
 run_case second || rc=$?
 test "$rc" = 1
 grep -q '^FAIL expect-numbers \*1|3 ::' "$work/result.log"
-echo 'PASS: list, indent, pair, code block, dropped picture, line numbers, settings over a restart and negative control'
+echo 'PASS: colours, list, indent, pair, code block, dropped picture, line numbers, settings over a restart and negative control'
