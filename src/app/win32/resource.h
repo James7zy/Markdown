@@ -33,4 +33,6 @@
 #define ID_VIEW_DEFAULTS 1211
 #define ID_VIEW_SPACING 1212  // to 1215, in the order of kSpacings
 #define ID_VIEW_WIDTH 1216  // to 1219, in the order of kReadingWidths
+#define ID_VIEW_SOURCE_FONT 1220
+#define ID_VIEW_READING_FONT 1221
 #define ID_HELP_ABOUT 1301

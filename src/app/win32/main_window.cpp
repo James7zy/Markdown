@@ -2759,6 +2759,27 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         if (state == UINT(-1) || ((state & MF_CHECKED) != 0) != (arg == names[spacing][i]))
           fail(std::string("wrong mark at ") + names[spacing][i]);
       }
+    } else if (cmd == "source-font" || cmd == "reading-font") {  // the name chosen in the dialog, or nothing: cancelled
+      quiet_font_ = to_wide(arg);
+      ::SendMessageW(hwnd_, WM_COMMAND, cmd == "source-font" ? ID_VIEW_SOURCE_FONT : ID_VIEW_READING_FONT, 0);
+    } else if (cmd == "expect-source-font" || cmd == "expect-reading-font") {  // chosen; "default": the first candidate again
+      const bool source = cmd == "expect-source-font";
+      const std::wstring& got = source ? view_.source_font() : view_.reading_font();
+      if (got != (arg == "default" ? view_.default_font(source) : to_wide(arg))) fail("font is " + to_utf8(got));
+    } else if (cmd == "expect-drawn-font") {  // "TEXT|FAMILY": as painted; "source" means the source font
+      pump(50);
+      const auto bar = arg.find('|');
+      const std::string shown = displayed().buffer().read(0, displayed().buffer().size());
+      const auto got = view_.drawn_family(shown.find(arg.substr(0, bar)));
+      const std::string want = arg.substr(bar + 1);
+      if (got.empty() || got != (want == "source" ? view_.source_font() : to_wide(want))) fail("drawn with " + to_utf8(got));
+    } else if (cmd == "expect-stored-font") {  // "NAME FAMILY" or "NAME none"
+      const auto space = arg.find(' ');
+      wchar_t text[256] = {};
+      DWORD size = sizeof text;
+      const bool found = ::RegGetValueW(HKEY_CURRENT_USER, settings_key_, to_wide(arg.substr(0, space)).c_str(), RRF_RT_REG_SZ,
+                                        nullptr, text, &size) == ERROR_SUCCESS;
+      if ((found ? to_utf8(text) : "none") != arg.substr(space + 1)) fail("stored: " + to_utf8(text));
     } else if (cmd == "keep-pitch") {  // the distance of the first two painted lines
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       pump(50);

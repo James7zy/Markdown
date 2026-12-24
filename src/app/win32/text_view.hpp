@@ -119,6 +119,14 @@ class TextView {
   float painted_left() const { return painted_left_; }  // self-test
   float text_width() const { return layout_width(); }  // self-test
   float char_width() const { return char_width_; }  // self-test
+  // A family name, or "" for the default one. False and unchanged if it is not installed, or not of fixed pitch.
+  bool set_source_font(const std::wstring& family);
+  bool set_reading_font(const std::wstring& family);
+  const std::wstring& source_font() const { return font_family_; }
+  const std::wstring& reading_font() const { return prose_family_; }
+  const std::wstring& default_font(bool source) const { return source ? default_family_ : default_prose_; }  // self-test
+  std::wstring family_of(const LOGFONTW& font) const;  // "" if DirectWrite does not have it
+  std::wstring drawn_family(uint64_t offset) const;  // self-test: in the last painted layouts
   float default_font_size() const { return default_font_size_; }
   // False where DirectWrite hit testing is unavailable (Wine 9 stubs it): positions are then estimated on a
   // monospace grid, soft wrap is off and vertical moves go by logical line.
@@ -223,7 +231,7 @@ class TextView {
   std::vector<Com<ID2D1Bitmap>> bitmaps_;  // made on first paint, per device
   std::vector<Drawn> drawn_;
   Com<IDWriteTextFormat> format_, status_format_, reading_format_;
-  std::wstring font_family_, prose_family_;
+  std::wstring font_family_, prose_family_, default_family_, default_prose_;
   bool reading_ = false;
   std::span<const md::StyleRun> runs_;
   std::wstring badge_ = L"源码", last_status_;

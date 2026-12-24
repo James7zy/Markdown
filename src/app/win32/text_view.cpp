@@ -53,8 +53,8 @@ bool TextView::init(HWND hwnd) {
   // First installed candidate; DirectWrite's system fallback supplies CJK glyphs (Microsoft YaHei on Windows).
   Com<IDWriteFontCollection> fonts;
   dw_->GetSystemFontCollection(fonts.put(), FALSE);
-  font_family_ = first_installed(fonts.p, kFontCandidates);
-  prose_family_ = first_installed(fonts.p, kProseCandidates);
+  font_family_ = default_family_ = first_installed(fonts.p, kFontCandidates);
+  prose_family_ = default_prose_ = first_installed(fonts.p, kProseCandidates);
   dpi_ = ::GetDpiForWindow(hwnd);
   if (!zoom(0)) return false;
   return true;
@@ -78,6 +78,22 @@ void TextView::set_reading_width(int characters) {
   reading_columns_ = characters;
   visible_.clear();
   keep_first(first);
+}
+
+bool TextView::set_source_font(const std::wstring&) { return false; }
+
+bool TextView::set_reading_font(const std::wstring&) { return false; }
+
+std::wstring TextView::family_of(const LOGFONTW&) const { return {}; }
+
+std::wstring TextView::drawn_family(uint64_t offset) const {
+  for (const auto& l : visible_) {
+    WCHAR family[128] = {};
+    if (offset < l.start || offset >= l.shown_end || !l.layout) continue;
+    l.layout->GetFontFamilyName(unit_at(l, offset), family, static_cast<UINT32>(std::size(family)));
+    return family;
+  }
+  return {};
 }
 
 bool TextView::set_font_size(float size) {

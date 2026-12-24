@@ -1603,6 +1603,63 @@ wrap-anyway 0
 cmd defaults
 # End MKD-78b
 
+# MKD-78c fonts: the names stand for a choice in the system's font dialog
+answer no
+new
+cmd defaults
+type 甲 abc\n\n`码 code`\n\n末
+expect-source-font default
+expect-reading-font default
+keep-pitch
+source-font DejaVu Sans Mono
+expect-source-font DejaVu Sans Mono
+expect-drawn-font abc|DejaVu Sans Mono
+expect-stored-font SourceFont DejaVu Sans Mono
+expect-numbers 1|2|3|4|*5
+expect-dirty 1
+# Cancelled, not of fixed pitch, or unknown: nothing changes, and only a wrong choice is explained
+activate
+source-font
+expect-source-font DejaVu Sans Mono
+expect-no-message
+source-font DejaVu Sans
+expect-message 等宽
+expect-source-font DejaVu Sans Mono
+expect-stored-font SourceFont DejaVu Sans Mono
+activate
+# The reading font, and code in reading mode with the source font
+reading-font DejaVu Sans
+expect-reading-font DejaVu Sans
+expect-stored-font ReadingFont DejaVu Sans
+expect-no-message
+expect-drawn-font abc|DejaVu Sans Mono
+reading
+expect-drawn-font code|DejaVu Sans Mono
+cmd zoomin
+expect-drawn-font code|DejaVu Sans Mono
+cmd defaults
+expect-source-font default
+expect-reading-font default
+expect-drawn-font code|source
+expect-no-settings
+expect-mode reading
+reading
+expect-pitch 100
+expect-drawn-font abc|source
+expect-text 甲 abc\n\n`码 code`\n\n末
+# The text of the top row stays
+new
+wrap-anyway 1
+type-words 5000
+key ctrl+home
+scroll-rows 40
+source-font DejaVu Sans Mono
+expect-top-kept
+cmd defaults
+expect-top-kept
+wrap-anyway 0
+# End MKD-78c
+
 # MKD-73d theme and DPI: the theme comes from a private registry key through WM_SETTINGCHANGE; colours are read
 # back from the brushes of the last paint, and nothing here forces a repaint
 answer no

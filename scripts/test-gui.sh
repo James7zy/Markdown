@@ -224,15 +224,18 @@ run_settings() {  # <name> <steps...>: one process
   grep -q '^PASS: ' "$work/settings.log" || fail "settings, $1: $(grep -m3 '^FAIL' "$work/settings.log" | tr -d '\r' | tr '\n' ' ')"
 }
 run_settings "save" "cmd theme-dark" "cmd wrap" "cmd numbers" "cmd zoomin" "cmd zoomin" \
-  "cmd spacing-150" "cmd width-80" "keep-settings"
+  "cmd spacing-150" "cmd width-80" "source-font DejaVu Sans Mono" "reading-font DejaVu Sans" "keep-settings"
 run_settings "restart" "expect-no-flash" "expect-restyled 1" "expect-theme dark" "expect-menu-theme dark" "expect-menu-check wrap 0" \
-  "expect-menu-check numbers 0" "type a" "expect-numbers none" "expect-font-size 17" "cmd theme-light" \
+  "expect-menu-check numbers 0" "type a" "expect-numbers none" "expect-drawn-font a|DejaVu Sans Mono" "expect-font-size 17" "cmd theme-light" \
   "expect-menu-spacing 150" "expect-menu-width 80" "cmd wrap" "wrap-anyway 1" \
+  "expect-source-font DejaVu Sans Mono" "expect-reading-font DejaVu Sans" \
   "reading" "expect-text-box 80" "keep-settings"
 run_settings "restart after a change" "expect-restyled 1" "expect-theme light" "expect-font-size 17" "setting Theme 7" \
   "setting Wrap yes" "setting LineNumbers 2" "setting FontSize 500" \
-  "setting LineSpacing 130" "setting ReadingWidth 61" "keep-settings"
-run_settings "damaged values" "expect-menu-theme system" "expect-theme light" "expect-menu-check wrap 1" \
+  "setting LineSpacing 130" "setting ReadingWidth 61" \
+  "setting SourceFont DejaVu Sans" "setting ReadingFont No Such Font" "keep-settings"
+run_settings "damaged values" "type a" "expect-source-font default" "expect-reading-font default" \
+  "expect-stored-font ReadingFont No Such Font" "expect-menu-theme system" "expect-theme light" "expect-menu-check wrap 1" \
   "expect-menu-check numbers 1" "expect-font-size 15" "expect-menu-spacing 100" "expect-menu-width 0" "setting Theme 2" "setting FontSize 5" "setting LineNumbers 0" "keep-settings"
 run_settings "one damaged value" "expect-theme dark" "expect-font-size 15" "expect-menu-check numbers 0" "setting FontSize 73" \
   "setting-bytes Wrap" "keep-settings"
