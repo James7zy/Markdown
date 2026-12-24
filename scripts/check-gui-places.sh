@@ -15,47 +15,53 @@ mkdir "$work/文档/另一处"
 lines() { for i in $(seq "$1"); do printf '第 %s 行 😀 text\r\n' "$i"; done; }
 { printf '\xEF\xBB\xBF'; lines 300; } > "$work/文档/a.md"
 lines 200 > "$work/文档/另一处/a.md"
-{ head -c 9000 /dev/zero | tr '\0' 'w'; echo; lines 5; } > "$work/文档/wide.md"
+{ printf 'w %.0s' {1..4500}; echo; lines 5; } > "$work/文档/wide.md"
 lines 60000 > "$work/文档/big.md"  # over 1 MiB: opened in the background
 cp "$work/文档/a.md" "$work/before.md"
 
 run "nothing is stored before the first file" "cmd forget-places" "type x" "answer no" "expect-close 1"
 run "leaving a file" "expect-places 0" "open $d/a.md" "expect-caret 3" "expect-top-line 0" "goto 40" "key right" "key right" "key right" "scroll-to 150" "expect-close 1"
 # The caret is not on the first screen of either: opening must not scroll to it.
-run "back to caret and scroll place" "expect-places 1" "open $d/A.MD" "expect-top-line 150" "expect-caret-line 40 3" "expect-selection " "expect-dirty 0" \
+run "back to caret and scroll place" "expect-places 1" "open $d/A.MD" "expect-top-line 150" "expect-line-column 40 3" "expect-selection " "expect-dirty 0" \
   "goto 200" "scroll-to 20" "open $d/另一处/a.md" "expect-top-line 0" "expect-caret 0" "goto 7" "scroll-to 3" "expect-close 1"
-run "same name in two directories" "expect-places 2" "open $d/a.md" "expect-top-line 20" "expect-caret-line 200 0" \
-  "open $d/另一处/a.md" "expect-top-line 3" "expect-caret-line 7 0"
+run "same name in two directories" "expect-places 2" "open $d/a.md" "expect-top-line 20" "expect-line-column 200 0" \
+  "open $d/另一处/a.md" "expect-top-line 3" "expect-line-column 7 0"
 cmp "$work/before.md" "$work/文档/a.md" || fail "the file changed"
 
 run "rows of a wrapped line" "wrap-anyway 1" "open $d/wide.md" "expect-top-row 0" "scroll-rows 12" "expect-top-row 12" "expect-close 1"
 run "rows again" "wrap-anyway 1" "open $d/wide.md" "expect-top-line 0" "expect-top-row 12" "expect-caret 0"
 
 run "large file" "open $d/big.md" "goto 50000" "scroll-to 41000" "expect-close 1"
-run "large file again" "open $d/big.md" "expect-top-line 41000" "expect-caret-line 50000 0"
+run "large file again" "open $d/big.md" "expect-top-line 41000" "expect-line-column 50000 0"
 run "the user moved the preview" "begin-open $d/big.md" "expect-preview 第" "scroll-to 5" "await-open 1" "expect-top-line 5" "expect-caret 0"
 
 lines 30 > "$work/文档/a.md"
-run "a shorter file" "open $d/a.md" "expect-top-line 20" "expect-caret-line 31 0" "expect-dirty 0" "goto 25" "key right" "scroll-to 10" "expect-close 1"
+run "a shorter file" "open $d/a.md" "expect-top-line 20" "expect-line-column 31 0" "expect-dirty 0" "goto 25" "key right" "scroll-to 10" "expect-close 1"
 { lines 30; echo end; } > "$work/文档/a.md"
-run "a longer file" "open $d/a.md" "expect-top-line 10" "expect-caret-line 25 0" "expect-close 1"
+run "a longer file" "open $d/a.md" "expect-top-line 10" "expect-line-column 25 0" "expect-close 1"
 : > "$work/文档/a.md"
 run "an empty file" "open $d/a.md" "expect-caret 0" "expect-top-line 0" "expect-dirty 0"
 
 lines 300 > "$work/文档/a.md"
 run "changes thrown away" "open $d/a.md" "goto 100" "key right" "type xyz" "scroll-to 90" "answer no" "expect-close 1"
-run "only the line then" "open $d/a.md" "expect-top-line 90" "expect-caret-line 100 0" "key right" "type xyz" "scroll-to 80" "cmd save" "scroll-to 80" "expect-close 1"
-run "changes saved" "open $d/a.md" "expect-top-line 80" "expect-caret-line 100 4" "goto 5" "scroll-to 2" "type q" "answer cancel" "expect-close 0"
-run "a cancelled close stores nothing" "open $d/a.md" "expect-top-line 80" "expect-caret-line 100 4" "reading" "goto 110" "scroll-to 1" "expect-close 1"
-run "closed in reading mode: the source place" "open $d/a.md" "expect-top-line 80" "expect-caret-line 110 0"
+run "only the line then" "open $d/a.md" "expect-top-line 90" "expect-line-column 100 0" "key right" "type xyz" "scroll-to 80" "cmd save" "scroll-to 80" "expect-close 1"
+run "changes saved" "open $d/a.md" "expect-top-line 80" "expect-line-column 100 4" "goto 5" "scroll-to 2" "type q" "answer cancel" "expect-close 0"
+run "a cancelled close stores nothing" "open $d/a.md" "expect-top-line 80" "expect-line-column 100 4" "reading" "goto 110" "scroll-to 1" "expect-close 1"
+run "closed in reading mode: the source place" "open $d/a.md" "expect-top-line 80" "expect-line-column 110 0"
+
+run "logging off, but somebody refused" "open $d/a.md" "goto 120" "scroll-to 70" "expect-endsession 1" "end-session 0"
+run "logging off" "open $d/a.md" "expect-top-line 80" "expect-line-column 110 0" "goto 130" "scroll-to 60" "expect-endsession 1" "end-session 1"
+run "loading again after a change outside" "open $d/a.md" "expect-top-line 60" "expect-line-column 130 0" "answer yes" "external-replace $(printf 'x\\n%.0s' {1..100})" "activate" \
+  "expect-message 是否重新加载" "expect-top-line 60" "expect-line-column 101 0" "expect-dirty 0"
+lines 300 > "$work/文档/a.md"
 
 printf '[a](a.md)\n' > "$work/文档/link.md"
-run "a link starts at the top, and the page left is remembered" "open $d/link.md" "key right" "reading" "key enter" "expect-title a.md - markdow" "await-reading" "reading" \
+run "a link starts at the top, and the page left is remembered" "open $d/link.md" "key right" "reading" "enter" "await-reading" "expect-title a.md - 阅读模式 - markdow" "reading" \
   "expect-top-line 0" "expect-caret 0" "open $d/link.md" "expect-caret 1"
 
 run "damaged records" "damage-places" "open $d/a.md" "expect-top-line 0" "expect-caret 0" "open $d/link.md" "expect-caret 0"
 run "two hundred files" "cmd forget-places" "expect-places 0" "fill-places 200" "expect-places 200" "expect-place-used 1 1" "open $d/a.md" "goto 9" "expect-close 1"
-run "the oldest one is forgotten" "expect-places 200" "expect-place-used 1 0" "expect-place-used 2 1" "expect-place-used 200 1" "open $d/a.md" "expect-caret-line 9 0" \
+run "the oldest one is forgotten" "expect-places 200" "expect-place-used 1 0" "expect-place-used 2 1" "expect-place-used 200 1" "open $d/a.md" "expect-line-column 9 0" \
   "expect-close 1"
 run "used again" "expect-places 200" "expect-place-used 2 1"
 
@@ -64,7 +70,7 @@ stored=$("$WINE" reg query 'HKCU\Software\markdow-self-test\Places' 2>/dev/null 
 grep -qiE '\.md|文档|2E006D006400|2E6D64' <<< "$stored" && fail "a path is in the registry"
 run "forgotten on request, other settings stay" "setting FontSize 17" "keep-settings" "open $d/a.md" "goto 30" "cmd forget-places" "expect-message 已清除" "expect-places 0" \
   "expect-setting FontSize 17" "expect-close 1"
-run "and remembered from then on" "expect-places 1" "open $d/a.md" "expect-caret-line 30 0" "cmd defaults" "expect-places 1" "cmd forget-places"
+run "and remembered from then on" "expect-places 1" "open $d/a.md" "expect-line-column 30 0" "cmd defaults" "expect-places 1" "cmd forget-places"
 
 # As users start it: its own key.
 key='HKCU\Software\markdow\Places'
