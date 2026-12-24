@@ -55,7 +55,7 @@ class MainWindow {
   bool save_as();
   bool save_to(const std::wstring& path);
   bool load(const std::wstring& path);
-  bool adopt(const std::wstring& path, DocumentSource input);  // the shared end of a synchronous open
+  bool adopt(const std::wstring& path, DocumentSource input, bool return_to_place);  // the shared end of a synchronous open
   void go_to_heading(const std::string& anchor);  // of the reading view
   void open_linked(const std::string& relative, const std::string& anchor);
   Editor& displayed() { return preview_ ? *preview_ : reading_ ? *reading_ : *editor_; }
@@ -199,6 +199,7 @@ class MainWindow {
   std::wstring quiet_pick_;   // self-test: the context menu item to choose
   bool quiet_picked_ = false;
   const wchar_t* theme_key_ = L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";  // self-test: its own
+  const wchar_t* places_key_ = L"Software\\markdow\\Places";  // self-test: none, or its own
   const wchar_t* settings_key_ = L"Software\\markdow\\Settings";  // self-test: its own
   DWORD setting(const wchar_t* name, DWORD least, DWORD most, DWORD fallback) const;
   void save_setting(const wchar_t* name, std::optional<DWORD> value);  // nothing: back to the default
@@ -206,6 +207,8 @@ class MainWindow {
   void choose_theme(DWORD choice);
   int place_window(int show);  // before it is shown; how to show it
   void save_window() const;
+  void save_place() const;    // of the document, before the window shows another one or closes
+  bool go_to_saved_place();   // false: none is stored
   struct Evaded { RECT from, to; };
   std::optional<Evaded> evaded_;  // place_window() found another window at the stored place
   RECT start_rect_{};  // self-test: just before the window was first shown

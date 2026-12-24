@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "app/win32/local_image.hpp"
+#include "app/win32/places.hpp"
 #include "app/win32/resource.h"
 #include "app/win32/version.h"
 #include "buffer/piece_tree.hpp"
@@ -61,14 +62,15 @@ std::wstring file_name(const std::wstring& path) {
   return slash == std::wstring::npos ? path : path.substr(slash + 1);
 }
 
+std::wstring plain_path(const std::wstring& path) {  // absolute, and without the prefix for long ones
+  auto name = platform::win32::to_win_path(to_utf8(path));
+  if (name.starts_with(L"\\\\?\\UNC\\")) return L"\\\\" + name.substr(8);
+  if (name.starts_with(L"\\\\?\\")) return name.substr(4);
+  return name;
+}
+
 bool same_path(const std::wstring& a, const std::wstring& b) {
-  const auto full = [](const std::wstring& path) {
-    auto name = platform::win32::to_win_path(to_utf8(path));
-    if (name.starts_with(L"\\\\?\\UNC\\")) return L"\\\\" + name.substr(8);
-    if (name.starts_with(L"\\\\?\\")) return name.substr(4);
-    return name;
-  };
-  return ::CompareStringOrdinal(full(a).c_str(), -1, full(b).c_str(), -1, TRUE) == CSTR_EQUAL;
+  return ::CompareStringOrdinal(plain_path(a).c_str(), -1, plain_path(b).c_str(), -1, TRUE) == CSTR_EQUAL;
 }
 
 HMENU build_menu() {
@@ -79,6 +81,7 @@ HMENU build_menu() {
   ::AppendMenuW(file, MF_STRING, ID_FILE_RECOVER, L"恢复本地草稿(&R)…");
   ::AppendMenuW(file, MF_STRING, ID_FILE_SAVE, L"保存(&S)\tCtrl+S");
   ::AppendMenuW(file, MF_STRING, ID_FILE_SAVE_AS, L"另存为(&A)…\tCtrl+Shift+S");
+  ::AppendMenuW(file, MF_STRING, ID_FILE_FORGET, L"清除位置记录(&C)");
   ::AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
   ::AppendMenuW(file, MF_STRING, ID_FILE_EXIT, L"退出(&X)\tAlt+F4");
   HMENU edit = ::CreatePopupMenu();
@@ -350,6 +353,7 @@ SIZE initial_size(UINT dpi, SIZE work) {
 void MainWindow::use_test_settings() {
   theme_key_ = L"Software\\markdow-self-test\\Personalize";
   ::RegDeleteKeyW(HKEY_CURRENT_USER, theme_key_);
+  places_key_ = nullptr;
   settings_key_ = L"Software\\markdow-self-test\\Settings";  // kept: a second process may check what the first one saved
 }
 
@@ -567,6 +571,23 @@ void MainWindow::save_window() const {
   // Never moved: the place it evaded from, or two windows would wander off a step each time.
   if (evaded_ && ::EqualRect(&now.rect, &evaded_->to)) now.rect = evaded_->from;
   if (now.valid()) ::RegSetKeyValueW(HKEY_CURRENT_USER, settings_key_, L"Window", REG_BINARY, &now, sizeof now);
+}
+
+void MainWindow::save_place() const {
+  if (path_.empty() || !places_key_) return;
+  // Also under a reading view or a preview: the place in the source.
+  const uint64_t line = reading_ ? source_line_ : preview_ ? previous_line_ : view_.top_line();
+  const uint32_t row = reading_ ? source_row_ : preview_ ? previous_row_ : view_.top_row();
+  store_place(places_key_, plain_path(path_), place_of(*editor_, line, row, saved_disk_));
+}
+
+bool MainWindow::go_to_saved_place() {
+  const auto place = places_key_ ? stored_place(places_key_, plain_path(path_)) : std::nullopt;
+  if (!place) return false;
+  const ViewTop top = go_to_place(*editor_, *place, saved_disk_);
+  view_.scroll_to_line(top.line, top.row);
+  view_.reset_preferred_x();
+  return true;
 }
 
 LRESULT CALLBACK MainWindow::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -866,6 +887,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       if (confirm_discard()) {
         clear_drafts();
         save_window();
+        save_place();
         ::DestroyWindow(hwnd_);
       }
       return 0;
@@ -878,7 +900,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       return TRUE;
     case WM_ENDSESSION:
       if (w && end_session_revision_ == editor_->revision()) clear_drafts();
-      if (w) save_window();
+      if (w) save_window(), save_place();
       end_session_revision_.reset();
       return 0;
     case WM_SYSCOMMAND:
@@ -1129,6 +1151,10 @@ void MainWindow::on_command(int id) {
     case ID_FILE_NEW: return cmd_new();  // nothing changes in this window: its view stays where it is
     case ID_FILE_OPEN: return cmd_open();
     case ID_FILE_RECOVER: check_drafts(false); return;
+    case ID_FILE_FORGET:
+      if (!places_key_ || forget_places(places_key_)) message(L"已清除所有文件的位置记录。", MB_ICONINFORMATION);
+      else message(L"无法清除位置记录，请稍后重试。");
+      return;
     case ID_FILE_SAVE: save(); break;
     case ID_FILE_SAVE_AS: save_as(); break;
     case ID_FILE_EXIT: ::SendMessageW(hwnd_, WM_CLOSE, 0, 0); return;
@@ -1376,7 +1402,7 @@ bool MainWindow::open_path(const std::wstring& path) {
   // A relative path, from the command line, would not lead to the pictures.
   const auto absolute = platform::win32::full_path(path);
   const bool ok = load(absolute.empty() ? path : absolute);
-  after_edit();
+  after_edit(false);  // the view is where it was in that file, even away from the caret
   return ok;
 }
 
@@ -1450,12 +1476,15 @@ void MainWindow::pump_open() {
   opening_.reset();
   auto path = std::move(pending_path_);
   opened_ = result.state == OpenState::Opened;
+  // Whoever has moved in the preview already is where they want to be.
+  const bool moved = preview_ && (view_.top_line() || view_.top_row() || preview_->has_selection() || preview_->caret_line() || preview_->caret_column());
   end_preview(opened_);
   if (opened_) {
     path_ = std::move(path);
     saved_disk_ = result.version;
     notified_disk_.reset();
     clear_drafts();
+    if (!moved) go_to_saved_place();
   }
   after_edit(false);
   switch (result.state) {
@@ -1481,6 +1510,7 @@ bool MainWindow::load(const std::wstring& path) {
   high_surrogate_ = 0;
   if (dragging_) ::ReleaseCapture();
   dragging_ = false;
+  save_place();
   const auto name = to_utf8(path);
   if (platform::file_version(name).size > (1u << 20)) {
     if (!::SetTimer(hwnd_, kOpenTimer, 15, nullptr)) {
@@ -1503,10 +1533,10 @@ bool MainWindow::load(const std::wstring& path) {
   const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
   auto input = open_document_source(name);
   ::SetCursor(old);
-  return adopt(path, std::move(input));
+  return adopt(path, std::move(input), true);
 }
 
-bool MainWindow::adopt(const std::wstring& path, DocumentSource input) {
+bool MainWindow::adopt(const std::wstring& path, DocumentSource input, bool return_to_place) {
   if (!input.source) {
     if (input.error == SourceError::CopyFailed)
       message(L"无法创建编辑副本，请检查文件读取权限和临时目录的可用空间。\n" + path);
@@ -1527,7 +1557,7 @@ bool MainWindow::adopt(const std::wstring& path, DocumentSource input) {
   notified_disk_.reset();
   view_.scroll_to_line(0);
   view_.reset_preferred_x();
-  after_edit();
+  after_edit(!return_to_place || !go_to_saved_place());  // the caret may have been left out of sight
   return true;
 }
 
@@ -2696,8 +2726,9 @@ void MainWindow::open_linked(const std::string& relative, const std::string& anc
   high_surrogate_ = 0;
   if (dragging_) ::ReleaseCapture();
   dragging_ = false;
+  save_place();
   // A refused text leaves the old document untouched (Editor::open is transactional): show it again.
-  if (adopt(full, {std::move(stable), before})) pending_anchor_ = anchor;
+  if (adopt(full, {std::move(stable), before}, false)) pending_anchor_ = anchor;
   request_reading();
   arriving_ = reading_pending_;
 }
@@ -2976,7 +3007,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
           {"spacing-100", ID_VIEW_SPACING}, {"spacing-125", ID_VIEW_SPACING + 1}, {"spacing-150", ID_VIEW_SPACING + 2},
           {"spacing-200", ID_VIEW_SPACING + 3}, {"width-0", ID_VIEW_WIDTH}, {"width-60", ID_VIEW_WIDTH + 1},
           {"width-80", ID_VIEW_WIDTH + 2}, {"width-100", ID_VIEW_WIDTH + 3},
-          {"new", ID_FILE_NEW}, {"recover", ID_FILE_RECOVER}};
+          {"new", ID_FILE_NEW}, {"recover", ID_FILE_RECOVER}, {"forget-places", ID_FILE_FORGET}};
       bool found = false;
       for (const auto& [name, id] : cmds)
         if (arg == name) ::SendMessageW(hwnd_, WM_COMMAND, id, 0), found = true;
@@ -3833,6 +3864,45 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       };
       for (const auto start = ::GetTickCount64(); !there() && ::GetTickCount64() - start < 15000;) pump(50);
       if (!there()) fail("no such window");
+    } else if (cmd == "close-window") {  // of another process, by its title
+      for (HWND w = nullptr; (w = ::FindWindowExW(nullptr, w, kClass, to_wide(arg).c_str())) != nullptr;)
+        if (w != hwnd_) ::PostMessageW(w, WM_CLOSE, 0, 0);
+    } else if (cmd == "places") {  // from now on places are stored, where the next process finds them
+      places_key_ = L"Software\\markdow-self-test\\Places";
+    } else if (cmd == "expect-places" || cmd == "damage-places" || cmd == "expect-place-used") {
+      // How many; or make all unreadable; or "<used> <0|1>": is there one with that time?
+      std::vector<std::wstring> names;
+      bool used = false;
+      wchar_t name[64];
+      char data[sizeof(Place)];
+      HKEY key = nullptr;
+      if (::RegOpenKeyExW(HKEY_CURRENT_USER, places_key_, 0, KEY_READ, &key) == ERROR_SUCCESS) {
+        for (DWORD length = 64, size = sizeof data; ::RegEnumValueW(key, static_cast<DWORD>(names.size()), name, &length, nullptr, nullptr,
+                                                                   reinterpret_cast<BYTE*>(data), &size) == ERROR_SUCCESS;
+             length = 64, size = sizeof data) {
+          names.emplace_back(name);
+          const auto place = decode_place({data, size});
+          used |= place && place->used == std::strtoull(arg.c_str(), nullptr, 10);
+        }
+        ::RegCloseKey(key);
+      }
+      if (cmd == "expect-places" && names.size() != std::stoull(arg)) fail("there are " + std::to_string(names.size()));
+      if (cmd == "expect-place-used" && used != arg.ends_with(" 1")) fail(used ? "there is one" : "there is none");
+      if (cmd == "damage-places")
+        for (const auto& n : names) ::RegSetKeyValueW(HKEY_CURRENT_USER, places_key_, n.c_str(), REG_BINARY, "bad", 3);
+    } else if (cmd == "fill-places") {  // that many files, used at the times 1, 2 and so on
+      for (Place place; place.used < std::stoull(arg);) {
+        ++place.used;
+        wchar_t name[17];
+        swprintf(name, 17, L"%016llx", static_cast<unsigned long long>(place.used));
+        const std::string bytes = encode_place(place);
+        ::RegSetKeyValueW(HKEY_CURRENT_USER, places_key_, name, REG_BINARY, bytes.data(), static_cast<DWORD>(bytes.size()));
+      }
+    } else if (cmd == "expect-line-column") {  // "<line, from 1> <characters before the caret>"
+      const std::string got = std::to_string(editor_->caret_line() + 1) + " " + std::to_string(editor_->caret_column());
+      if (got != arg) fail("caret is at " + got);
+    } else if (cmd == "expect-top-row") {
+      if (view_.top_row() != std::stoul(arg)) fail("top row is " + std::to_string(view_.top_row()));
     } else if (cmd == "no-message") {
       last_message_.clear();
     } else if (cmd == "expect-windows") {  // of all processes, within 15 s
