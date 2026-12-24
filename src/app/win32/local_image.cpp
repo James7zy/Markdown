@@ -17,6 +17,7 @@ struct Apartment {
   ~Apartment() {
     if (SUCCEEDED(status)) ::CoUninitialize();
   }
+  bool ready() const { return SUCCEEDED(status) || status == RPC_E_CHANGED_MODE; }  // the window's thread has its own
 };
 
 void check(HRESULT hr, E fallback = E::Corrupt) {
@@ -38,7 +39,7 @@ class LocalImage final : public md::ImageAdapter {
   std::expected<size_t, E> decode(md::Raster type, std::span<const char> bytes, md::Extent expected,
                                   std::span<uint32_t> output) override try {
     Apartment com;
-    check(com.status, E::Unavailable);
+    if (!com.ready()) return std::unexpected(E::Unavailable);
     ComPtr<IWICImagingFactory> factory;
     check(::CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
                              IID_PPV_ARGS(factory.GetAddressOf())),
@@ -85,8 +86,8 @@ md::ImageResult load_local_image(const md::Document& doc, size_t index, std::str
 }
 
 std::expected<std::string, md::ResourceError> encode_png(HBITMAP bitmap) try {
-  Apartment com;  // the window's thread has its own, which will do
-  if (com.status != RPC_E_CHANGED_MODE) check(com.status, E::Unavailable);
+  Apartment com;
+  if (!com.ready()) return std::unexpected(E::Unavailable);
   ComPtr<IWICImagingFactory> factory;
   check(::CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(factory.GetAddressOf())),
         E::Unavailable);
@@ -127,10 +128,13 @@ std::expected<std::string, md::ResourceError> encode_png(HBITMAP bitmap) try {
   return std::unexpected(E::NoMemory);
 }
 
-bool decode_picture(std::span<const char>, md::Extent, std::span<uint32_t>) { return false; }
+bool decode_picture(std::span<const char> png, md::Extent size, std::span<uint32_t> out) {
+  return LocalImage({}).decode(md::Raster::Png, png, size, out).has_value();
+}
 
 std::expected<std::string, md::ResourceError> clipboard_png() try {
   constexpr md::ImageLimits limits{};
+  const auto fits = [&](uint64_t w, uint64_t h) { return w <= limits.side && h <= limits.side && w * h <= limits.pixels; };
   static const UINT png = ::RegisterClipboardFormatW(L"PNG");
   if (HANDLE h = ::GetClipboardData(png)) {
     const size_t size = ::GlobalSize(h);
@@ -139,7 +143,12 @@ std::expected<std::string, md::ResourceError> clipboard_png() try {
       std::string_view all(p, size);
       const auto end = all.rfind("IEND");
       if (end != all.npos && size - end >= 8) all = all.substr(0, end + 8);
-      const bool good = md::inspect_raster(md::Raster::Png, all).has_value();
+      const auto measured = md::inspect_raster(md::Raster::Png, all);
+      bool good = measured.has_value();
+      if (good && fits(measured->width, measured->height)) {  // a larger one is refused later, with the reason
+        std::vector<uint32_t> pixels(size_t(measured->width) * measured->height);
+        good = decode_picture(all, *measured, pixels);
+      }
       std::string bytes(good ? all : std::string_view{});
       ::GlobalUnlock(h);
       if (good) return bytes;
@@ -149,7 +158,7 @@ std::expected<std::string, md::ResourceError> clipboard_png() try {
   BITMAP info{};
   if (!bitmap || !::GetObjectW(bitmap, sizeof info, &info)) return std::unexpected(E::Unavailable);
   const uint64_t w = static_cast<uint64_t>(info.bmWidth), h = static_cast<uint64_t>(std::abs(info.bmHeight));
-  if (w > limits.side || h > limits.side || w * h > limits.pixels) return std::unexpected(E::Limit);
+  if (!fits(w, h)) return std::unexpected(E::Limit);
   return encode_png(bitmap);
 } catch (const std::bad_alloc&) {
   return std::unexpected(E::NoMemory);

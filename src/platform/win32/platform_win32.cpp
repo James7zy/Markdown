@@ -444,6 +444,8 @@ SaveResult save_file(const std::string& path, uint64_t size,
   return {SaveError::Replace, last_error_text(err)};
 }
 
+bool remove_file(const std::string& path) { return ::DeleteFileW(win32::to_win_path(path).c_str()); }
+
 bool make_dirs(const std::string& path) {
   const std::wstring w = win32::to_win_path(path);
   if (w.empty()) return false;

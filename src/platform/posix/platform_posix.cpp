@@ -245,6 +245,8 @@ SaveResult save_file(const std::string& requested, uint64_t size,
   return {};
 }
 
+bool remove_file(const std::string& path) { return ::unlink(path.c_str()) == 0; }
+
 bool make_dirs(const std::string& path) {
   std::error_code ec;
   std::filesystem::create_directories(path, ec);

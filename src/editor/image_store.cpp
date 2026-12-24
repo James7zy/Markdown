@@ -4,7 +4,7 @@
 #include <atomic>
 #include <cstring>
 #include <filesystem>
-#include <optional>
+#include <random>
 
 #include "markdown/raster.hpp"
 #include "platform/platform.hpp"
@@ -33,6 +33,18 @@ bool holds(const ByteSource& file, std::span<const char> bytes) {
   return file.read_at(0, got) && std::ranges::equal(got, bytes);
 }
 
+platform::SaveResult create(const std::string& path, std::span<const char> bytes) {
+  return platform::save_file(path, bytes.size(), [&](uint64_t at, std::span<char> out) {
+    std::ranges::copy(bytes.subspan(at, out.size()), out.begin());
+    return true;
+  }, platform::FileVersion{platform::FileState::Missing});
+}
+
+bool reads_back(const std::string& document, const std::string& relative, std::span<const char> bytes) {
+  const auto file = platform::open_document_resource(document, relative);
+  return file && holds(*file, bytes);
+}
+
 }  // namespace
 
 std::expected<std::string, StoreFailure> store_image(std::string_view absolute_document, std::string_view name,
@@ -52,44 +64,45 @@ std::expected<std::string, StoreFailure> store_image(std::string_view absolute_d
 
   const std::string document(absolute_document);
   const auto slash = document.find_last_of("/\\");
-  if (slash == document.npos || !native(document).is_absolute()) return failed(StoreError::Directory);
-  const std::string directory = document.substr(0, slash + 1) + "assets";
-  std::error_code ignored;
-  const bool fresh = !std::filesystem::exists(native(directory), ignored);
-  if (!platform::make_dirs(directory)) return failed(StoreError::Directory);
-  const auto clean_up = [&] {
-    if (fresh) std::filesystem::remove(native(directory), ignored);  // only while it is empty
-  };
+  if (slash == document.npos || !native(document).is_absolute()) return failed(StoreError::Unreadable);
+  const std::string directory = document.substr(0, slash + 1);
+  const auto assets = platform::file_version(directory + "assets").state;
+  // Missing also says that the document's directory is there: that one is never brought back.
+  if (assets == platform::FileState::Present ||
+      (assets == platform::FileState::Missing && !platform::make_dirs(directory + "assets")))
+    return failed(StoreError::Directory);
+
+  // Can the reading mode see this place? A file under a name that only this call knows tells, and may be deleted.
+  // The picture itself may not: once it has its name, it can already be the user's or another program's.
+  std::random_device random;
+  const std::string probe = "assets/.markdow-" + std::to_string(random()) + "-" + std::to_string(random()) + ".tmp";
+  const std::string_view mark = "markdow";
+  if (const auto saved = create(directory + probe, mark); saved.error == platform::SaveError::Conflict)
+    return failed(StoreError::Directory);
+  else if (saved.error != platform::SaveError::None)
+    return failed(StoreError::Write, saved.detail);
+  const bool readable = reads_back(document, probe, mark);
+  platform::remove_file(directory + probe);
+  if (!readable) return failed(StoreError::Unreadable);
 
   std::string stem(name);
   for (char& c : stem)
     if (static_cast<unsigned char>(c) < 32 || c == 127 || std::strchr("\\/%:*?\"<>|", c)) c = '_';
+  if (stem.size() > 180) {  // bytes; the file systems take 255 with the number, the extension and a temporary suffix
+    size_t end = 180;
+    while (end && (static_cast<unsigned char>(stem[end]) & 0xc0) == 0x80) --end;
+    stem.resize(end);
+  }
   if (stem.empty() || !acceptable("assets/" + stem + extension)) stem = "image";
 
   for (int n = 1; n <= 1000; ++n) {
     const std::string relative = "assets/" + stem + (n > 1 ? "-" + std::to_string(n) : "") + extension;
-    const std::string path = document.substr(0, slash + 1) + relative;
-    const auto saved = platform::save_file(path, bytes.size(), [&](uint64_t at, std::span<char> out) {
-      std::ranges::copy(bytes.subspan(at, out.size()), out.begin());
-      return true;
-    }, platform::FileVersion{platform::FileState::Missing});
-    if (saved.error == platform::SaveError::Conflict) {
-      if (platform::file_version(path).state != platform::FileState::Missing) continue;  // the name is taken
-      clean_up();
-      return failed(StoreError::Write, saved.detail);
-    }
-    if (saved.error != platform::SaveError::None) {
-      clean_up();
-      return failed(StoreError::Write, saved.detail);
-    }
-    bool readable = false;
-    if (const auto file = platform::open_document_resource(document, relative)) readable = holds(*file, bytes);
-    if (readable) return relative;
-    std::filesystem::remove(native(path), ignored);  // the file that was just written, and no other
-    clean_up();
-    return failed(StoreError::Unreadable);
+    const auto saved = create(directory + relative, bytes);
+    if (saved.error == platform::SaveError::Conflict) continue;  // the name is taken
+    if (saved.error != platform::SaveError::None) return failed(StoreError::Write, saved.detail);
+    if (!reads_back(document, relative, bytes)) return failed(StoreError::Kept, relative);
+    return relative;
   }
-  clean_up();
   return failed(StoreError::Write);
 }
 

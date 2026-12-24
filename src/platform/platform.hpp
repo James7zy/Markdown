@@ -27,6 +27,8 @@ std::shared_ptr<const ByteSource> open_document_resource(std::string_view absolu
 std::shared_ptr<const ByteSource> temporary_copy(const ByteSource& source);
 bool write_file(const std::string& path, const std::string& bytes);
 bool make_dirs(const std::string& path);
+// Only for a file that the caller created under a name nobody else can know.
+bool remove_file(const std::string& path);
 enum class FileState { Unavailable, Missing, Present };
 struct FileVersion {
   FileState state = FileState::Unavailable;

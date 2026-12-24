@@ -1349,7 +1349,9 @@ bool MainWindow::open_path(const std::wstring& path) {
   }
   cancel_find();
   if (!confirm_discard()) return false;
-  const bool ok = load(path);
+  std::error_code ec;  // a relative path, from the command line, would not lead to the pictures
+  const auto absolute = std::filesystem::absolute(path, ec).wstring();
+  const bool ok = load(ec ? path : absolute);
   after_edit();
   return ok;
 }
@@ -1661,6 +1663,9 @@ void MainWindow::insert_image(std::span<const char> bytes, const std::string& na
     case StoreError::Write: message(L"无法写入图片，没有插入。" + detail); break;
     case StoreError::Unreadable:
       message(L"此位置的图片无法在阅读模式中打开（例如网络位置，或 assets 是链接），没有插入。");
+      break;
+    case StoreError::Kept:
+      message(L"图片已存为 " + to_wide(stored.error().detail) + L"，但无法读回核对，没有插入链接。");
       break;
   }
 }
