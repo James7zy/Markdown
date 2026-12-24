@@ -319,7 +319,7 @@ struct StoredWindow {
   LONG maximized;
   RECT border;  // how far each side is outside the visible frame
   bool valid() const {
-    const auto thin = [](LONG n) { return n >= 0 && n <= 100; };
+    const auto thin = [&](LONG n) { return n >= 0 && n <= dpi / 3; };  // Windows has 7 at 96 DPI
     const auto near_screen = [](LONG n) { return n > -100000 && n < 100000; };
     return version == 1 && dpi >= 48 && dpi <= 960 && near_screen(rect.left) && near_screen(rect.top) && near_screen(rect.right) &&
            near_screen(rect.bottom) && rect.right > rect.left && rect.bottom > rect.top &&
@@ -519,12 +519,14 @@ int MainWindow::place_window(int show) {
       return false;
     };
     const RECT wanted = r;
-    for (bool corner = false; taken();) {  // a step to the lower right, once from the upper left corner when there is no room
-      if (r.right + step <= work.right && r.bottom + step <= work.bottom) ::OffsetRect(&r, step, step);
-      else if (!std::exchange(corner, true)) ::OffsetRect(&r, work.left - r.left, work.top - r.top);
+    for (bool corner = false; taken();) {
+      // A step to the lower right; without room for it once from the upper left corner, and then in one direction.
+      const LONG dx = r.right + step <= work.right ? step : 0, dy = r.bottom + step <= work.bottom ? step : 0;
+      if ((!dx || !dy) && !std::exchange(corner, true)) ::OffsetRect(&r, work.left - r.left, work.top - r.top);
+      else if (dx || dy) ::OffsetRect(&r, dx, dy);
       else break;
     }
-    if (!::EqualRect(&r, &wanted)) evaded_ = r;
+    if (!::EqualRect(&r, &wanted)) evaded_ = Evaded{wanted, r};
     move(r);
     return stored.maximized && (show == SW_SHOWNORMAL || show == SW_SHOWDEFAULT || show == SW_SHOWNOACTIVATE) ? SW_SHOWMAXIMIZED : show;
   }
@@ -542,7 +544,6 @@ int MainWindow::place_window(int show) {
 void MainWindow::save_window() const {
   StoredWindow now{1, static_cast<LONG>(view_.dpi()), {}, ::IsZoomed(hwnd_) != FALSE, {}};
   ::GetWindowRect(hwnd_, &now.rect);
-  if (evaded_ && ::EqualRect(&now.rect, &*evaded_)) return;  // never moved: two windows would wander off a step each time
   if (::IsZoomed(hwnd_) || ::IsIconic(hwnd_)) {
     WINDOWPLACEMENT place{};
     place.length = sizeof place;
@@ -556,6 +557,8 @@ void MainWindow::save_window() const {
     now.border = {seen.left - now.rect.left, seen.top - now.rect.top, now.rect.right - seen.right, now.rect.bottom - seen.bottom};
     if (!now.valid()) now.border = {};  // not what we know of: better the place alone than nothing
   }
+  // Never moved: the place it evaded from, or two windows would wander off a step each time.
+  if (evaded_ && ::EqualRect(&now.rect, &evaded_->to)) now.rect = evaded_->from;
   if (now.valid()) ::RegSetKeyValueW(HKEY_CURRENT_USER, settings_key_, L"Window", REG_BINARY, &now, sizeof now);
 }
 
