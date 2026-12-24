@@ -363,9 +363,11 @@ void MainWindow::cmd_font(bool source) {
   now.copy(font.lfFaceName, LF_FACESIZE - 1);
   if (quiet_) {
     if (quiet_font_.empty()) return;
-    font = {};
-    font.lfCharSet = DEFAULT_CHARSET;
-    quiet_font_.copy(font.lfFaceName, LF_FACESIZE - 1);
+    if (quiet_font_ != L"=") {
+      font = {};
+      font.lfCharSet = DEFAULT_CHARSET;
+      quiet_font_.copy(font.lfFaceName, LF_FACESIZE - 1);
+    }
   } else {
     CHOOSEFONTW dialog{};
     dialog.lStructSize = sizeof dialog;
@@ -2803,7 +2805,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         if (state == UINT(-1) || ((state & MF_CHECKED) != 0) != (arg == names[spacing][i]))
           fail(std::string("wrong mark at ") + names[spacing][i]);
       }
-    } else if (cmd == "source-font" || cmd == "reading-font") {  // the name chosen in the dialog, or nothing: cancelled
+    } else if (cmd == "source-font" || cmd == "reading-font") {  // the name chosen in the dialog; "=": confirmed as it opened; nothing: cancelled
       quiet_font_ = to_wide(arg);
       ::SendMessageW(hwnd_, WM_COMMAND, cmd == "source-font" ? ID_VIEW_SOURCE_FONT : ID_VIEW_READING_FONT, 0);
     } else if (cmd == "expect-source-font" || cmd == "expect-reading-font") {  // chosen; "default": the first candidate again

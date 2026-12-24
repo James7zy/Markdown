@@ -1607,15 +1607,20 @@ cmd defaults
 answer no
 new
 cmd defaults
-type 甲 abc\n\n`码 code`\n\n末
+type 甲 abc\n\n`码 code`\n\n| 丁 | b |\n| --- | --- |\n| c | d |\n\n末
 expect-source-font default
 expect-reading-font default
+# Confirmed without a change: still the default, so nothing is stored (gate-2 finding)
+source-font =
+reading-font =
+expect-no-settings
 keep-pitch
-source-font DejaVu Sans Mono
+# The dialog's name may be written otherwise than the family's
+source-font dejavu sans mono
 expect-source-font DejaVu Sans Mono
 expect-drawn-font abc|DejaVu Sans Mono
 expect-stored-font SourceFont DejaVu Sans Mono
-expect-numbers 1|2|3|4|*5
+expect-numbers 1|2|3|4|5|6|7|8|*9
 expect-dirty 1
 # Cancelled, not of fixed pitch, or unknown: nothing changes, and only a wrong choice is explained
 activate
@@ -1635,6 +1640,7 @@ expect-no-message
 expect-drawn-font abc|DejaVu Sans Mono
 reading
 expect-drawn-font code|DejaVu Sans Mono
+expect-drawn-font 丁|DejaVu Sans Mono
 cmd zoomin
 expect-drawn-font code|DejaVu Sans Mono
 cmd defaults
@@ -1646,7 +1652,13 @@ expect-mode reading
 reading
 expect-pitch 100
 expect-drawn-font abc|source
-expect-text 甲 abc\n\n`码 code`\n\n末
+expect-text 甲 abc\n\n`码 code`\n\n| 丁 | b |\n| --- | --- |\n| c | d |\n\n末
+# A row with characters of another font is higher; the number stands on the same line as the text (gate-2 finding)
+new
+source-font DejaVu Sans Mono
+type 1甲\n2\n3甲
+shot number-baseline
+cmd defaults
 # The text of the top row stays
 new
 wrap-anyway 1

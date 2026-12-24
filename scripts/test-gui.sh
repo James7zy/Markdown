@@ -199,6 +199,17 @@ print(f"text from {min(ys):.1f} to {max(ys):.1f}" if ys else "no text")
 ok &= bool(ys) and 8 <= min(ys) and max(ys) <= 26
 sys.exit(not ok)
 PY
+python3 - "$shots/number-baseline.png" <<'PY' || fail "a line number is not level with its text"  # MKD-78c: each line starts with its number
+import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("L")
+def runs(x0, x1):  # the last pixel row of each digit
+    ink = [any(im.getpixel((x, y)) < 0xA0 for x in range(x0, x1)) for y in range(31, 110)]
+    return [31 + i for i in range(len(ink) - 1) if ink[i] and not ink[i + 1]]
+numbers, text = runs(5, 40), runs(46, 55)
+print(f"numbers end at {numbers}, the same digits in the text at {text}")
+sys.exit(not (len(numbers) == len(text) == 3 and all(abs(a - b) <= 1 for a, b in zip(numbers, text))))
+PY
 # MKD-73d: the first window on a small screen at 100% and on the usual one at 125% (120 DPI).
 started() {  # <screen> <dpi> <width> <height>
   "$TC/root/usr/lib/wine/wineserver" -k 2>/dev/null || true
