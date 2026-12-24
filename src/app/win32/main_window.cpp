@@ -301,10 +301,32 @@ struct DlgBuilder {
 namespace {
 // 1000 x 720 DIPs, but never larger than the work area.
 // A window saved at one DPI, for a monitor with that work area and DPI: the same logical size, and all of it inside.
-RECT fit_window(const RECT& saved, UINT, const RECT&, UINT) { return saved; }
+RECT fit_window(const RECT& saved, UINT saved_dpi, const RECT& work, UINT dpi) {
+  const auto scaled = [&](LONG n) { return static_cast<LONG>(::MulDiv(n, static_cast<int>(dpi), static_cast<int>(saved_dpi))); };
+  const LONG w = std::min(scaled(saved.right - saved.left), work.right - work.left);
+  const LONG h = std::min(scaled(saved.bottom - saved.top), work.bottom - work.top);
+  const LONG x = std::clamp(saved.left, work.left, work.right - w), y = std::clamp(saved.top, work.top, work.bottom - h);
+  return {x, y, x + w, y + h};
+}
+
+// Stored as one value: the numbers belong together.
+struct StoredWindow {
+  LONG version, dpi;
+  RECT rect;  // on the screen, not maximized
+  LONG maximized;
+  bool valid() const {
+    const auto near_screen = [](LONG n) { return n > -100000 && n < 100000; };
+    return version == 1 && dpi >= 48 && dpi <= 960 && near_screen(rect.left) && near_screen(rect.top) && near_screen(rect.right) &&
+           near_screen(rect.bottom) && rect.right > rect.left && rect.bottom > rect.top;
+  }
+};
+static_assert(sizeof(StoredWindow) == 28);
 
 // GetWindowPlacement counts from the work area, everything else from the screen.
-RECT from_workspace(const RECT& r, const RECT&, const RECT&) { return r; }
+RECT from_workspace(const RECT& r, const RECT& work, const RECT& monitor) {
+  const LONG x = work.left - monitor.left, y = work.top - monitor.top;
+  return {r.left + x, r.top + y, r.right + x, r.bottom + y};
+}
 
 SIZE initial_size(UINT dpi, SIZE work) {
   return {std::min<LONG>(::MulDiv(1000, static_cast<int>(dpi), 96), work.cx),
@@ -457,10 +479,43 @@ bool MainWindow::create(HINSTANCE inst, int show) {
   hwnd_ = ::CreateWindowExW(WS_EX_ACCEPTFILES, kClass, kAppName, WS_OVERLAPPEDWINDOW | WS_VSCROLL, CW_USEDEFAULT,
                             CW_USEDEFAULT, 1000, 720, nullptr, nullptr, inst, this);
   if (!hwnd_) return false;
+  show = place_window(show);
+  load_settings();
+  ::GetWindowRect(hwnd_, &start_rect_);
+  ::ShowWindow(hwnd_, show);
+  ::UpdateWindow(hwnd_);
+  return true;
+}
+
+int MainWindow::place_window(int show) {
   MONITORINFO monitor{};
   monitor.cbSize = sizeof monitor;
+  const RECT& work = monitor.rcWork;
+  StoredWindow stored{};
+  DWORD bytes = sizeof stored;
+  if (::RegGetValueW(HKEY_CURRENT_USER, settings_key_, L"Window", RRF_RT_REG_BINARY, nullptr, &stored, &bytes) == ERROR_SUCCESS &&
+      bytes == sizeof stored && stored.valid() &&
+      ::GetMonitorInfoW(::MonitorFromRect(&stored.rect, MONITOR_DEFAULTTONEAREST), &monitor)) {
+    const auto move = [&](const RECT& r) {
+      ::SetWindowPos(hwnd_, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    };
+    move({work.left, work.top, work.left + 100, work.top + 100});  // to that monitor, for its DPI
+    const UINT dpi = ::GetDpiForWindow(hwnd_);
+    RECT r = fit_window(stored.rect, static_cast<UINT>(stored.dpi), work, dpi);
+    const LONG step = ::GetSystemMetricsForDpi(SM_CYCAPTION, dpi) + ::GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi);
+    const auto taken = [&] {  // by another window of ours
+      for (HWND other = nullptr; (other = ::FindWindowExW(nullptr, other, kClass, nullptr)) != nullptr;) {
+        RECT o;
+        if (other != hwnd_ && ::IsWindowVisible(other) && !::IsIconic(other) && ::GetWindowRect(other, &o) && o.left == r.left && o.top == r.top)
+          return true;
+      }
+      return false;
+    };
+    while (taken() && r.right + step <= work.right && r.bottom + step <= work.bottom) ::OffsetRect(&r, step, step);
+    move(r);
+    return stored.maximized && (show == SW_SHOWNORMAL || show == SW_SHOWDEFAULT || show == SW_SHOWNOACTIVATE) ? SW_SHOWMAXIMIZED : show;
+  }
   if (::GetMonitorInfoW(::MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &monitor)) {
-    const RECT& work = monitor.rcWork;
     const SIZE size = initial_size(::GetDpiForWindow(hwnd_), {work.right - work.left, work.bottom - work.top});
     RECT now;
     ::GetWindowRect(hwnd_, &now);  // the system chose the corner for the unscaled size
@@ -468,11 +523,23 @@ bool MainWindow::create(HINSTANCE inst, int show) {
                    std::max(work.top, std::min(now.top, work.bottom - size.cy)), size.cx, size.cy,
                    SWP_NOZORDER | SWP_NOACTIVATE);
   }
-  load_settings();
-  ::GetWindowRect(hwnd_, &start_rect_);
-  ::ShowWindow(hwnd_, show);
-  ::UpdateWindow(hwnd_);
-  return true;
+  return show;
+}
+
+void MainWindow::save_window() const {
+  StoredWindow now{1, static_cast<LONG>(view_.dpi()), {}, ::IsZoomed(hwnd_) != FALSE};
+  ::GetWindowRect(hwnd_, &now.rect);
+  if (::IsZoomed(hwnd_) || ::IsIconic(hwnd_)) {
+    WINDOWPLACEMENT place{};
+    place.length = sizeof place;
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof monitor;
+    if (!::GetWindowPlacement(hwnd_, &place) ||
+        !::GetMonitorInfoW(::MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &monitor))
+      return;
+    now.rect = from_workspace(place.rcNormalPosition, monitor.rcWork, monitor.rcMonitor);
+  }
+  if (now.valid()) ::RegSetKeyValueW(HKEY_CURRENT_USER, settings_key_, L"Window", REG_BINARY, &now, sizeof now);
 }
 
 LRESULT CALLBACK MainWindow::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -739,6 +806,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       cancel_reading();
       if (confirm_discard()) {
         clear_drafts();
+        save_window();
         ::DestroyWindow(hwnd_);
       }
       return 0;
@@ -751,6 +819,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       return TRUE;
     case WM_ENDSESSION:
       if (w && end_session_revision_ == editor_->revision()) clear_drafts();
+      if (w) save_window();
       end_session_revision_.reset();
       return 0;
     case WM_SYSCOMMAND:
@@ -3193,7 +3262,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       ::ShowWindow(hwnd_, arg == "max" ? SW_SHOWMAXIMIZED : arg == "min" ? SW_MINIMIZE : SW_RESTORE);
       pump(50);
     } else if (cmd == "expect-zoomed") {
-      if ((::IsZoomed(hwnd_) != FALSE) != (arg == "1") || ::IsIconic(hwnd_)) fail("wrong window state");
+      if ((::IsZoomed(hwnd_) != FALSE) != (arg == "1") || ::IsIconic(hwnd_))
+        fail("zoomed " + std::to_string(::IsZoomed(hwnd_)) + ", iconic " + std::to_string(::IsIconic(hwnd_)));
     } else if (cmd == "setting-window") {  // "<version> <dpi> <left> <top> <right> <bottom> <maximized>"
       std::istringstream in(arg);
       LONG v[7] = {};

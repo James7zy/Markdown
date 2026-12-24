@@ -177,6 +177,8 @@ class MainWindow {
   void save_setting(const wchar_t* name, std::optional<DWORD> value);  // nothing: back to the default
   void load_settings(bool stored = true);  // false: the defaults, whatever is stored
   void choose_theme(DWORD choice);
+  int place_window(int show);  // before it is shown; how to show it
+  void save_window() const;
   RECT start_rect_{};  // self-test: just before the window was first shown
   void cmd_font(bool source);
   std::wstring font_setting(const wchar_t* name) const;  // "" if there is none
