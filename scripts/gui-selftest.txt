@@ -1938,6 +1938,70 @@ expect-message 此位置的图片无法在阅读模式中打开
 expect-dirty 0
 new
 # End MKD-76a
+# MKD-76b: picture files, dropped or copied in Explorer
+new
+type 甲乙\n丙丁
+saveas @DIR@/drop/note.md
+cmd selectall
+drop 丁 @DIR@/照 片/猫 (1).PNG|@DIR@/照 片/b.png
+expect-no-message
+expect-text 甲乙\r\n丙![猫 (1)](assets/猫%20%281%29.png) ![b](assets/b.png)丁
+expect-same-file @DIR@/照 片/猫 (1).PNG|@DIR@/drop/assets/猫 (1).png
+expect-same-file @DIR@/照 片/b.png|@DIR@/drop/assets/b.png
+cmd undo
+expect-text 甲乙\r\n丙丁
+cmd redo
+cmd save
+reading
+expect-figures 2 64x48 4096x64
+# Reading mode takes no pictures
+drop 甲 @DIR@/照 片/b.png
+reading
+expect-dirty 0
+cmd undo
+# On the status bar: at the caret. One of three cannot be read; the others go in
+key ctrl+home
+key right
+drop - @DIR@/照 片/b.png|@DIR@/照 片/fake.jpg|@DIR@/照 片/huge.png|@DIR@/照 片/none.png|@DIR@/照 片/b.png
+expect-text 甲![b](assets/b-2.png) ![b](assets/b-3.png)乙\r\n丙丁
+expect-message 有 3 个文件没有插入：\nfake.jpg：不是可用的 PNG 或 JPEG 图片\nhuge.png：图片超过上限（文件 8 MiB、每边 8192 像素、共约 839 万像素）\nnone.png：无法读取
+cmd undo
+expect-text 甲乙\r\n丙丁
+# Pasted: in place of the selection; text and mixed files come before and behind
+key ctrl+home
+key shift+right
+clip-files @DIR@/照 片/b.png
+cmd paste
+expect-text ![b](assets/b-4.png)乙\r\n丙丁
+cmd undo
+expect-selection 甲
+clip-files @DIR@/照 片/b.png|@DIR@/crlf.md
+cmd paste
+expect-text 甲乙\r\n丙丁
+clip-files @DIR@/照 片/none.png
+cmd paste
+expect-message 有 1 个文件没有插入：\nnone.png：无法读取
+expect-text 甲乙\r\n丙丁
+expect-selection 甲
+cmd save
+# Among other files the first document opens
+drop 丁 @DIR@/照 片/b.png|@DIR@/crlf.md|@DIR@/drop/note.md
+expect-title crlf.md - markdow
+expect-dirty 0
+# A new document asks once for its place
+new
+type 新
+key left
+drop 新 @DIR@/照 片/b.png|@DIR@/照 片/b.png
+expect-text 新
+expect-caret 0
+expect-dirty 1
+next-save @DIR@/drop/first.md
+drop 新 @DIR@/照 片/b.png|@DIR@/照 片/b.png
+expect-text ![b](assets/b-5.png) ![b](assets/b-6.png)新
+cmd save
+new
+# End MKD-76b
 
 # MKD-73d theme and DPI: the theme comes from a private registry key through WM_SETTINGCHANGE; colours are read
 # back from the brushes of the last paint, and nothing here forces a repaint

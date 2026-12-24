@@ -4,6 +4,7 @@
 #include <dwmapi.h>
 #include <imm.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <uxtheme.h>
 #include <windowsx.h>
 
@@ -2741,6 +2742,57 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (std::sscanf(name.c_str(), "image-%4u%2u%2u-%2u%2u%2u%n", &y, &mo, &d, &h, &mi, &s, &end) != 6 || end != 21 ||
           name.size() != 21 || y < t.wYear - 1u || y > t.wYear || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 59)
         fail("name is " + name);
+    } else if (cmd == "drop" || cmd == "clip-files") {  // "a|b": as Explorer gives them; "drop TEXT a|b" before that text, "drop - a|b" on the status bar
+      std::string_view rest = arg;
+      DROPFILES head{sizeof(DROPFILES), {}, FALSE, TRUE};
+      if (cmd == "drop") {
+        const std::string text = arg.substr(0, arg.find(' '));
+        rest.remove_prefix(text.size() + 1);
+        RECT rc;
+        ::GetClientRect(hwnd_, &rc);
+        const std::string shown = displayed().buffer().read(0, displayed().buffer().size());
+        if (text == "-") {
+          head.pt = {rc.right / 2, rc.bottom - 3};
+        } else if (shown.contains(text)) {
+          const auto anchor = displayed().anchor(), caret = displayed().caret();
+          displayed().set_caret(shown.find(text), false);
+          pump(50);
+          head.pt = view_.caret_point_px();
+          head.pt.x += 2, head.pt.y += static_cast<int>(view_.line_height_px() / 2);
+          displayed().set_caret(anchor, false);
+          displayed().set_caret(caret, true);
+        } else {
+          fail("text not shown");
+        }
+      }
+      std::wstring names = to_wide(std::string(rest));
+      std::replace(names.begin(), names.end(), L'/', L'\\');
+      std::replace(names.begin(), names.end(), L'|', L'\0');
+      names.append(2, L'\0');
+      const HGLOBAL g = ::GlobalAlloc(GMEM_MOVEABLE, sizeof head + names.size() * sizeof(wchar_t));
+      auto* p = static_cast<char*>(::GlobalLock(g));
+      std::memcpy(p, &head, sizeof head);
+      std::memcpy(p + sizeof head, names.data(), names.size() * sizeof(wchar_t));
+      ::GlobalUnlock(g);
+      last_message_.clear();
+      if (cmd == "drop") {
+        ::SendMessageW(hwnd_, WM_DROPFILES, reinterpret_cast<WPARAM>(g), 0);
+        if (opening_) await_open();
+      } else if (::OpenClipboard(hwnd_)) {
+        ::EmptyClipboard();
+        ::SetClipboardData(CF_HDROP, g);
+        ::CloseClipboard();
+      } else {
+        fail("cannot open clipboard");
+      }
+    } else if (cmd == "expect-same-file") {  // "a|b"
+      const auto bar = arg.find('|');
+      const auto read = [](const std::string& path) {
+        std::ifstream f(std::filesystem::path(to_wide(path)), std::ios::binary);
+        return f ? std::string(std::istreambuf_iterator<char>(f), {}) : std::string("no file");
+      };
+      const auto a = read(arg.substr(0, bar));
+      if (a == "no file" || a != read(arg.substr(bar + 1))) fail("files differ");
     } else if (cmd == "clip-image") {  // "<width> <height> [png|torn-png|bad-png|text]": a bitmap, and with it a real PNG of half the size, one with damaged pixels, a broken one or text
       std::istringstream in(arg);
       int w = 0, h = 0;

@@ -70,6 +70,10 @@ png(sys.argv[1] + "/tall.png", 16, 2000)
 png(sys.argv[1] + "/wide.png", 4096, 64)
 png(sys.argv[1] + "/big.png", 4096, 2048)
 PNG
+mkdir "$work/drop" "$work/照 片"  # MKD-76b: picture files outside the document's directory
+cp "$work/out/pic.png" "$work/照 片/猫 (1).PNG" && cp "$work/out/wide.png" "$work/照 片/b.png"
+printf 'MKD' > "$work/照 片/fake.jpg"
+head -c 9437184 /dev/zero > "$work/照 片/huge.png"
 python3 -c "import sys; sys.stdout.write('# 开头\\n\\n' + 'plain paragraph text with more words here ok\\n\\n' * 100000 + '## 小节\\n\\n尾\\n')" \
   > "$work/out/big2.md"  # large enough that a cancelled view is still running when the next one starts
 # Stable-source fixtures
