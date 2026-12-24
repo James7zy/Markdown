@@ -2827,10 +2827,15 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (std::sscanf(name.c_str(), "image-%4u%2u%2u-%2u%2u%2u%n", &y, &mo, &d, &h, &mi, &s, &end) != 6 || end != 21 ||
           name.size() != 21 || y < t.wYear - 1u || y > t.wYear || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 59)
         fail("name is " + name);
-    } else if (cmd == "drop" || cmd == "clip-files") {  // "a|b": as Explorer gives them; "drop TEXT a|b" before that text, "drop - a|b" on the status bar
+    } else if (cmd.starts_with("drop") || cmd == "clip-files") {
+      // "a|b": as Explorer gives them. "drop TEXT a|b" before that text, "drop - a|b" on the status bar, "drop + a|b"
+      // on the title bar. "-twice": again at the same point before anything is drawn; "-stale": behind an edit that
+      // is not drawn yet; "-disabled": while a dialog holds the window.
+      const bool drop = cmd != "clip-files";
       std::string_view rest = arg;
       DROPFILES head{sizeof(DROPFILES), {}, FALSE, TRUE};
-      if (cmd == "drop") {
+      if (drop) {
+        if (!hold_messages) pump(600);  // no longer the drop that came during the last one
         const std::string text = arg.substr(0, arg.find(' '));
         rest.remove_prefix(text.size() + 1);
         RECT rc;
@@ -2838,6 +2843,10 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         const std::string shown = displayed().buffer().read(0, displayed().buffer().size());
         if (text == "-") {
           head.pt = {rc.right / 2, rc.bottom - 3};
+        } else if (text == "+") {
+          ::GetWindowRect(hwnd_, &rc);
+          head.pt = {rc.left + 60, rc.top + 10};
+          head.fNC = TRUE;
         } else if (shown.contains(text)) {
           const auto anchor = displayed().anchor(), caret = displayed().caret();
           displayed().set_caret(shown.find(text), false);
@@ -2854,18 +2863,25 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       std::replace(names.begin(), names.end(), L'/', L'\\');
       std::replace(names.begin(), names.end(), L'|', L'\0');
       names.append(2, L'\0');
-      const HGLOBAL g = ::GlobalAlloc(GMEM_MOVEABLE, sizeof head + names.size() * sizeof(wchar_t));
-      auto* p = static_cast<char*>(::GlobalLock(g));
-      std::memcpy(p, &head, sizeof head);
-      std::memcpy(p + sizeof head, names.data(), names.size() * sizeof(wchar_t));
-      ::GlobalUnlock(g);
+      const auto data = [&] {
+        const HGLOBAL g = ::GlobalAlloc(GMEM_MOVEABLE, sizeof head + names.size() * sizeof(wchar_t));
+        auto* p = static_cast<char*>(::GlobalLock(g));
+        std::memcpy(p, &head, sizeof head);
+        std::memcpy(p + sizeof head, names.data(), names.size() * sizeof(wchar_t));
+        ::GlobalUnlock(g);
+        return g;
+      };
       last_message_.clear();
-      if (cmd == "drop") {
-        ::SendMessageW(hwnd_, WM_DROPFILES, reinterpret_cast<WPARAM>(g), 0);
-        if (opening_) await_open();
+      if (drop) {
+        if (cmd == "drop-stale") editor_->set_caret(0, false), editor_->insert("x\n");
+        if (cmd == "drop-disabled") ::EnableWindow(hwnd_, FALSE);
+        for (int i = cmd == "drop-twice" ? 2 : 1; i > 0; --i)
+          ::SendMessageW(hwnd_, WM_DROPFILES, reinterpret_cast<WPARAM>(data()), 0);
+        if (cmd == "drop-disabled") ::EnableWindow(hwnd_, TRUE);
+        if (opening_ && !hold_messages) await_open();
       } else if (::OpenClipboard(hwnd_)) {
         ::EmptyClipboard();
-        ::SetClipboardData(CF_HDROP, g);
+        ::SetClipboardData(CF_HDROP, data());
         ::CloseClipboard();
       } else {
         fail("cannot open clipboard");
@@ -2878,7 +2894,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       };
       const auto a = read(arg.substr(0, bar));
       if (a == "no file" || a != read(arg.substr(bar + 1))) fail("files differ");
-    } else if (cmd == "clip-image") {  // "<width> <height> [png|torn-png|bad-png|text]": a bitmap, and with it a real PNG of half the size, one with damaged pixels, a broken one or text
+    } else if (cmd == "clip-image") {  // "<width> <height> [png|torn-png|bad-png|text|file PATH]": a bitmap, and with it a real PNG of half the size, one with damaged pixels, a broken one or text
       std::istringstream in(arg);
       int w = 0, h = 0;
       std::string with;
@@ -2911,6 +2927,15 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         }
         if (with == "bad-png") ::SetClipboardData(png, global("\x89PNG\r\n\x1a\n and no more"));
         if (with == "text") ::SetClipboardData(CF_UNICODETEXT, global(std::string_view("\x57\x5b\0\0", 4)));  // 字
+        std::string file;
+        if (with == "file" && std::getline(in >> std::ws, file)) {
+          std::wstring name = to_wide(file);
+          std::replace(name.begin(), name.end(), L'/', L'\\');
+          name.append(2, L'\0');
+          DROPFILES head{sizeof(DROPFILES), {}, FALSE, TRUE};
+          ::SetClipboardData(CF_HDROP, global(std::string(reinterpret_cast<char*>(&head), sizeof head) +
+                                              std::string(reinterpret_cast<const char*>(name.data()), name.size() * sizeof(wchar_t))));
+        }
         ::CloseClipboard();
       }
     } else if (cmd == "expect-clip") {

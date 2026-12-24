@@ -2000,6 +2000,64 @@ next-save @DIR@/drop/first.md
 drop 新 @DIR@/照 片/b.png|@DIR@/照 片/b.png
 expect-text ![b](assets/b-5.png) ![b](assets/b-6.png)新
 cmd save
+# Gate 2: a second drop that was let go over the old picture goes behind the first one, not into its link
+new
+saveas @DIR@/drop/second.md
+type 一二\n三四
+drop-twice 二 @DIR@/照 片/b.png
+expect-text 一![b](assets/b-7.png)![b](assets/b-8.png)二\n三四
+cmd undo
+cmd undo
+drop-stale 三 @DIR@/照 片/b.png
+expect-text x\n![b](assets/b-9.png)一二\n三四
+cmd undo
+cmd undo
+expect-text 一二\n三四
+# On the title bar: at the caret, although its point also lies somewhere in the text
+key ctrl+home
+key right
+drop + @DIR@/照 片/b.png
+expect-text 一![b](assets/b-10.png)二\n三四
+cmd undo
+# While a dialog holds the window nothing is taken
+drop-disabled 二 @DIR@/照 片/b.png
+drop-disabled 二 @DIR@/crlf.md
+expect-text 一二\n三四
+expect-title *second.md - markdow
+# Nothing readable: the text, the caret and the selection stay
+key ctrl+home
+key shift+right
+drop 四 @DIR@/照 片/torn.png|@DIR@/照 片/wide.jpeg
+expect-message 有 2 个文件没有插入：\ntorn.png：不是可用的 PNG 或 JPEG 图片\nwide.jpeg：图片超过上限
+expect-selection 一
+drop 四 @DIR@/照 片/torn.png|@DIR@/照 片/torn.png|@DIR@/照 片/torn.png|@DIR@/照 片/torn.png|@DIR@/照 片/torn.png|@DIR@/照 片/torn.png|@DIR@/照 片/torn.png|@DIR@/照 片/torn.png|@DIR@/照 片/torn.png|@DIR@/照 片/torn.png|@DIR@/照 片/torn.png|@DIR@/照 片/torn.png
+expect-message 有 12 个文件没有插入：
+expect-message \n……另有 2 个
+drop 四 @DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png
+expect-message 一次最多插入 20 个图片文件
+expect-text 一二\n三四
+drop 四 @DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png|@DIR@/照 片/b.png
+expect-no-message
+cmd undo
+expect-text 一二\n三四
+# Text, then files, then the bitmap
+key ctrl+home
+clip-image 4 4 file @DIR@/照 片/b.png
+cmd paste
+expect-text ![b](assets/b-31.png)一二\n三四
+cmd undo
+clip-image 4 4 file @DIR@/crlf.md
+cmd paste
+expect-text ![图片](assets/image.png)一二\n三四
+cmd undo
+cmd save
+# While a document opens
+begin-open @DIR@/preview.md
+expect-preview
+drop 预 @DIR@/照 片/b.png
+await-open 1
+expect-title preview.md - markdow
+expect-dirty 0
 new
 # End MKD-76b
 

@@ -217,5 +217,10 @@ TEST(clipboard_bitmap_keeps_its_colours_and_rows) {
   CHECK(inspect_raster(Raster::Png, torn).has_value());
   CHECK(!win32::decode_picture(Raster::Png, torn, {2, 3}, out));
   CHECK(win32::sound_picture(*png) && !win32::sound_picture(torn) && !win32::sound_picture("MKD"));
+  std::string jpeg(jpeg_bytes, sizeof jpeg_bytes - 1);
+  CHECK(win32::sound_picture(jpeg));
+  // Its frame alone: sound to the framing check, but there are no tables to decode with.
+  const std::string hollow("\xff\xd8\xff\xc0\0\x0b\x08\0\x02\0\x03\x01\x01\x11\0\xff\xda\0\x08\x01\x01\0\0\x3f\0\x12\xff\xd9", 28);
+  CHECK(inspect_raster(Raster::Jpeg, hollow).has_value() && !win32::sound_picture(hollow));
 }
 #endif

@@ -74,6 +74,15 @@ mkdir "$work/drop" "$work/照 片"  # MKD-76b: picture files outside the documen
 cp "$work/out/pic.png" "$work/照 片/猫 (1).PNG" && cp "$work/out/wide.png" "$work/照 片/b.png"
 printf 'MKD' > "$work/照 片/fake.jpg"
 head -c 9437184 /dev/zero > "$work/照 片/huge.png"
+python3 - "$work/照 片" <<'PNG'  # one with damaged pixels, one of a pixel row over the limit
+import struct, sys, zlib
+def png(path, w, h, data):
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 1, 0, 0, 0, 0))
+                           + chunk(b"IDAT", data) + chunk(b"IEND", b""))
+png(sys.argv[1] + "/torn.png", 8, 8, b"no pixels")
+png(sys.argv[1] + "/wide.jpeg", 4096, 2049, zlib.compress(bytes(513 * 2049)))
+PNG
 python3 -c "import sys; sys.stdout.write('# 开头\\n\\n' + 'plain paragraph text with more words here ok\\n\\n' * 100000 + '## 小节\\n\\n尾\\n')" \
   > "$work/out/big2.md"  # large enough that a cancelled view is still running when the next one starts
 # Stable-source fixtures
