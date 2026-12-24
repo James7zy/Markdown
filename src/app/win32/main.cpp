@@ -24,6 +24,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
   ::LocalFree(argv);
 
   const bool self_test = args.size() >= 3 && args[0] == L"--self-test";
+  const bool from_window = !args.empty() && args[0] == markdow::app::kFromWindow;
+  if (from_window) args.erase(args.begin());
   const auto local = self_test
       ? markdow::platform::win32::from_utf16((std::filesystem::path(args[1]).parent_path() / L"test-local").wstring())
       : markdow::platform::local_data_directory();
@@ -49,7 +51,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     win.run_self_test(args[1], args[2], local);
   } else {
     if (!args.empty()) win.open_expected();
-    win.start_recovery(local);
+    win.start_recovery(local, !from_window);
   }
   MSG msg;
   while (::GetMessageW(&msg, nullptr, 0, 0) > 0) {

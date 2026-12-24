@@ -28,7 +28,7 @@ class MainWindow {
   bool open_path(const std::wstring& path);     // asks to save unsaved changes first
   void expect_file(const std::wstring& path) { expected_path_ = path; }  // this window has it from now on
   void open_expected();
-  void start_recovery(std::string local);
+  void start_recovery(std::string local, bool ask = true);  // ask about the drafts of earlier crashes
   void run_self_test(const std::wstring& script, const std::wstring& log, const std::string& local);
   void use_test_settings();  // self-test, before create(): never the user's own theme setting
   int exit_code() const { return exit_code_; }
@@ -56,6 +56,7 @@ class MainWindow {
   bool save_to(const std::wstring& path);
   bool load(const std::wstring& path);
   bool adopt(const std::wstring& path, DocumentSource input);  // the shared end of a synchronous open
+  void go_to_heading(const std::string& anchor);  // of the reading view
   void open_linked(const std::string& relative, const std::string& anchor);
   Editor& displayed() { return preview_ ? *preview_ : reading_ ? *reading_ : *editor_; }
   // Reading mode (MKD-23): a read-only editor over the reading text; the source editor stays untouched.
@@ -97,6 +98,7 @@ class MainWindow {
   bool claim(const std::wstring& path);  // false: another window has it and comes to the front
   bool has(const FileRequest& file) const;
   void show_up();
+  void check_disk();  // ask once about a file that changed
   bool on_request(const COPYDATASTRUCT& data);  // another process is about to open a file (ADR-0015)
   bool blank() const;                           // nothing in it that a file would replace
   void cmd_find_dialog(bool replace = false);
@@ -115,6 +117,8 @@ class MainWindow {
   std::unique_ptr<Editor> editor_;
   std::optional<DocumentOpen> opening_;
   std::unique_ptr<Editor> preview_;
+  std::wstring asking_;  // self-test: see "ask-meanwhile"
+  std::string asked_;
   std::wstring pending_path_, expected_path_;  // being read; promised to another process, or by the command line
   uint64_t previous_line_ = 0;
   uint32_t previous_row_ = 0;
@@ -133,6 +137,7 @@ class MainWindow {
   platform::FileVersion saved_disk_;
   std::optional<platform::FileVersion> notified_disk_;
   bool dragging_ = false;
+  bool return_used_ = false;  // Enter followed a link: neither its character nor its repeats are text
   wchar_t high_surrogate_ = 0;
   bool ime_return_ = false;  // the last character of an input method was a "\r"; a "\n" now belongs to it
   // Background work on editor_ (ADR-0010). One timer polls both find and reading.

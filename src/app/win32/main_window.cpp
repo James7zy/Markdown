@@ -590,6 +590,10 @@ int MainWindow::message(const std::wstring& text, UINT flags) {
   last_message_ = text;
   if (quiet_) {
     const auto type = flags & MB_TYPEMASK;
+    if (!asking_.empty() && type != MB_OK) {
+      const auto path = std::exchange(asking_, {});
+      asked_ = has({false, platform::file_version(to_utf8(path)), 0, path}) ? "yes" : "no";
+    }
     if (quiet_confirm_delete_ && type == MB_YESNO) {
       quiet_confirm_delete_ = false;
       return IDYES;
@@ -687,13 +691,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       show_up();
       return 0;
     case WM_ACTIVATEAPP:
-      if (w && !opening_ && !path_.empty() && ::IsWindowEnabled(hwnd_)) {
-        const auto disk = platform::file_version(to_utf8(path_));
-        if (saved_disk_.matches(disk))
-          notified_disk_.reset();
-        else if (notified_disk_ != disk)
-          resolve_change(disk, false);
-      }
+      if (w) check_disk();
       break;
     case WM_SETFOCUS:
       caret_height_ = 0;
@@ -707,9 +705,12 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       if (w == kTaskTimer) pump_tasks();
       if (w == kStyleTimer) request_styles();
       return 0;
-    case WM_KEYDOWN:
-      on_key(w);
+    case WM_KEYDOWN: {
+      const bool repeat = (l & (1 << 30)) != 0;
+      if (!repeat) return_used_ = false;
+      if (!(repeat && reading_ && w == VK_RETURN)) on_key(w);  // held, Enter would go on through the links of the next document
       return 0;
+    }
     case WM_CHAR:
       on_char(static_cast<wchar_t>(w), true);
       return 0;
@@ -994,6 +995,7 @@ void MainWindow::on_key(WPARAM vk) {
   Editor& e = displayed();
   bool vertical = false;
   if (reading_ && vk == VK_RETURN) {
+    return_used_ = true;  // its character is still to come, maybe to the document behind the link
     if (!activate_link(e.caret())) ::MessageBeep(MB_ICONWARNING);
     return;
   }
@@ -1047,6 +1049,7 @@ void MainWindow::on_char(wchar_t ch, bool typed) {
     if (pair) return;
     ch = L'\r';
   }
+  if (typed && return_used_ && (ch == L'\r' || ch == L'\n')) return;
   if (opening_ || reading_) {
     // Enter in reading mode was handled as a key: it opens the link under the caret.
     if (ch >= 0x20 || (ch == L'\r' && !reading_) || ch == L'\t') ::MessageBeep(MB_ICONWARNING);
@@ -1103,8 +1106,8 @@ void MainWindow::on_command(int id) {
     }
   }
   switch (id) {
-    case ID_FILE_NEW: cmd_new(); break;
-    case ID_FILE_OPEN: cmd_open(); break;
+    case ID_FILE_NEW: return cmd_new();  // nothing changes in this window: its view stays where it is
+    case ID_FILE_OPEN: return cmd_open();
     case ID_FILE_RECOVER: check_drafts(false); return;
     case ID_FILE_SAVE: save(); break;
     case ID_FILE_SAVE_AS: save_as(); break;
@@ -1175,10 +1178,11 @@ void MainWindow::on_command(int id) {
 
 // ---- local drafts ------------------------------------------------------------------------------
 
-void MainWindow::start_recovery(std::string local) {
+void MainWindow::start_recovery(std::string local, bool ask) {
   if (journal_) return;
   draft_root_ = std::move(local);
   journal_.emplace(*editor_);
+  if (!ask) return;
   if (opening_) deferred_recovery_ = true;
   else check_drafts(true);
 }
@@ -1752,6 +1756,14 @@ bool MainWindow::has(const FileRequest& file) const {
 void MainWindow::show_up() {
   if (::IsIconic(hwnd_)) ::ShowWindow(hwnd_, SW_RESTORE);
   ::SetForegroundWindow(::GetLastActivePopup(hwnd_));  // its dialog, if one is open
+  check_disk();  // no WM_ACTIVATEAPP when it was in front already
+}
+
+void MainWindow::check_disk() {
+  if (opening_ || path_.empty() || !::IsWindowEnabled(hwnd_)) return;
+  const auto disk = platform::file_version(to_utf8(path_));
+  if (saved_disk_.matches(disk)) notified_disk_.reset();
+  else if (notified_disk_ != disk) resolve_change(disk, false);
 }
 
 bool MainWindow::on_request(const COPYDATASTRUCT& data) {
@@ -2585,42 +2597,49 @@ bool MainWindow::activate_link(uint64_t offset) {
       if (started <= 32) message(L"无法打开浏览器：\n" + url, MB_ICONWARNING);
       return true;
     }
-    case md::LinkKind::Fragment: {
-      const auto heading = md::heading_for_anchor(*reading_info_, link->anchor);
-      if (!heading) {
-        message(L"找不到标题“" + to_wide(link->anchor) + L"”。");
-        return true;
-      }
-      reading_->set_caret(reading_info_->visible[*heading].begin, false);
-      view_.ensure_caret_visible();
-      view_.reset_preferred_x();
-      after_edit(false);
-      return true;
-    }
+    case md::LinkKind::Fragment: go_to_heading(link->anchor); return true;
     case md::LinkKind::Markdown: open_linked(link->destination, link->anchor); return true;
   }
   return true;
 }
 
 // ADR-0014 (2026-12-22): read only the checked handle; use the name only after it proves to be the same file.
+void MainWindow::go_to_heading(const std::string& anchor) {
+  const auto heading = md::heading_for_anchor(*reading_info_, anchor);
+  if (!heading) {
+    message(L"找不到标题“" + to_wide(anchor) + L"”。");
+    return;
+  }
+  reading_->set_caret(reading_info_->visible[*heading].begin, false);
+  view_.ensure_caret_visible();
+  view_.reset_preferred_x();
+  after_edit(false);
+}
+
 void MainWindow::open_linked(const std::string& relative, const std::string& anchor) {
   const auto target = [&] {
     std::wstring full = path_.substr(0, path_.find_last_of(L"\\/") + 1) + to_wide(relative);
     std::replace(full.begin(), full.end(), L'/', L'\\');
     return full;
   };
-  if (!path_.empty() && !claim(target())) return;
-  const struct Done {  // claimed until our path says it, or nothing was opened
-    std::wstring& path;
-    ~Done() { path.clear(); }
-  } done{expected_path_};
-  if (!confirm_discard()) return;
   const auto missing = [&] {
     message(L"无法打开链接的文档。它可能不存在、不是普通文件，或位于符号链接、快捷方式之后：\n" + to_wide(relative),
             MB_ICONWARNING);
   };
-  if (path_.empty()) return missing();  // a Save As in the prompt above cannot leave it empty, but stay safe
+  // Only a target that passed the checks of ADR-0014 is asked for by name.
   platform::FileVersion opened;
+  if (path_.empty() || !platform::open_document_resource(to_utf8(path_), relative, &opened)) return missing();
+  if (has({false, opened, 0, target()})) {  // this document
+    if (!anchor.empty()) go_to_heading(anchor);
+    return;
+  }
+  if (hand_over(target(), false) || !confirm_discard()) return;
+  // Not claimed while the question was open: a refusal would have lost what others were told meanwhile.
+  if (path_.empty() || !claim(target())) return;
+  const struct Done {  // claimed until our path says it, or nothing was opened
+    std::wstring& path;
+    ~Done() { path.clear(); }
+  } done{expected_path_};
   const auto live = platform::open_document_resource(to_utf8(path_), relative, &opened);
   if (!live) return missing();
   const std::wstring full = target();
@@ -2827,6 +2846,16 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         view_.scroll_to_line(0);
       }
       after_edit();
+    } else if (cmd == "ask-meanwhile") {  // what another process hears while the next question is open, for "expect-asked"
+      asking_ = to_wide(arg);
+      asked_.clear();
+    } else if (cmd == "expect-asked") {
+      if (asked_ != arg) fail("the answer was '" + asked_ + "'");
+    } else if (cmd == "expect-dialogs") {  // message boxes of all our processes, after the time that one needs to come
+      pump(1500);
+      size_t shown = 0;
+      for (HWND w = nullptr; (w = ::FindWindowExW(nullptr, w, L"#32770", kAppName)) != nullptr;) shown += ::IsWindowVisible(w) != 0;
+      if (shown != std::stoull(arg)) fail("there are " + std::to_string(shown));
     } else if (cmd == "open-dialog") {  // as after a choice in the dialog of Ctrl+O
       open_document(to_wide(arg));
     } else if (cmd == "expect-max-layout-width") {
@@ -2864,6 +2893,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "enter") {  // the real key message, or with "shift": the message loop makes the character of it
       test_mods_ = arg == "shift" ? 2 : 0;
       ::PostMessageW(hwnd_, WM_KEYDOWN, VK_RETURN, 0x001C0001);
+      for (int i = arg == "held" ? 5 : 0; i > 0; --i) ::PostMessageW(hwnd_, WM_KEYDOWN, VK_RETURN, 0x401C0001);
       pump(30);
       test_mods_ = 0;
     } else if (cmd == "ime") {  // text that an input method commits

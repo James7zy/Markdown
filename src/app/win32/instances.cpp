@@ -109,7 +109,7 @@ bool start_with(const std::wstring& path) {
   if (n == 0 || n >= exe.size()) return false;
   exe.resize(n);
   // No path holds a quote (parse_request), and a "\" at the end must not escape ours.
-  std::wstring line = L"\"" + exe + L"\"";
+  std::wstring line = L"\"" + exe + L"\" " + kFromWindow;
   if (!path.empty()) line += L" \"" + path + (path.ends_with(L'\\') ? L"\\\"" : L"\"");
   STARTUPINFOW start{};
   start.cb = sizeof start;

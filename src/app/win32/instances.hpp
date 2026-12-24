@@ -39,6 +39,7 @@ class OpenLock {
 // True when another window has the file and comes to the front or, with `blank` ones, was blank and opens it now.
 bool hand_over(const std::wstring& path, bool blank);
 // Another markdow.exe, for this file or (empty) for a new document.
+inline constexpr wchar_t kFromWindow[] = L"--from-window";  // first argument: its user is at work, do not ask about drafts
 bool start_with(const std::wstring& path);
 
 }  // namespace markdow::app
