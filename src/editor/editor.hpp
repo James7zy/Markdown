@@ -89,6 +89,8 @@ class Editor {
   void select_all();
 
   EditResult insert(std::string_view text);
+  // One character from the keyboard: brackets and quotes come in pairs (MKD-75). NoChange: only the caret moved.
+  EditResult type(std::string_view character);
   EditResult newline();
   // Enter: a new line that goes on with the list item or quote of this one, or ends it when it is empty (MKD-75).
   EditResult newline_continued();
@@ -96,6 +98,7 @@ class Editor {
   EditResult tab();
   EditResult outdent();
   EditResult backspace();
+  EditResult backspace_pair();  // both of an empty pair around the caret, else like backspace()
   EditResult delete_forward();
   std::string selected_text() const;
   EditResult cut(std::string* out);

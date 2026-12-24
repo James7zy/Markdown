@@ -291,6 +291,9 @@ EditResult Editor::insert(std::string_view text) {
   return replace(sel_start(), sel_end(), norm);
 }
 
+EditResult Editor::type(std::string_view character) { return insert(character); }
+EditResult Editor::backspace_pair() { return backspace(); }
+
 EditResult Editor::newline() { return replace(sel_start(), sel_end(), eol_ == LineEnding::CrLf ? "\r\n" : "\n"); }
 
 namespace {

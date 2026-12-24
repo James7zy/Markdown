@@ -822,3 +822,128 @@ TEST(undo_and_redo_give_the_selection_back) {
   CHECK(e.redo());
   check_state(e, marked("aX|d"));
 }
+
+// ---- MKD-75c: pairs of brackets and quotes ------------------------------------------------------
+
+namespace {
+void check_type(char c, std::string_view before, std::string_view after) {
+  const Marked was = marked(before), want = marked(after);
+  Editor e = open_marked(was);
+  const EditResult result = e.type(std::string_view(&c, 1));
+  check_state(e, want);
+  if (was.text == want.text) {  // over a closing one
+    CHECK(result == EditResult::NoChange);
+    CHECK(!e.dirty());
+    CHECK(!e.undo());
+    return;
+  }
+  CHECK(result == EditResult::Ok);
+  CHECK(e.undo());
+  check_state(e, was);
+  CHECK(!e.dirty());
+  CHECK(!e.undo());  // it was one step
+  CHECK(e.redo());
+  check_state(e, want);
+}
+std::string typed(std::string_view keys) {
+  Editor e = open_text("");
+  for (char c : keys) e.type(std::string_view(&c, 1));
+  return all(e);
+}
+}  // namespace
+
+TEST(brackets_and_quotes_are_closed) {
+  check_type('(', "|", "(|)");
+  check_type('[', "a|", "a[|]");
+  check_type('{', "a| b", "a{|} b");
+  check_type('(', "a|\tb", "a(|)\tb");
+  check_type('(', "a|\nb", "a(|)\nb");
+  check_type('(', "a|\r\nb", "a(|)\r\nb");
+  check_type('[', "(|)", "([|])");
+  check_type('(', "{[|]}", "{[(|)]}");
+  check_type('(', "中|", "中(|)");
+  check_type('"', "|", "\"|\"");
+  check_type('"', "a |", "a \"|\"");
+  check_type('`', "a\n|\nb", "a\n`|`\nb");
+  check_type('`', "\t|", "\t`|`");
+  check_type('"', "(|)", "(\"|\")");
+  check_type('"', "\xEF\xBB\xBF|", "\xEF\xBB\xBF\"|\"");
+}
+
+TEST(brackets_and_quotes_stay_single) {
+  check_type('(', "|a", "(|a");
+  check_type('(', "|中", "(|中");
+  check_type('(', "|\"", "(|\"");
+  check_type('"', "a|", "a\"|");
+  check_type('"', "中|", "中\"|");
+  check_type('"', ")|", ")\"|");
+  check_type('"', "|a", "\"|a");
+  check_type('\'', "|", "'|");
+  check_type('*', "|", "*|");
+  check_type(')', "|", ")|");
+  check_type('(', "\\|", "\\(|");
+  check_type('"', "\\|", "\\\"|");
+}
+
+TEST(closing_ones_are_passed) {
+  check_type(')', "(a|)", "(a)|");
+  check_type(']', "[|]b", "[]|b");
+  check_type('}', "|}", "}|");
+  check_type('"', "\"a |\"", "\"a \"|");
+  check_type('`', "`|`", "``|");
+  check_type(')', "(a|])", "(a)|])");
+  check_type(')', "(\\|)", "(\\)|)");
+  check_type('\'', "'|'", "''|'");
+  check_type(')', "(a|\n)", "(a)|\n)");
+}
+
+TEST(a_selection_in_a_line_is_wrapped) {
+  check_type('(', "a<bc|d", "a(<bc|)d");
+  check_type('[', "|中<", "[|中<]");
+  check_type('{', "<a|", "{<a|}");
+  check_type('"', "a<b|", "a\"<b|\"");
+  check_type('`', "a<b|c", "a`<b|`c");
+  check_type('*', "*<b|*", "**<b|**");
+  check_type('_', "<b|", "_<b|_");
+  check_type('~', "<b|", "~<b|~");
+  check_type('(', "\\<b|", "\\(<b|)");
+  check_type(')', "(<b|)", "()|)");     // no opening one: replaced
+  check_type('\'', "<b|", "'|");
+  check_type('x', "<b|", "x|");
+  check_type('*', "<a\nb|", "*|");      // over lines: replaced
+  check_type('(', "<a\r\n|b", "(|b");
+}
+
+TEST(backspace_takes_an_empty_pair) {
+  check_edit(&Editor::backspace_pair, "a(|)b", "a|b");
+  check_edit(&Editor::backspace_pair, "[|]", "|");
+  check_edit(&Editor::backspace_pair, "{|}", "|");
+  check_edit(&Editor::backspace_pair, "\"|\"", "|");
+  check_edit(&Editor::backspace_pair, "`|`", "|");
+  check_edit(&Editor::backspace_pair, "([|])", "(|)");
+  check_edit(&Editor::backspace_pair, "(|]", "|]");
+  check_edit(&Editor::backspace_pair, "(a|)", "(|)");
+  check_edit(&Editor::backspace_pair, "()|", "(|");
+  check_edit(&Editor::backspace_pair, "*|*", "|*");
+  check_edit(&Editor::backspace_pair, "\\(|)", "\\|)");
+  check_edit(&Editor::backspace_pair, "(|\n)", "|\n)");
+  check_edit(&Editor::backspace_pair, "<(|)", "|)");
+  check_edit(&Editor::backspace_pair, "中|", "|");
+  check_edit(&Editor::backspace_pair, "\xEF\xBB\xBF(|)", "\xEF\xBB\xBF|");
+  check_no_edit(&Editor::backspace_pair, "|)");
+}
+
+TEST(typing_a_whole_text_gives_that_text) {
+  for (std::string_view text : {"```", "- [ ] a", "[a](b)", "![a](b \"c\")", "f(g(x), [y])", "say \"a b\" and `c d`", "\\(a\\)",
+                                "it's", "**b** _i_ ~~s~~", "((a))", "{\"a\": [1, 2]}"})
+    CHECK_EQ(typed(text), std::string(text));
+}
+
+TEST(a_huge_selection_is_not_wrapped) {
+  const std::string big(kMaxPasteBytes + 1, 'a');
+  Editor e = open_text(big);
+  e.select_all();
+  CHECK(e.type("*") == EditResult::Rejected);
+  CHECK(!e.dirty());
+  CHECK(e.has_selection());
+}

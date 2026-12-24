@@ -2597,6 +2597,9 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       ::PostMessageW(hwnd_, WM_KEYDOWN, VK_RETURN, 0x001C0001);
       pump(30);
       test_mods_ = 0;
+    } else if (cmd == "ime") {  // text that an input method commits
+      for (wchar_t c : to_wide(arg)) ::SendMessageW(hwnd_, WM_IME_CHAR, c == L'\n' ? L'\r' : c, 1);
+      pump(30);
     } else if (cmd == "tab") {  // likewise; "ctrl" is Ctrl+I, whose character is a tab too
       test_mods_ = arg == "shift" ? 2 : arg == "ctrl" ? 1 : 0;
       if (arg == "ctrl") ::PostMessageW(hwnd_, WM_CHAR, L'\t', 0x00170001);
