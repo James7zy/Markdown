@@ -26,7 +26,7 @@ std::optional<FileRequest> parse_request(const COPYDATASTRUCT& data);
 // Held from asking until a window knows the file, so that two processes cannot both be told "no".
 class OpenLock {
  public:
-  OpenLock();  // waits at most 5 s, then goes on without it
+  OpenLock();  // waits at most 5 s, then goes on without it; our window answers others meanwhile
   ~OpenLock();
   OpenLock(const OpenLock&) = delete;
   OpenLock& operator=(const OpenLock&) = delete;
@@ -36,9 +36,9 @@ class OpenLock {
   bool held_ = false;
 };
 
-// True when another window has the file and came to the front, or was blank and opens it now.
-bool hand_over(const std::wstring& path);
-// Another markdow.exe for this file.
+// True when another window has the file and comes to the front or, with `blank` ones, was blank and opens it now.
+bool hand_over(const std::wstring& path, bool blank);
+// Another markdow.exe, for this file or (empty) for a new document.
 bool start_with(const std::wstring& path);
 
 }  // namespace markdow::app

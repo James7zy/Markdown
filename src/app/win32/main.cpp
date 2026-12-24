@@ -35,7 +35,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     const auto full = markdow::platform::win32::full_path(args[0]);
     if (!full.empty()) args[0] = full;
     lock.emplace();
-    if (markdow::app::hand_over(args[0])) return 0;
+    if (markdow::app::hand_over(args[0], true)) return 0;
     win.expect_file(args[0]);
   }
   if (self_test) win.use_test_settings();

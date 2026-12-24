@@ -22,7 +22,6 @@
 #include "app/win32/resource.h"
 #include "app/win32/version.h"
 #include "buffer/piece_tree.hpp"
-#include "app/win32/instances.hpp"
 #include "editor/document_source.hpp"
 #include "editor/image_store.hpp"
 #include "editor/line_text.hpp"
@@ -685,8 +684,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       open_expected();
       return 0;
     case kShowUp:
-      if (::IsIconic(hwnd_)) ::ShowWindow(hwnd_, SW_RESTORE);
-      ::SetForegroundWindow(::GetLastActivePopup(hwnd_));  // its dialog, if one is open
+      show_up();
       return 0;
     case WM_ACTIVATEAPP:
       if (w && !opening_ && !path_.empty() && ::IsWindowEnabled(hwnd_)) {
@@ -1329,18 +1327,10 @@ bool MainWindow::confirm_discard() {
 }
 
 void MainWindow::cmd_new() {
-  leave_reading();
-  if (!confirm_discard()) return;
-  editor_->new_document();
-  clear_drafts();
-  path_.clear();
-  saved_disk_ = {};
-  notified_disk_.reset();
-  view_.scroll_to_line(0);
+  if (!blank() && !start_with({})) message(L"无法打开新窗口，请稍后重试。");
 }
 
 void MainWindow::cmd_open() {
-  if (!confirm_discard()) return;
   std::vector<wchar_t> buf(32768, L'\0');
   OPENFILENAMEW ofn{};
   ofn.lStructSize = sizeof ofn;
@@ -1349,7 +1339,7 @@ void MainWindow::cmd_open() {
   ofn.lpstrFile = buf.data();
   ofn.nMaxFile = static_cast<DWORD>(buf.size());
   ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER | OFN_NOCHANGEDIR;
-  if (::GetOpenFileNameW(&ofn)) load(buf.data());
+  if (::GetOpenFileNameW(&ofn)) open_document(buf.data());
 }
 
 bool MainWindow::open_path(const std::wstring& path) {
@@ -1745,7 +1735,23 @@ bool is_image(const std::wstring& file) {
 
 bool MainWindow::blank() const {
   const auto history = editor_->history_bytes();
-  return path_.empty() && expected_path_.empty() && !opening_ && !reading_ && !find_dlg_ && !editor_->dirty() && editor_->buffer().size() == 0 && !history.undo && !history.redo && ::IsWindowEnabled(hwnd_);
+  return path_.empty() && expected_path_.empty() && !opening_ && !reading_ && !find_dlg_ && !editor_->dirty() &&
+         editor_->buffer().size() == 0 && !history.undo && !history.redo && ::IsWindowEnabled(hwnd_);
+}
+
+// The rules of save_to(). A file replaced on disk is still the one under our path.
+bool MainWindow::has(const FileRequest& file) const {
+  const bool known = file.disk.state == platform::FileState::Present;  // else do not touch our disk
+  const auto is = [&](const std::wstring& path) {
+    return !path.empty() &&
+           (same_path(file.path, path) || (known && file.disk.same_file(platform::file_version(to_utf8(path)))));
+  };
+  return is(path_) || is(pending_path_) || is(expected_path_) || (!path_.empty() && file.disk.same_file(saved_disk_));
+}
+
+void MainWindow::show_up() {
+  if (::IsIconic(hwnd_)) ::ShowWindow(hwnd_, SW_RESTORE);
+  ::SetForegroundWindow(::GetLastActivePopup(hwnd_));  // its dialog, if one is open
 }
 
 bool MainWindow::on_request(const COPYDATASTRUCT& data) {
@@ -1754,20 +1760,35 @@ bool MainWindow::on_request(const COPYDATASTRUCT& data) {
   if (request->take) {
     if (!blank() || !::IsWindowVisible(hwnd_) || !::PostMessageW(hwnd_, kOpenExpected, 0, 0)) return false;
     expected_path_ = request->path;  // the sender does not wait for the reading, or for a message about it
-  } else {
-    // The rules of save_to(). A file replaced on disk is still the one under our path.
-    const auto has = [&](const std::wstring& path) {
-      return !path.empty() && (same_path(request->path, path) ||
-                               (request->disk.state == platform::FileState::Present &&  // else do not touch our disk
-                                request->disk.same_file(platform::file_version(to_utf8(path)))));
-    };
-    if (!has(path_) && !has(pending_path_) && !has(expected_path_) &&
-        !(!path_.empty() && request->disk.same_file(saved_disk_)))
-      return false;
+  } else if (!has(*request)) {
+    return false;
   }
   // After the answer: coming to the front can ask our user about a changed file, and the sender must not wait for that.
   ::PostMessageW(hwnd_, kShowUp, 0, 0);
   return true;
+}
+
+bool MainWindow::claim(const std::wstring& path) {
+  expected_path_ = path;  // before waiting: from now on we answer for it, and are not blank
+  const OpenLock lock;
+  if (!hand_over(path, false)) return true;
+  expected_path_.clear();
+  return false;
+}
+
+void MainWindow::open_document(const std::wstring& path) {
+  if (opening_) {
+    ::MessageBeep(MB_ICONWARNING);
+    return;
+  }
+  const auto absolute = platform::win32::full_path(path);
+  const auto& full = absolute.empty() ? path : absolute;
+  if (!blank()) {  // the new process asks everyone, us included
+    if (!start_with(full)) message(L"无法打开新窗口，请稍后重试。\n" + full);
+    return;
+  }
+  if (claim(full)) open_path(full);
+  expected_path_.clear();
 }
 
 void MainWindow::open_expected() {
@@ -1794,7 +1815,7 @@ void MainWindow::on_drop(HDROP drop) {
   }
   const auto document = std::find_if_not(files.begin(), files.end(), is_image);
   if (document != files.end()) {
-    open_path(*document);
+    open_document(*document);
   } else if (opening_ || reading_) {
     ::MessageBeep(MB_ICONWARNING);
   } else if (!files.empty()) {
@@ -2583,6 +2604,16 @@ bool MainWindow::activate_link(uint64_t offset) {
 
 // ADR-0014 (2026-12-22): read only the checked handle; use the name only after it proves to be the same file.
 void MainWindow::open_linked(const std::string& relative, const std::string& anchor) {
+  const auto target = [&] {
+    std::wstring full = path_.substr(0, path_.find_last_of(L"\\/") + 1) + to_wide(relative);
+    std::replace(full.begin(), full.end(), L'/', L'\\');
+    return full;
+  };
+  if (!path_.empty() && !claim(target())) return;
+  const struct Done {  // claimed until our path says it, or nothing was opened
+    std::wstring& path;
+    ~Done() { path.clear(); }
+  } done{expected_path_};
   if (!confirm_discard()) return;
   const auto missing = [&] {
     message(L"无法打开链接的文档。它可能不存在、不是普通文件，或位于符号链接、快捷方式之后：\n" + to_wide(relative),
@@ -2592,8 +2623,7 @@ void MainWindow::open_linked(const std::string& relative, const std::string& anc
   platform::FileVersion opened;
   const auto live = platform::open_document_resource(to_utf8(path_), relative, &opened);
   if (!live) return missing();
-  std::wstring full = path_.substr(0, path_.find_last_of(L"\\/") + 1) + to_wide(relative);
-  std::replace(full.begin(), full.end(), L'/', L'\\');
+  const std::wstring full = target();
   if (live->size() > (64ull << 20)) {
     message(L"链接的文档超过 64 MiB，请按 Ctrl+O 打开：\n" + full);
     return;
@@ -2785,8 +2815,19 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       const bool accepted = open_path(to_wide(arg));
       const bool ok = accepted && (!opening_ || await_open());
       if (ok != (cmd == "open")) fail("unexpected open result: " + to_utf8(last_message_));
-    } else if (cmd == "new") {  // through the menu command, like a user
-      ::SendMessageW(hwnd_, WM_COMMAND, ID_FILE_NEW, 0);
+    } else if (cmd == "new") {  // the next case starts here; the menu command opens another window
+      cancel_find();
+      leave_reading();
+      if (confirm_discard()) {
+        editor_->new_document();
+        clear_drafts();
+        path_.clear();
+        saved_disk_ = {};
+        notified_disk_.reset();
+        view_.scroll_to_line(0);
+      }
+    } else if (cmd == "open-dialog") {  // as after a choice in the dialog of Ctrl+O
+      open_document(to_wide(arg));
     } else if (cmd == "expect-max-layout-width") {
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       pump(100);
@@ -3698,6 +3739,28 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (kind == "magic") data.dwData ^= 1;
       if (kind == "kind") bytes[0] = 2;  // for a window that has the file: it may not count as the other question
       if (::SendMessageW(hwnd_, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data)) || !expected_path_.empty()) fail("it was taken");
+    } else if (cmd == "lock-and-ask") {  // "<0|1> <path>": as a new process that is ahead of a window waiting for the lock
+      const OpenLock lock;
+      log << "locked\n";
+      log.flush();
+      pump(2500);
+      const auto start = ::GetTickCount64();
+      const bool yes = hand_over(to_wide(arg.substr(2)), true);
+      const auto ms = ::GetTickCount64() - start;
+      if (yes != (arg[0] == '1') || ms > 1000) fail((yes ? "yes after " : "no after ") + std::to_string(ms) + " ms");
+    } else if (cmd == "await-title") {  // of a visible window of another process, within 15 s
+      const auto there = [&] {
+        for (HWND w = nullptr; (w = ::FindWindowExW(nullptr, w, kClass, nullptr)) != nullptr;) {
+          wchar_t t[512] = {};
+          ::GetWindowTextW(w, t, 512);
+          if (w != hwnd_ && ::IsWindowVisible(w) && to_utf8(t) == arg) return true;
+        }
+        return false;
+      };
+      for (const auto start = ::GetTickCount64(); !there() && ::GetTickCount64() - start < 15000;) pump(50);
+      if (!there()) fail("no such window");
+    } else if (cmd == "no-message") {
+      last_message_.clear();
     } else if (cmd == "expect-windows") {  // of all processes, within 15 s
       size_t shown = 0;
       for (const auto start = ::GetTickCount64(); ::GetTickCount64() - start < 15000; pump(100)) {

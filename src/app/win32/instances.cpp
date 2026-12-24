@@ -58,8 +58,14 @@ std::optional<FileRequest> parse_request(const COPYDATASTRUCT& data) {
 
 OpenLock::OpenLock() : mutex_(::CreateMutexW(nullptr, FALSE, L"markdow.app.opening")) {
   if (!mutex_) return;
-  const DWORD got = ::WaitForSingleObject(mutex_, kLockMs);
-  held_ = got == WAIT_OBJECT_0 || got == WAIT_ABANDONED;
+  const auto end = ::GetTickCount64() + kLockMs;
+  for (auto now = ::GetTickCount64(); now < end; now = ::GetTickCount64()) {
+    const DWORD got = ::MsgWaitForMultipleObjects(1, &mutex_, FALSE, static_cast<DWORD>(end - now), QS_SENDMESSAGE);
+    held_ = got == WAIT_OBJECT_0 || got == WAIT_ABANDONED_0;
+    if (got != WAIT_OBJECT_0 + 1) return;
+    MSG msg;  // the holder may be asking us right now: answer, and leave everything else in the queue
+    ::PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+  }
 }
 
 OpenLock::~OpenLock() {
@@ -67,7 +73,7 @@ OpenLock::~OpenLock() {
   if (mutex_) ::CloseHandle(mutex_);
 }
 
-bool hand_over(const std::wstring& path) {
+bool hand_over(const std::wstring& path, bool blank) {
   std::vector<HWND> windows;
   for (HWND w = nullptr; (w = ::FindWindowExW(nullptr, w, kWindowClass, nullptr)) != nullptr;) {
     DWORD process = 0;
@@ -77,6 +83,7 @@ bool hand_over(const std::wstring& path) {
   if (windows.empty() || path.size() > kMaxPath) return false;
   FileRequest request{false, platform::file_version(platform::win32::from_utf16(path)), 0, path};
   for (const bool take : {false, true}) {  // everyone who may have it first, and only then a blank window
+    if (take && !blank) break;
     request.take = take;
     for (HWND& w : windows) {
       if (!w) continue;
@@ -102,7 +109,8 @@ bool start_with(const std::wstring& path) {
   if (n == 0 || n >= exe.size()) return false;
   exe.resize(n);
   // No path holds a quote (parse_request), and a "\" at the end must not escape ours.
-  std::wstring line = L"\"" + exe + L"\" \"" + path + (path.ends_with(L'\\') ? L"\\\"" : L"\"");
+  std::wstring line = L"\"" + exe + L"\"";
+  if (!path.empty()) line += L" \"" + path + (path.ends_with(L'\\') ? L"\\\"" : L"\"");
   STARTUPINFOW start{};
   start.cb = sizeof start;
   PROCESS_INFORMATION process{};

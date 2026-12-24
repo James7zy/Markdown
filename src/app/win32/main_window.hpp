@@ -1,5 +1,6 @@
 // Main window (ADR-0005 §1, §5): translates Win32 messages into Editor commands and owns the document state.
 #pragma once
+#include "app/win32/instances.hpp"
 #include "app/win32/text_view.hpp"
 
 #include <commdlg.h>
@@ -91,6 +92,11 @@ class MainWindow {
   void insert_links(const std::string& links, std::optional<uint64_t> offset);
   bool insert_image_files(const std::vector<std::wstring>& files, std::optional<uint64_t> offset = std::nullopt);
   void on_drop(HDROP drop);
+  // What the user opens here: in this window when it is blank, else in another one (MKD-79b).
+  void open_document(const std::wstring& path);
+  bool claim(const std::wstring& path);  // false: another window has it and comes to the front
+  bool has(const FileRequest& file) const;
+  void show_up();
   bool on_request(const COPYDATASTRUCT& data);  // another process is about to open a file (ADR-0015)
   bool blank() const;                           // nothing in it that a file would replace
   void cmd_find_dialog(bool replace = false);
