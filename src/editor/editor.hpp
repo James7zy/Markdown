@@ -123,15 +123,21 @@ class Editor {
   friend class DocumentTasks;
   friend class DocumentOpen;
   void select_match(uint64_t at, uint64_t length) noexcept;
+  struct Selection {
+    uint64_t anchor, caret;
+  };
   struct Change {
     uint64_t start;
     uint64_t removed_len;
     uint64_t inserted_len;
     uint64_t version_before;
+    Selection before, after;  // what undo and redo give back
   };
 
   std::string normalise(std::string_view text) const;
   void record_change(EditSpan span, uint64_t caret);
+  EditResult indent(bool more);
+  void select(const Selection& s);
   EditResult replace(uint64_t start, uint64_t end, std::string_view text);
   bool inside_crlf(uint64_t pos) const;  // strictly between the "\r" and "\n" of a pair
   uint64_t prev_char(uint64_t pos) const;

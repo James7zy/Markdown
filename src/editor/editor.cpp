@@ -265,12 +265,19 @@ EditResult Editor::replace(uint64_t start, uint64_t end, std::string_view text) 
 }
 
 void Editor::record_change(EditSpan span, uint64_t caret) {
-  undo_.push_back({span.start, span.removed, span.inserted, version_});
+  undo_.push_back({span.start, span.removed, span.inserted, version_, {anchor_, caret_}, {}});
   redo_.clear();
   version_ = next_version_++;
   last_edit_ = span;
   ++revision_;
   place(caret, false);
+  undo_.back().after = {anchor_, caret_};
+}
+
+void Editor::select(const Selection& s) {
+  anchor_ = s.anchor;
+  caret_ = s.caret;
+  column_valid_ = false;
 }
 
 std::string Editor::normalise(std::string_view text) const {
@@ -286,63 +293,145 @@ EditResult Editor::insert(std::string_view text) {
 
 EditResult Editor::newline() { return replace(sel_start(), sel_end(), eol_ == LineEnding::CrLf ? "\r\n" : "\n"); }
 
-EditResult Editor::newline_continued() {
-  // Longer marks are not continued. The few bytes more tell whether one that starts before the limit is complete.
-  constexpr uint64_t kLongest = 1024, kLook = kLongest + 16;
-  if (has_selection()) return newline();
-  const uint64_t line = caret_line();
-  const uint64_t start = std::max(*buf_->line_start(line), content_start_), end = line_content_end(line);
-  const std::string s = buf_->read(start, std::min(end, start + kLook));
+namespace {
+// Longer marks are not continued. The few bytes more tell whether one that starts before the limit is complete.
+constexpr uint64_t kLongestMarks = 1024, kLook = kLongestMarks + 16;
+
+// What a line starts with: indentation and quote marks, then perhaps a list mark and a task box.
+struct LineMarks {
+  size_t quote = 0;   // ends the last quote mark with the one blank that belongs to it
+  size_t end = 0;     // of all marks and the blanks after them
+  bool item = false;  // there is a list mark
+  bool last = false;  // with the largest number in Markdown
+  std::string next;   // the marks of the line after this one
+};
+
+LineMarks parse_marks(std::string_view s) {
+  LineMarks m;
   const auto blank = [&](size_t at) { return at < s.size() && (s[at] == ' ' || s[at] == '\t'); };
   const auto skip = [&](size_t at) {
     while (blank(at)) ++at;
     return at;
   };
 
-  // Indentation and quote marks. `quote` ends the last mark with the one blank that belongs to it.
-  size_t i = skip(0), quote = 0;
+  size_t i = skip(0);
   while (i < s.size() && s[i] == '>') {
-    quote = i + 1 + blank(i + 1);
+    m.quote = i + 1 + blank(i + 1);
     i = skip(i + 1);
   }
-  std::string next = s.substr(0, i);
+  m.next = s.substr(0, i);
 
   // A list mark with blanks after it; "- - -" and "* * *" are rules.
   const size_t mark = i;
   size_t digits = i;
   while (digits < s.size() && s[digits] >= '0' && s[digits] <= '9') ++digits;
-  bool item = false, last = false;
-  if (digits > i && digits - i <= 9 && (s[digits] == '.' || s[digits] == ')') && blank(digits + 1)) {
-    const unsigned long number = std::stoul(s.substr(i, digits - i));
-    item = true;
-    last = number == 999'999'999;  // the largest one in Markdown
+  if (digits > i && digits - i <= 9 && digits < s.size() && (s[digits] == '.' || s[digits] == ')') && blank(digits + 1)) {
+    const unsigned long number = std::stoul(std::string(s.substr(i, digits - i)));
+    m.item = true;
+    m.last = number == 999'999'999;
     i = skip(digits + 1);
-    next += std::to_string(number + 1) + s.substr(digits, i - digits);
+    m.next += std::to_string(number + 1).append(s.substr(digits, i - digits));
   } else if (i < s.size() && (s[i] == '-' || s[i] == '*' || s[i] == '+') && blank(i + 1)) {
-    const std::string_view rest = std::string_view(s).substr(i);
+    const std::string_view rest = s.substr(i);
     const bool rule = s[i] != '+' && rest.find_first_not_of(std::string{s[i], ' ', '\t'}) == rest.npos &&
                       std::ranges::count(rest, s[i]) >= 3;
     if (!rule) {
-      item = true;
+      m.item = true;
       i = skip(i + 1);
-      next += s.substr(mark, i - mark);
+      m.next += s.substr(mark, i - mark);
     }
   }
-  if (item && i + 3 < s.size() && s[i] == '[' && (s[i + 1] == ' ' || s[i + 1] == 'x' || s[i + 1] == 'X') &&
+  if (m.item && i + 3 < s.size() && s[i] == '[' && (s[i + 1] == ' ' || s[i + 1] == 'x' || s[i + 1] == 'X') &&
       s[i + 2] == ']' && blank(i + 3)) {
     const size_t box = i;
     i = skip(i + 3);
-    next += "[ ]" + s.substr(box + 3, i - box - 3);
+    m.next.append("[ ]").append(s.substr(box + 3, i - box - 3));
   }
+  m.end = i;
+  return m;
+}
+}  // namespace
 
-  if ((!item && !quote) || i > kLongest || caret_ < start + i) return newline();
-  if (start + i == end) return replace(start + (item ? quote : 0), end, "");  // nothing in it: leave the list or quote
-  if (last) return newline();
-  return replace(caret_, caret_, (eol_ == LineEnding::CrLf ? "\r\n" : "\n") + next);
+EditResult Editor::newline_continued() {
+  if (has_selection()) return newline();
+  const uint64_t line = caret_line();
+  const uint64_t start = std::max(*buf_->line_start(line), content_start_), end = line_content_end(line);
+  const LineMarks m = parse_marks(buf_->read(start, std::min(end, start + kLook)));
+  if ((!m.item && !m.quote) || m.end > kLongestMarks || caret_ < start + m.end) return newline();
+  if (start + m.end == end) return replace(start + (m.item ? m.quote : 0), end, "");  // nothing in it: leave the list or quote
+  if (m.last) return newline();
+  return replace(caret_, caret_, (eol_ == LineEnding::CrLf ? "\r\n" : "\n") + m.next);
 }
 
-EditResult Editor::tab() { return insert("\t"); }
-EditResult Editor::outdent() { return EditResult::NoChange; }
+EditResult Editor::tab() {
+  if (!has_selection()) {
+    const uint64_t line = caret_line();
+    const uint64_t start = std::max(*buf_->line_start(line), content_start_);
+    const LineMarks m = parse_marks(buf_->read(start, std::min(line_content_end(line), start + kLook)));
+    if (!m.item || m.end > kLongestMarks || caret_ > start + m.end) return insert("\t");
+  }
+  return indent(true);
+}
+
+EditResult Editor::outdent() { return indent(false); }
+
+EditResult Editor::indent(bool more) {
+  constexpr std::string_view kLevel = "    ";
+  const uint64_t from = sel_start(), to = sel_end();
+  const uint64_t first = *buf_->line_of(from);
+  uint64_t last = *buf_->line_of(to);
+  if (last > first && *buf_->line_start(last) == to) --last;  // the selection ends before that line
+  const uint64_t base = std::max(*buf_->line_start(first), content_start_);
+  const uint64_t end = std::min(line_content_end(last), std::max(*buf_->line_start(last), base) + kLook);
+  if (end - base > kMaxPasteBytes) return EditResult::Rejected;
+  const std::string text = buf_->read(base, end);
+
+  // Everything between the first and the last changed place becomes one replacement.
+  std::string out;
+  std::optional<size_t> begin;
+  size_t done = 0;
+  uint64_t anchor = anchor_, caret = caret_;
+  const bool selected = has_selection();
+  for (size_t at = 0; at <= text.size();) {
+    const size_t stop = std::min(text.find('\n', at), text.size());
+    std::string_view line = std::string_view(text).substr(at, stop - at);
+    if (line.ends_with('\r')) line.remove_suffix(1);
+    const LineMarks m = parse_marks(line.substr(0, kLook));
+    const size_t place = at + m.quote;
+    size_t removed = 0;
+    if (more) {
+      if (line.find_first_not_of(" \t", m.quote) == line.npos) removed = std::string::npos;  // blank
+    } else {
+      const std::string_view rest = line.substr(m.quote);
+      while (removed < kLevel.size() && removed < rest.size() && rest[removed] == ' ') ++removed;
+      if (removed < kLevel.size() && removed < rest.size() && rest[removed] == '\t') ++removed;
+      if (!removed) removed = std::string::npos;
+    }
+    if (removed != std::string::npos) {
+      if (!begin) begin = done = place;
+      out.append(text, done, place - done);
+      if (more) out += kLevel;
+      done = place + removed;
+      if (out.size() > kMaxPasteBytes) return EditResult::Rejected;
+      const uint64_t here = base + place;
+      const auto shift = [&](uint64_t old, uint64_t& now) {
+        if (more && (old > here || (old == here && !(selected && old == from)))) now += kLevel.size();
+        if (!more && old > here) now -= std::min<uint64_t>(old - here, removed);
+      };
+      shift(anchor_, anchor);
+      shift(caret_, caret);
+    }
+    at = stop + 1;
+  }
+  if (!begin) return EditResult::NoChange;
+  const EditResult result = replace(base + *begin, base + done, out);
+  if (result == EditResult::Ok) {
+    anchor_ = anchor;
+    caret_ = caret;
+    undo_.back().after = {anchor_, caret_};
+  }
+  return result;
+}
 
 EditResult Editor::backspace() {
   if (has_selection()) return replace(sel_start(), sel_end(), "");
@@ -368,12 +457,12 @@ bool Editor::undo() {
   if (undo_.empty() || buf_->undo() != EditStatus::Ok) return false;
   const Change c = undo_.back();
   undo_.pop_back();
-  redo_.push_back({c.start, c.removed_len, c.inserted_len, version_});
+  redo_.push_back(c);
+  redo_.back().version_before = version_;
   version_ = c.version_before;
   ++revision_;
   last_edit_ = EditSpan{c.start, c.inserted_len, c.removed_len};
-  const uint64_t at = c.start + c.removed_len;
-  place(inside_crlf(at) ? at - 1 : at, false);
+  select(c.before);
   return true;
 }
 
@@ -381,12 +470,12 @@ bool Editor::redo() {
   if (redo_.empty() || buf_->redo() != EditStatus::Ok) return false;
   const Change c = redo_.back();
   redo_.pop_back();
-  undo_.push_back({c.start, c.removed_len, c.inserted_len, version_});
+  undo_.push_back(c);
+  undo_.back().version_before = version_;
   version_ = c.version_before;
   ++revision_;
   last_edit_ = EditSpan{c.start, c.removed_len, c.inserted_len};
-  const uint64_t at = c.start + c.inserted_len;
-  place(inside_crlf(at) ? at - 1 : at, false);
+  select(c.after);
   return true;
 }
 

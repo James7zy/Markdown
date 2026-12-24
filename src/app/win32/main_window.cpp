@@ -1055,7 +1055,8 @@ void MainWindow::on_char(wchar_t ch) {
     return;  // control characters (backspace is handled on WM_KEYDOWN; Ctrl shortcuts by accelerators)
   }
   high_surrogate_ = 0;
-  if (editor_->insert(encode_utf8(units)) == EditResult::Rejected) ::MessageBeep(MB_ICONWARNING);
+  const auto result = ch != L'\t' ? editor_->insert(encode_utf8(units)) : key_down(VK_SHIFT) ? editor_->outdent() : editor_->tab();
+  if (result == EditResult::Rejected) ::MessageBeep(MB_ICONWARNING);
   view_.reset_preferred_x();
   after_edit();
 }

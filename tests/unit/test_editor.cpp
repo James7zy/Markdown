@@ -773,6 +773,7 @@ TEST(indentation_has_the_limit_of_a_paste) {
     CHECK(e.tab() == EditResult::Ok);
     CHECK_EQ(e.buffer().size(), big.size() + 4);
   }
+  big.append(2 << 20, 'a');  // the last line that changes starts behind the limit
   for (size_t i = 0; i < big.size(); i += 1 << 20) big[i] = '\n';
   Editor e = open_text(big);
   e.select_all();
