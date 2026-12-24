@@ -1984,9 +1984,9 @@ expect-message 有 1 个文件没有插入：\nnone.png：无法读取
 expect-text 甲乙\n丙丁
 expect-selection 甲
 cmd save
-# Among other files the first document opens
+# Among pictures the document opens (a second one would get a window of its own)
 new
-drop - @DIR@/照 片/b.png|@DIR@/crlf.md|@DIR@/drop/note.md
+drop - @DIR@/照 片/b.png|@DIR@/crlf.md
 expect-title crlf.md - markdow
 expect-dirty 0
 # A new document asks once for its place
