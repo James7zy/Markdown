@@ -144,7 +144,8 @@ TEST(image_store_never_deletes_the_file_of_another) {
   // As long as the picture: only its content tells that it is another file.
   const std::string picture = png(1, 1), other_file(picture.size(), 'm');
   int replaced = 0, lost = 0, kept = 0;
-  for (int i = 0; i < 200; ++i) {
+  // Most are replaced before they are read back, and that must be seen: go on until it was.
+  for (int i = 0; i < 200 || (replaced && !kept && i < 2000); ++i) {
     const auto target = dir / "assets" / "a.png", mine = dir / "mine";
     CHECK(platform::write_file(utf8(mine), other_file));
     std::atomic_bool stop{false}, done{false};
@@ -170,7 +171,7 @@ TEST(image_store_never_deletes_the_file_of_another) {
   }
   if (!replaced) std::fprintf(stderr, "no picture was replaced in time\n");
   CHECK_EQ(lost, 0);
-  if (replaced > 50) CHECK(kept > 0);  // most are replaced before they are read back, and that must be seen
+  if (replaced) CHECK(kept > 0);
 }
 
 TEST(image_store_two_writers_never_share_a_name) {

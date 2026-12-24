@@ -34,8 +34,10 @@ TEST(win_path_normalises_slashes_and_dots) {
 
 TEST(win_full_path_stays_in_its_place) {
   using markdow::platform::win32::full_path;
-  for (const wchar_t* same : {L"\\\\server\\share\\文.md", L"\\\\?\\C:\\a\\x.md", L"\\\\?\\UNC\\server\\share\\x.md", L"C:\\a\\x.md"})
+  for (const wchar_t* same : {L"\\\\server\\share\\文.md", L"\\\\?\\C:\\a\\x.md", L"\\\\?\\UNC\\server\\share\\x.md", L"C:\\a\\x.md",
+                              L"\\\\?\\C:\\dot.\\x.md."})  // there, these are names of their own
     CHECK(full_path(same) == same);
+  CHECK(to_win_path("\\\\?\\C:\\dot.\\x.md.") == L"\\\\?\\C:\\dot.\\x.md.");
   CHECK(full_path(L"//server/share/x.md") == L"\\\\server\\share\\x.md");
   CHECK(full_path(L"C:/a/b/../x.md") == L"C:\\a\\x.md");
   const auto here = full_path(L".");
