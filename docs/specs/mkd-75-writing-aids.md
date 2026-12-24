@@ -27,7 +27,7 @@
 |---|---|
 | 75a | 回车延续列表与引用，空项退出（[已通过关卡②](../reports/mkd-75-lists.md)） |
 | 75b | Tab 与 Shift+Tab 缩进；撤销与重做恢复选区（[规格](mkd-75-indent.md)，[已通过关卡②](../reports/mkd-75-indent.md)） |
-| 75c | 括号与引号配对、包住选区（[规格](mkd-75-pairs.md)） |
+| 75c | 括号与引号配对、包住选区（[规格](mkd-75-pairs.md)，[已通过关卡②](../reports/mkd-75-pairs.md)） |
 | 75d | 插入代码块 |
 
 ## 关卡① · 75a 回车延续列表与引用
