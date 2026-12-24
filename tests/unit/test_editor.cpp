@@ -1003,7 +1003,10 @@ TEST(a_code_block_around_indented_code_starts_at_the_margin) {
   check_edit(&Editor::insert_code_block, "    - x|", "    - x\n```\n|\n```");
   check_edit(&Editor::insert_code_block, "- a\n\nb\n\n<    x|", "- a\n\nb\n\n```\n<    x|\n```");  // the list has ended
   check_edit(&Editor::insert_code_block, "   <x|", "   ```\n   <x|\n   ```");  // three are no code
+  check_edit(&Editor::insert_code_block, "    - a\n    - b|", "    - a\n    - b\n```\n|\n```");  // no deeper than the one above
+  check_edit(&Editor::insert_code_block, ">   a|", ">   a\n>   ```\n>   |\n>   ```");  // two columns behind the mark's own blank
   // In a list item the same blanks are its indentation.
+  check_edit(&Editor::insert_code_block, "\xEF\xBB\xBF- a\n    - b|", "\xEF\xBB\xBF- a\n    - b\n      ```\n      |\n      ```");
   check_edit(&Editor::insert_code_block, "- a\n    - b|", "- a\n    - b\n      ```\n      |\n      ```");
   check_edit(&Editor::insert_code_block, "1. a\n\n   c\n\n<    x|", "1. a\n\n   c\n\n    ```\n<    x|\n    ```");
   check_edit(&Editor::insert_code_block, "- a\n\t|", "- a\n\t```\n\t|\n\t```");
