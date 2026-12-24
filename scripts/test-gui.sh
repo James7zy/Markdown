@@ -268,19 +268,35 @@ run_settings "window: a cancelled close saved nothing" "expect-window 120 60 900
 run_settings "window: from a screen that is gone" "expect-window 380 200 900 600" "setting-window 1 192 100 40 1300 1040 0" "keep-settings"
 run_settings "window: from a screen of 200%" "expect-window 100 40 600 500" "expect-shown-in-place" "setting-window 1 96 0 0 5000 5000 0" "keep-settings"
 run_settings "window: larger than the screen" "expect-window 0 0 1280 800" "setting-window 2 96 120 60 1020 660 0" "keep-settings"
-for bad in "setting-window 1 96 500 60 400 660 0" "setting-window 1 0 120 60 1020 660 0" "setting-window 1 96 -2147483648 0 2147483647 600 0" "setting-bytes Window" "setting Window text"; do
+for bad in "setting-window 1 96 500 60 400 660 0" "setting-window 1 0 120 60 1020 660 0" "setting-window 1 961 120 60 1020 660 0" "setting-window 1 96 -2147483648 0 2147483647 600 0" "setting-bytes Window" "setting Window text"; do
   run_settings "window: damaged, before $bad" "expect-initial-window 1000 720" "expect-zoomed 0" "$bad" "keep-settings"
 done
 run_settings "window: damaged, the last one" "expect-initial-window 1000 720" "setting-window 1 96 120 60 1020 660 0" "keep-settings"
-# A second window does not hide the first one; both start from the same stored place.
-printf 'expect-window 120 60 900 600\nkeep-settings\npause 6000\n' > "$work/first.txt"
-: > "$work/first.log"
-timeout 60 "$WINE" "${DESKTOP[@]}" "$EXE_WIN" --self-test "$wdir/first.txt" "$wdir/first.log" >/dev/null 2>&1 &
-APP=$!
-for _ in $(seq 60); do grep -q '^ok   keep-settings' "$work/first.log" && break; sleep 0.25; done
-run_settings "window: a second one" "expect-window-beside 120 60 900 600" "keep-settings"
-wait $APP || true
-grep -q '^PASS: ' "$work/first.log" || fail "window: the first of two: $(grep -m1 '^FAIL' "$work/first.log")"
+# A second window does not hide the first one, whatever the first one does meanwhile (gate-2 findings).
+two_windows() {  # <name> <first: steps after the start> -- <second: steps>
+  local name=$1 first=()
+  shift
+  while [[ "$1" != -- ]]; do first+=("$1"); shift; done
+  shift
+  printf '%s\n' "${first[@]}" "keep-settings" "pause 6000" > "$work/first.txt"
+  : > "$work/first.log"
+  timeout 60 "$WINE" "${DESKTOP[@]}" "$EXE_WIN" --self-test "$wdir/first.txt" "$wdir/first.log" >/dev/null 2>&1 &
+  APP=$!
+  for _ in $(seq 60); do grep -q '^ok   keep-settings' "$work/first.log" && break; sleep 0.25; done
+  run_settings "window: $name" "$@"
+  wait $APP || true
+  grep -q '^PASS: ' "$work/first.log" || fail "window, the first of two: $name: $(grep -m1 '^FAIL' "$work/first.log")"
+}
+two_windows "beside the first, and closed unmoved" "expect-window 120 60 900 600" -- \
+  "expect-window-beside 120 60 900 600" "keep-settings" "expect-close 1"
+run_settings "window: no drift" "expect-window 120 60 900 600" "keep-settings"
+two_windows "the first is minimized" "show-window min" -- "expect-window 120 60 900 600" "setting-window 1 96 580 300 1280 800 0" "keep-settings"
+two_windows "no room beside" "expect-window 580 300 700 500" -- "expect-window 0 0 700 500" "setting-window 1 96 100 60 1100 780 0" "keep-settings"
+# The end of a session, and a DPI other than 96.
+run_settings "window: a refused end of the session" "move-window 200 100 800 500" "end-session 0" "keep-settings"
+run_settings "window: the end of a session" "expect-window 100 60 1000 720" "move-window 200 100 800 500" "end-session 1" "keep-settings"
+run_settings "window: after it" "expect-window 200 100 800 500" "move-window 0 0 800 500" "dpi 144" "keep-settings" "expect-close 1"
+run_settings "window: closed at 150%" "expect-window 0 0 800 507" "setting-window 1 96 120 60 1020 660 0" "keep-settings"
 run_settings "window: defaults" "cmd defaults" "expect-window 120 60 900 600" "keep-settings"
 run_settings "window: after the defaults" "expect-initial-window 1000 720" "cmd defaults"
 DESKTOP=()

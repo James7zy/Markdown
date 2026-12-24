@@ -301,7 +301,7 @@ struct DlgBuilder {
 namespace {
 // 1000 x 720 DIPs, but never larger than the work area.
 // A window saved at one DPI, for a monitor with that work area and DPI: the same logical size, and all of it inside.
-RECT fit_window(const RECT& saved, UINT saved_dpi, const RECT& work, UINT dpi) {
+RECT fit_window(const RECT& saved, UINT saved_dpi, const RECT& work, UINT dpi, const RECT& = {}) {
   const auto scaled = [&](LONG n) { return static_cast<LONG>(::MulDiv(n, static_cast<int>(dpi), static_cast<int>(saved_dpi))); };
   const LONG w = std::min(scaled(saved.right - saved.left), work.right - work.left);
   const LONG h = std::min(scaled(saved.bottom - saved.top), work.bottom - work.top);
@@ -3234,8 +3234,11 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (cmd == "expect-fit") in >> from, rect(a), in >> to;
       else rect(a), rect(b);
       rect(want);
-      const RECT got = cmd == "expect-fit" ? fit_window(r, from, a, to) : from_workspace(r, a, b);
-      if (!in || !::EqualRect(&got, &want))
+      const bool complete = !in.fail();
+      RECT border{};  // optional
+      rect(border);
+      const RECT got = cmd == "expect-fit" ? fit_window(r, from, a, to, border) : from_workspace(r, a, b);
+      if (!complete || !::EqualRect(&got, &want))
         fail(std::to_string(got.left) + " " + std::to_string(got.top) + " " + std::to_string(got.right) + " " + std::to_string(got.bottom));
     } else if (cmd == "move-window" || cmd == "expect-window") {  // "<left> <top> <width> <height>" on the screen
       std::istringstream in(arg);
@@ -3254,6 +3257,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       ::GetWindowRect(hwnd_, &r);
       if (r.left < x + 10 || r.left > x + 60 || r.left - x != r.top - y || r.right - r.left != w || r.bottom - r.top != h)
         fail(std::to_string(r.left) + " " + std::to_string(r.top) + " " + std::to_string(r.right - r.left) + " " + std::to_string(r.bottom - r.top));
+    } else if (cmd == "end-session") {  // what Windows sends after everybody agreed (1) or somebody refused (0)
+      ::SendMessageW(hwnd_, WM_ENDSESSION, arg == "1", 0);
     } else if (cmd == "expect-shown-in-place") {  // it did not move after it was shown
       RECT r;
       ::GetWindowRect(hwnd_, &r);
