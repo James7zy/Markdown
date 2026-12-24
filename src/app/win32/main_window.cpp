@@ -1665,6 +1665,13 @@ std::expected<std::string, std::wstring> MainWindow::store_link(std::span<const 
   return std::unexpected(L"不是可用的 PNG 或 JPEG 图片");
 }
 
+// Every link to a new picture goes in here, so that on_drop() knows that the user may still see the text without it.
+void MainWindow::insert_links(const std::string& links, std::optional<uint64_t> offset) {
+  if (offset) editor_->set_caret(*offset, false);
+  if (editor_->insert(links) == EditResult::Rejected) message(L"无法插入图片链接；图片已在 assets 文件夹中。");
+  images_inserted_ = ::GetTickCount64();
+}
+
 // Copies the files and puts their links at `offset`, else in place of the selection. False: the text is as it was.
 bool MainWindow::insert_image_files(const std::vector<std::wstring>& files, std::optional<uint64_t> offset) {
   if (files.size() > 20) {  // the window does not answer meanwhile
@@ -1699,11 +1706,7 @@ bool MainWindow::insert_image_files(const std::vector<std::wstring>& files, std:
     }
   }
   ::SetCursor(old);
-  if (!links.empty()) {
-    if (offset) editor_->set_caret(*offset, false);
-    if (editor_->insert(links) == EditResult::Rejected) message(L"无法插入图片链接；图片已在 assets 文件夹中。");
-    images_inserted_ = ::GetTickCount64();
-  }
+  if (!links.empty()) insert_links(links, offset);
   if (failed > 10) failures += L"\n……另有 " + std::to_wstring(failed - 10) + L" 个";
   if (failed) message(L"有 " + std::to_wstring(failed) + L" 个文件没有插入：" + failures);
   return !links.empty();
@@ -1748,7 +1751,7 @@ void MainWindow::on_drop(HDROP drop) {
     // may now be inside a new link: it goes behind the last pictures.
     const bool late = images_inserted_ && ::GetTickCount64() - images_inserted_ < 500;
     uint64_t offset = editor_->caret();
-    if (inside && !late && view_.status_at(at.x, at.y) == TextView::StatusPart::None) {
+    if (inside && !late && !::IsIconic(hwnd_) && view_.status_at(at.x, at.y) == TextView::StatusPart::None) {
       ::RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);  // lay out the text as it is now
       offset = view_.offset_at_point(at.x, at.y);
     }
@@ -1797,7 +1800,7 @@ void MainWindow::cmd_paste() {
     const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
     const auto link = store_link(*image, quiet_ ? "image" : image_name(), "图片");
     ::SetCursor(old);
-    if (link) editor_->insert(*link);
+    if (link) insert_links(*link, std::nullopt);
     else message(L"没有插入图片：" + link.error() + L"。");
     return;
   }
