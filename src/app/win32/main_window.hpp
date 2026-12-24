@@ -34,7 +34,7 @@ class MainWindow {
   LRESULT handle(UINT m, WPARAM w, LPARAM l);
   void on_command(int id);
   void on_key(WPARAM vk);
-  void on_char(wchar_t ch);
+  void on_char(wchar_t ch, bool typed);  // or committed by an input method
   void after_edit(bool scroll = true);
   std::wstring document_name() const;
   void update_title();

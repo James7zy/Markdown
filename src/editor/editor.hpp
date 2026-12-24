@@ -141,6 +141,8 @@ class Editor {
   void record_change(EditSpan span, uint64_t caret);
   EditResult indent(bool more);
   void select(const Selection& s);
+  void select_after(const Selection& s);  // also what a redo of the last edit gives back
+  char char_at(uint64_t pos) const;       // 0 at the end and before the start
   EditResult replace(uint64_t start, uint64_t end, std::string_view text);
   bool inside_crlf(uint64_t pos) const;  // strictly between the "\r" and "\n" of a pair
   uint64_t prev_char(uint64_t pos) const;

@@ -280,6 +280,11 @@ void Editor::select(const Selection& s) {
   column_valid_ = false;
 }
 
+void Editor::select_after(const Selection& s) {
+  select(s);
+  undo_.back().after = s;
+}
+
 std::string Editor::normalise(std::string_view text) const {
   return normalise_breaks(text, eol_ == LineEnding::CrLf ? "\r\n" : "\n");
 }
@@ -291,8 +296,60 @@ EditResult Editor::insert(std::string_view text) {
   return replace(sel_start(), sel_end(), norm);
 }
 
-EditResult Editor::type(std::string_view character) { return insert(character); }
-EditResult Editor::backspace_pair() { return backspace(); }
+namespace {
+// The closing one of a pair, or 0. '*', '_' and '~' only go around a selection.
+char closing(char open, bool around_selection) {
+  switch (open) {
+    case '(': return ')';
+    case '[': return ']';
+    case '{': return '}';
+    case '"': case '`': return open;
+    case '*': case '_': case '~': return around_selection ? open : 0;
+    default: return 0;
+  }
+}
+bool among(char c, std::string_view set) { return set.find(c) != set.npos; }
+}  // namespace
+
+char Editor::char_at(uint64_t pos) const {
+  return pos >= content_start_ && pos < buf_->size() ? buf_->read(pos, pos + 1)[0] : 0;
+}
+
+EditResult Editor::type(std::string_view character) {
+  if (character.size() != 1) return insert(character);
+  const char c = character[0];
+  const char close = closing(c, has_selection());
+  if (has_selection()) {
+    const uint64_t from = sel_start(), to = sel_end();
+    if (!close || buf_->line_of(from) != buf_->line_of(to)) return insert(character);
+    if (to - from > kMaxPasteBytes) return EditResult::Rejected;
+    const Selection inside{anchor_ + 1, caret_ + 1};
+    const EditResult result = replace(from, to, c + buf_->read(from, to) + close);
+    if (result == EditResult::Ok) select_after(inside);
+    return result;
+  }
+
+  const char before = caret_ > content_start_ ? char_at(caret_ - 1) : 0, after = char_at(caret_);
+  if (before == '\\') return insert(character);
+  if (c == after && among(c, ")]}\"`")) {
+    place(caret_ + 1, false);
+    return EditResult::NoChange;
+  }
+  const bool room = !after || among(after, " \t\r\n)]}");
+  const bool starts = close != c || !before || among(before, " \t\r\n([{");  // a quote, not at the end of a word
+  if (!close || !room || !starts) return insert(character);
+  const uint64_t inside = caret_ + 1;
+  const EditResult result = replace(caret_, caret_, std::string{c, close});
+  if (result == EditResult::Ok) select_after({inside, inside});
+  return result;
+}
+
+EditResult Editor::backspace_pair() {
+  if (has_selection() || caret_ == content_start_) return backspace();
+  const char open = char_at(caret_ - 1), close = closing(open, false);
+  if (!close || char_at(caret_) != close || char_at(caret_ - 2) == '\\') return backspace();
+  return replace(caret_ - 1, caret_ + 1, "");
+}
 
 EditResult Editor::newline() { return replace(sel_start(), sel_end(), eol_ == LineEnding::CrLf ? "\r\n" : "\n"); }
 
@@ -430,11 +487,7 @@ EditResult Editor::indent(bool more) {
   }
   if (!begin) return EditResult::NoChange;
   const EditResult result = replace(base + *begin, base + done, out);
-  if (result == EditResult::Ok) {
-    anchor_ = anchor;
-    caret_ = caret;
-    undo_.back().after = {anchor_, caret_};
-  }
+  if (result == EditResult::Ok) select_after({anchor, caret});
   return result;
 }
 

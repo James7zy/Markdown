@@ -696,7 +696,10 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       on_key(w);
       return 0;
     case WM_CHAR:
-      on_char(static_cast<wchar_t>(w));
+      on_char(static_cast<wchar_t>(w), true);
+      return 0;
+    case WM_IME_CHAR:  // the text of an input method goes in as it is
+      on_char(static_cast<wchar_t>(w), false);
       return 0;
     case WM_IME_STARTCOMPOSITION:
       if (opening_) return 0;
@@ -1017,7 +1020,7 @@ void MainWindow::on_key(WPARAM vk) {
         return;
       }
       if (vk == VK_DELETE) e.delete_forward();
-      else if (e.backspace() == EditResult::NoChange) ::MessageBeep(MB_OK);
+      else if (e.backspace_pair() == EditResult::NoChange) ::MessageBeep(MB_OK);
       break;
     default:
       return;
@@ -1026,7 +1029,7 @@ void MainWindow::on_key(WPARAM vk) {
   after_edit();
 }
 
-void MainWindow::on_char(wchar_t ch) {
+void MainWindow::on_char(wchar_t ch, bool typed) {
   if (opening_ || reading_) {
     // Enter in reading mode was handled as a key: it opens the link under the caret.
     if (ch >= 0x20 || (ch == L'\r' && !reading_) || ch == L'\t') ::MessageBeep(MB_ICONWARNING);
@@ -1043,19 +1046,23 @@ void MainWindow::on_char(wchar_t ch) {
     units = {static_cast<char16_t>(high_surrogate_), static_cast<char16_t>(ch)};
   } else if (ch == L'\r') {
     high_surrogate_ = 0;
-    if (key_down(VK_SHIFT)) editor_->newline();
+    if (!typed || key_down(VK_SHIFT)) editor_->newline();
     else editor_->newline_continued();
     view_.reset_preferred_x();
     after_edit();
     return;
   } else if (ch == L'\t' || ch >= 0x20) {
-    if (ch == 0x7F || (ch == L'\t' && key_down(VK_CONTROL))) return;  // Ctrl+Backspace, Ctrl+I
+    if (ch == 0x7F || (typed && ch == L'\t' && key_down(VK_CONTROL))) return;  // Ctrl+Backspace, Ctrl+I
     units = {static_cast<char16_t>(ch)};
   } else {
     return;  // control characters (backspace is handled on WM_KEYDOWN; Ctrl shortcuts by accelerators)
   }
   high_surrogate_ = 0;
-  const auto result = ch != L'\t' ? editor_->insert(encode_utf8(units)) : key_down(VK_SHIFT) ? editor_->outdent() : editor_->tab();
+  const std::string text = encode_utf8(units);
+  const auto result = !typed         ? editor_->insert(text)
+                      : ch != L'\t' ? editor_->type(text)
+                      : key_down(VK_SHIFT) ? editor_->outdent()
+                                           : editor_->tab();
   if (result == EditResult::Rejected) ::MessageBeep(MB_ICONWARNING);
   view_.reset_preferred_x();
   after_edit();
