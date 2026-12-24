@@ -12,8 +12,13 @@ namespace markdow::app {
 
 inline constexpr wchar_t kWindowClass[] = L"markdow.main";
 
+enum class Ask : uint32_t {
+  Show,  // do you have this file? Then come to the front
+  Take,  // are you blank? Then open it
+  Have,  // do you have it? Only tell
+};
 struct FileRequest {
-  bool take = false;           // false: do you have this file? true: are you blank, and will you open it?
+  Ask ask = Ask::Show;
   platform::FileVersion disk;  // only the identity is sent
   uint64_t deadline = 0;       // GetTickCount64(): afterwards nobody waits for the answer
   std::wstring path;           // absolute
@@ -38,6 +43,8 @@ class OpenLock {
 
 // True when another window has the file and comes to the front or, with `blank` ones, was blank and opens it now.
 bool hand_over(const std::wstring& path, bool blank);
+bool open_elsewhere(const std::wstring& path);  // the same question, but nothing comes to the front
+inline constexpr size_t kMaxFiles = 20;         // at once, dropped or on the command line: each gets a window
 // Another markdow.exe, for this file or (empty) for a new document.
 inline constexpr wchar_t kFromWindow[] = L"--from-window";  // first argument: its user is at work, do not ask about drafts
 bool start_with(const std::wstring& path);

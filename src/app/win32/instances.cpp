@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <initializer_list>
 
 #include "platform/win32/win_path.hpp"
 
@@ -12,7 +13,7 @@ constexpr DWORD kAnswerMs = 2000, kLockMs = 5000;
 constexpr size_t kMaxPath = 32767;
 
 struct Header {
-  uint32_t take, known;
+  uint32_t ask, known;
   uint64_t volume, file, deadline;
 };
 
@@ -24,7 +25,7 @@ bool absolute(const std::wstring& path) {
 }  // namespace
 
 std::vector<char> pack_request(const FileRequest& request) {
-  const Header head{request.take, request.disk.state == platform::FileState::Present && request.disk.file != 0, request.disk.volume,
+  const Header head{static_cast<uint32_t>(request.ask), request.disk.state == platform::FileState::Present && request.disk.file != 0, request.disk.volume,
                     request.disk.file, request.deadline};
   const size_t text = (request.path.size() + 1) * sizeof(wchar_t);
   std::vector<char> bytes(sizeof head + text);
@@ -44,10 +45,10 @@ std::optional<FileRequest> parse_request(const COPYDATASTRUCT& data) {
   std::memcpy(path.data(), static_cast<const char*>(data.lpData) + sizeof head, path.size() * sizeof(wchar_t));
   if (path.back() != L'\0') return {};
   path.pop_back();
-  if (path.find_first_of(std::wstring_view(L"\0\"", 2)) != std::wstring::npos || !absolute(path) || head.take > 1 || head.known > 1 ||
+  if (path.find_first_of(std::wstring_view(L"\0\"", 2)) != std::wstring::npos || !absolute(path) || head.ask > static_cast<uint32_t>(Ask::Have) || head.known > 1 ||
       ::GetTickCount64() > head.deadline)
     return {};
-  FileRequest request{head.take == 1, {}, head.deadline, std::move(path)};
+  FileRequest request{static_cast<Ask>(head.ask), {}, head.deadline, std::move(path)};
   if (head.known) {
     request.disk.state = platform::FileState::Present;
     request.disk.volume = head.volume;
@@ -73,7 +74,8 @@ OpenLock::~OpenLock() {
   if (mutex_) ::CloseHandle(mutex_);
 }
 
-bool hand_over(const std::wstring& path, bool blank) {
+// True as soon as one of the other windows says yes to one of the questions, asked one after the other.
+static bool ask_others(const std::wstring& path, std::initializer_list<Ask> questions) {
   std::vector<HWND> windows;
   for (HWND w = nullptr; (w = ::FindWindowExW(nullptr, w, kWindowClass, nullptr)) != nullptr;) {
     DWORD process = 0;
@@ -81,10 +83,9 @@ bool hand_over(const std::wstring& path, bool blank) {
     if (process != ::GetCurrentProcessId() && std::ranges::find(windows, w) == windows.end()) windows.push_back(w);
   }
   if (windows.empty() || path.size() > kMaxPath) return false;
-  FileRequest request{false, platform::file_version(platform::win32::from_utf16(path)), 0, path};
-  for (const bool take : {false, true}) {  // everyone who may have it first, and only then a blank window
-    if (take && !blank) break;
-    request.take = take;
+  FileRequest request{Ask::Show, platform::file_version(platform::win32::from_utf16(path)), 0, path};
+  for (const Ask ask : questions) {
+    request.ask = ask;
     for (HWND& w : windows) {
       if (!w) continue;
       DWORD process = 0;
@@ -102,6 +103,13 @@ bool hand_over(const std::wstring& path, bool blank) {
   }
   return false;
 }
+
+bool hand_over(const std::wstring& path, bool blank) {
+  // Everyone who may have it first, and only then a blank window.
+  return blank ? ask_others(path, {Ask::Show, Ask::Take}) : ask_others(path, {Ask::Show});
+}
+
+bool open_elsewhere(const std::wstring& path) { return ask_others(path, {Ask::Have}); }
 
 bool start_with(const std::wstring& path) {
   std::wstring exe(32768, L'\0');

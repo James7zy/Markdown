@@ -94,7 +94,7 @@ class MainWindow {
   bool insert_image_files(const std::vector<std::wstring>& files, std::optional<uint64_t> offset = std::nullopt);
   void on_drop(HDROP drop);
   // What the user opens here: in this window when it is blank, else in another one (MKD-79b).
-  void open_document(const std::wstring& path);
+  void open_documents(std::vector<std::wstring> files);
   bool claim(const std::wstring& path);  // false: another window has it and comes to the front
   bool has(const FileRequest& file) const;
   void show_up();

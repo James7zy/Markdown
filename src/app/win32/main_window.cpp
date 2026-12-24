@@ -592,7 +592,7 @@ int MainWindow::message(const std::wstring& text, UINT flags) {
     const auto type = flags & MB_TYPEMASK;
     if (!asking_.empty() && type != MB_OK) {
       const auto path = std::exchange(asking_, {});
-      asked_ = has({false, platform::file_version(to_utf8(path)), 0, path}) ? "yes" : "no";
+      asked_ = has({Ask::Have, platform::file_version(to_utf8(path)), 0, path}) ? "yes" : "no";
     }
     if (quiet_confirm_delete_ && type == MB_YESNO) {
       quiet_confirm_delete_ = false;
@@ -1348,7 +1348,7 @@ void MainWindow::cmd_open() {
   ofn.lpstrFile = buf.data();
   ofn.nMaxFile = static_cast<DWORD>(buf.size());
   ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER | OFN_NOCHANGEDIR;
-  if (::GetOpenFileNameW(&ofn)) open_document(buf.data());
+  if (::GetOpenFileNameW(&ofn)) open_documents({buf.data()});
 }
 
 bool MainWindow::open_path(const std::wstring& path) {
@@ -1570,6 +1570,10 @@ bool MainWindow::save_to(const std::wstring& path) {
   const bool bound = !path_.empty() && (same_path(path, path_) || disk.same_file(saved_disk_) ||
                                          disk.same_file(platform::file_version(to_utf8(path_))));
   if (bound && !saved_disk_.matches(disk)) return resolve_change(disk, true);
+  if (!bound && open_elsewhere(platform::win32::full_path(path))) {
+    message(L"此文件正在另一个 markdow 窗口中打开，没有保存。\n请选择其他位置，或先关闭那个窗口。\n" + path);
+    return false;
+  }
   if (!bound && disk.state == platform::FileState::Present &&
       message(L"此文件已存在。是否替换？\n" + path, MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES)
     return false;
@@ -1774,12 +1778,13 @@ void MainWindow::check_disk() {
 bool MainWindow::on_request(const COPYDATASTRUCT& data) {
   const auto request = parse_request(data);
   if (!request) return false;
-  if (request->take) {
+  if (request->ask == Ask::Take) {
     if (!blank() || !::IsWindowVisible(hwnd_) || !::PostMessageW(hwnd_, kOpenExpected, 0, 0)) return false;
     expected_path_ = request->path;  // the sender does not wait for the reading, or for a message about it
   } else if (!has(*request)) {
     return false;
   }
+  if (request->ask == Ask::Have) return true;
   // After the answer: coming to the front can ask our user about a changed file, and the sender must not wait for that.
   ::PostMessageW(hwnd_, kShowUp, 0, 0);
   return true;
@@ -1793,19 +1798,24 @@ bool MainWindow::claim(const std::wstring& path) {
   return false;
 }
 
-void MainWindow::open_document(const std::wstring& path) {
-  if (opening_) {
-    ::MessageBeep(MB_ICONWARNING);
+void MainWindow::open_documents(std::vector<std::wstring> files) {
+  if (files.size() > kMaxFiles) {
+    message(L"一次最多打开 20 份文档，没有打开。");
     return;
   }
-  const auto absolute = platform::win32::full_path(path);
-  const auto& full = absolute.empty() ? path : absolute;
-  if (!blank()) {  // the new process asks everyone, us included
-    if (!start_with(full)) message(L"无法打开新窗口，请稍后重试。\n" + full);
-    return;
+  for (auto& file : files)
+    if (const auto full = platform::win32::full_path(file); !full.empty()) file = full;
+  // The first one is for this window if that is blank. It is claimed before the others start, since they would take this
+  // window, and read after that: a message about it must not keep them waiting.
+  const bool here = !files.empty() && blank();
+  const bool ours = here && claim(files[0]);
+  for (size_t i = here ? 1 : 0; i < files.size(); ++i) {  // each new process asks everyone, us included
+    if (start_with(files[i])) continue;
+    message(L"无法打开新窗口，请稍后重试。\n" + files[i]);
+    break;
   }
-  if (claim(full)) open_path(full);
-  expected_path_.clear();
+  if (ours) open_path(files[0]);
+  if (here) expected_path_.clear();
 }
 
 void MainWindow::open_expected() {
@@ -1830,9 +1840,10 @@ void MainWindow::on_drop(HDROP drop) {
     ::MessageBeep(MB_ICONWARNING);
     return;
   }
-  const auto document = std::find_if_not(files.begin(), files.end(), is_image);
-  if (document != files.end()) {
-    open_document(*document);
+  std::vector<std::wstring> documents;
+  std::ranges::remove_copy_if(files, std::back_inserter(documents), is_image);
+  if (!documents.empty() && !opening_) {
+    open_documents(std::move(documents));
   } else if (opening_ || reading_ || arriving_) {
     ::MessageBeep(MB_ICONWARNING);
   } else if (!files.empty()) {
@@ -2638,7 +2649,7 @@ void MainWindow::open_linked(const std::string& relative, const std::string& anc
   // Only a target that passed the checks of ADR-0014 is asked for by name.
   platform::FileVersion opened;
   if (path_.empty() || !platform::open_document_resource(to_utf8(path_), relative, &opened)) return missing();
-  if (has({false, opened, 0, target()})) {  // this document
+  if (has({Ask::Have, opened, 0, target()})) {  // this document
     if (!anchor.empty()) go_to_heading(anchor);
     return;
   }
@@ -2867,7 +2878,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       for (HWND w = nullptr; (w = ::FindWindowExW(nullptr, w, L"#32770", kAppName)) != nullptr;) shown += ::IsWindowVisible(w) != 0;
       if (shown != std::stoull(arg)) fail("there are " + std::to_string(shown));
     } else if (cmd == "open-dialog") {  // as after a choice in the dialog of Ctrl+O
-      open_document(to_wide(arg));
+      open_documents({to_wide(arg)});
     } else if (cmd == "expect-max-layout-width") {
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       pump(100);
@@ -3764,15 +3775,15 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       RECT r;
       ::GetWindowRect(hwnd_, &r);
       if (!::EqualRect(&r, &start_rect_)) fail("shown at " + std::to_string(start_rect_.left) + " " + std::to_string(start_rect_.top));
-    } else if (cmd == "request") {  // "<have|take|type> <0|1> <path>": what another process would be told; "type": and an "x" typed at once
+    } else if (cmd == "request") {  // "<have|only|take|type> <0|1> <path>": what another process would be told; "type": and an "x" typed at once
       const auto path = to_wide(arg.substr(7));
-      auto bytes = pack_request({!arg.starts_with("have"), platform::file_version(arg.substr(7)), ::GetTickCount64() + 1000, path});
+      auto bytes = pack_request({arg.starts_with("have") ? Ask::Show : arg.starts_with("only") ? Ask::Have : Ask::Take, platform::file_version(arg.substr(7)), ::GetTickCount64() + 1000, path});
       COPYDATASTRUCT data{kFileRequest, static_cast<DWORD>(bytes.size()), bytes.data()};
       const bool yes = ::SendMessageW(hwnd_, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data)) != 0;
       if (yes != (arg[5] == '1')) fail(yes ? "answered yes" : "answered no");
       if (arg.starts_with("type")) ::SendMessageW(hwnd_, WM_CHAR, L'x', 0);
     } else if (cmd == "bad-request") {  // a blank window must not take any of these
-      FileRequest request{true, {}, ::GetTickCount64() + 1000, to_wide(arg.substr(arg.find(' ') + 1))};
+      FileRequest request{Ask::Take, {}, ::GetTickCount64() + 1000, to_wide(arg.substr(arg.find(' ') + 1))};
       const auto kind = arg.substr(0, arg.find(' '));
       if (kind == "late") request.deadline = ::GetTickCount64() - 1;
       if (kind == "relative") request.path = file_name(request.path);
@@ -3784,7 +3795,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (kind == "short") data.cbData = 34;
       if (kind == "none") data = {kFileRequest, 0, nullptr};
       if (kind == "magic") data.dwData ^= 1;
-      if (kind == "kind") bytes[0] = 2;  // for a window that has the file: it may not count as the other question
+      if (kind == "kind") bytes[0] = 3;  // for a window that has the file: it may not count as the other question
       if (::SendMessageW(hwnd_, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data)) || !expected_path_.empty()) fail("it was taken");
     } else if (cmd == "lock-and-ask") {  // "<0|1> <path>": as a new process that is ahead of a window waiting for the lock
       const OpenLock lock;
