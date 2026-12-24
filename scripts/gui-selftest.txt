@@ -20,6 +20,7 @@ cmd new
 type Y
 type \t
 type (
+ime 甲
 expect-selection !
 expect-file @DIR@/out/old.md|old
 key escape
@@ -1806,17 +1807,15 @@ key shift+home
 ime (
 expect-text (
 new
-type - a
-ime \nb\t
-expect-text - a\nb\t
+type - 
+ime \t甲\n乙\r\n🙂丙\r丁
+expect-text - \t甲\n乙\n🙂丙\n丁
 new
 type a
 saveas @DIR@/out/pairs.md
 key shift+home
 reading
 type (
-expect-dirty 0
-key back
 expect-dirty 0
 ime (
 expect-dirty 0

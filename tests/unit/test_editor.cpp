@@ -862,6 +862,9 @@ TEST(brackets_and_quotes_are_closed) {
   check_type('[', "(|)", "([|])");
   check_type('(', "{[|]}", "{[(|)]}");
   check_type('(', "中|", "中(|)");
+  check_type('(', "{|}", "{(|)}");
+  check_type('"', "[|]", "[\"|\"]");
+  check_type('"', "{|}", "{\"|\"}");
   check_type('"', "|", "\"|\"");
   check_type('"', "a |", "a \"|\"");
   check_type('`', "a\n|\nb", "a\n`|`\nb");
@@ -892,7 +895,7 @@ TEST(closing_ones_are_passed) {
   check_type('"', "\"a |\"", "\"a \"|");
   check_type('`', "`|`", "``|");
   check_type(')', "(a|])", "(a)|])");
-  check_type(')', "(\\|)", "(\\)|)");
+  check_type(')', "(\\|)", "(\\)|");  // also behind a backslash: `C:\`
   check_type('\'', "'|'", "''|'");
   check_type(')', "(a|\n)", "(a)|\n)");
 }
@@ -935,12 +938,16 @@ TEST(backspace_takes_an_empty_pair) {
 
 TEST(typing_a_whole_text_gives_that_text) {
   for (std::string_view text : {"```", "- [ ] a", "[a](b)", "![a](b \"c\")", "f(g(x), [y])", "say \"a b\" and `c d`", "\\(a\\)",
-                                "it's", "**b** _i_ ~~s~~", "((a))", "{\"a\": [1, 2]}"})
+                                "it's", "`C:\\`", "\"C:\\dir\\\"", "(\\)", "{\"re\": \"\\\\\"}", "\"say \\\"hi\\\"\"", "**b** _i_ ~~s~~", "((a))", "{\"a\": [1, 2]}"})
     CHECK_EQ(typed(text), std::string(text));
 }
 
 TEST(a_huge_selection_is_not_wrapped) {
-  const std::string big(kMaxPasteBytes + 1, 'a');
+  std::string big(kMaxPasteBytes, 'a');
+  Editor most = open_text(big);
+  most.select_all();
+  CHECK(most.type("*") == EditResult::Ok);
+  big += 'a';
   Editor e = open_text(big);
   e.select_all();
   CHECK(e.type("*") == EditResult::Rejected);

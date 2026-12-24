@@ -2592,7 +2592,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         await_find();  // Let the timer collect any ready result between the two input messages.
         ::SendMessageW(hwnd_, WM_CHAR, w[1], 0);
       }
-    } else if (cmd == "type") {  // the text as it is: its breaks are Shift+Enter, which adds nothing; see "enter"
+    } else if (cmd == "type") {  // as from the keyboard, but its breaks are Shift+Enter, which adds nothing; see "enter"
       const std::wstring w = to_wide(arg);
       for (wchar_t c : w) {
         test_mods_ = c == L'\n' ? 2 : 0;
@@ -2605,8 +2605,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       pump(30);
       test_mods_ = 0;
     } else if (cmd == "ime") {  // text that an input method commits
-      for (wchar_t c : to_wide(arg)) ::SendMessageW(hwnd_, WM_IME_CHAR, c == L'\n' ? L'\r' : c, 1);
-      pump(30);
+      for (wchar_t c : to_wide(arg)) ::SendMessageW(hwnd_, WM_IME_CHAR, c, 1);
+      if (!hold_messages) pump(30);
     } else if (cmd == "tab") {  // likewise; "ctrl" is Ctrl+I, whose character is a tab too
       test_mods_ = arg == "shift" ? 2 : arg == "ctrl" ? 1 : 0;
       if (arg == "ctrl") ::PostMessageW(hwnd_, WM_CHAR, L'\t', 0x00170001);
