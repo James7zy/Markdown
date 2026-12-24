@@ -297,7 +297,9 @@ two_windows "put aside, then maximized" "expect-window 120 60 900 600" -- \
 run_settings "window: no drift from a maximized one" "expect-zoomed 1" "show-window normal" "expect-window 120 60 900 600" "keep-settings" "expect-close 1"
 two_windows "put aside, then moved" "expect-window 120 60 900 600" -- "move-window 40 50 700 500" "keep-settings" "expect-close 1"
 run_settings "window: where it was moved" "expect-window 40 50 700 500" "setting-window 1 96 0 0 640 800 0" "keep-settings"
-two_windows "as high as the screen" "expect-window 0 0 640 800" -- "expect-window 30 0 640 800" "setting-window 1 96 580 300 1280 800 0" "keep-settings"
+two_windows "as high as the screen" "expect-window 0 0 640 800" -- "expect-window 30 0 640 800" "setting-window 1 96 -7 0 647 800 0 7 0 7 7" "keep-settings"
+two_windows "snapped to the left, with Windows' border" "expect-window -7 0 654 800" -- "expect-window 30 0 654 800" \
+  "setting-window 1 96 580 300 1280 800 0" "keep-settings"
 two_windows "no room beside" "expect-window 580 300 700 500" -- "expect-window 0 0 700 500" "setting-window 1 96 100 60 1100 780 0" "keep-settings"
 # The end of a session, and a DPI other than 96.
 run_settings "window: a refused end of the session" "move-window 200 100 800 500" "end-session 0" "keep-settings"
