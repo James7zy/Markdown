@@ -2920,6 +2920,18 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "expect-menu-popup") {  // index of the menu-bar menu opened, or "none"
       const std::string got = menu_popup_ < 0 ? "none" : std::to_string(menu_popup_);
       if (got != arg) fail("opened menu: " + got);
+    } else if (cmd == "menu-item") {  // choose the item with that text, "\t" and key included, from the menu bar's menus
+      UINT id = 0;
+      for (int i = 0; i < ::GetMenuItemCount(menu_); ++i) {
+        const HMENU popup = ::GetSubMenu(menu_, i);
+        for (int k = 0; k < ::GetMenuItemCount(popup); ++k) {
+          wchar_t text[128] = L"";
+          ::GetMenuStringW(popup, static_cast<UINT>(k), text, 128, MF_BYPOSITION);
+          if (to_wide(arg) == text) id = ::GetMenuItemID(popup, k);
+        }
+      }
+      if (id) ::SendMessageW(hwnd_, WM_COMMAND, id, 0);
+      else fail("no such item");
     } else if (cmd == "expect-menu-check") {  // "wrap|numbers|reading 0|1", read from the menu even while it is away
       const UINT id = arg.starts_with("wrap") ? ID_VIEW_WRAP : arg.starts_with("numbers") ? ID_VIEW_NUMBERS : ID_VIEW_READING;
       const UINT state = ::GetMenuState(menu_, id, MF_BYCOMMAND);

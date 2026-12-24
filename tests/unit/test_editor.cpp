@@ -977,6 +977,7 @@ TEST(a_code_block_goes_below_a_line_with_text) {
   check_edit(&Editor::insert_code_block, "-\ta|", "-\ta\n \t```\n \t|\n \t```");
   check_edit(&Editor::insert_code_block, "- [ ] a|", "- [ ] a\n  ```\n  |\n  ```");
   check_edit(&Editor::insert_code_block, "> - a|", "> - a\n>   ```\n>   |\n>   ```");
+  check_edit(&Editor::insert_code_block, "- a\n- |", "- a\n- \n  ```\n  |\n  ```");  // an empty item is no blank line
   check_edit(&Editor::insert_code_block, "- - -|", "- - -\n```\n|\n```");
   check_edit(&Editor::insert_code_block, "````|", "````\n```\n|\n```");
 }
@@ -993,11 +994,35 @@ TEST(a_code_block_goes_around_the_selected_lines) {
   check_edit(&Editor::insert_code_block, "\xEF\xBB\xBF<a|", "\xEF\xBB\xBF```\n<a|\n```");
 }
 
+TEST(a_code_block_around_indented_code_starts_at_the_margin) {
+  check_edit(&Editor::insert_code_block, "<    int x;\n    int y;|", "```\n<    int x;\n    int y;|\n```");
+  check_edit(&Editor::insert_code_block, "a\n\n<\tint x;|\nb", "a\n\n```\n<\tint x;|\n```\nb");
+  check_edit(&Editor::insert_code_block, "<>     x|", "> ```\n<>     x|\n> ```");
+  check_edit(&Editor::insert_code_block, "    x|", "    x\n```\n|\n```");
+  check_edit(&Editor::insert_code_block, "a\n    |", "a\n```\n|\n```");
+  check_edit(&Editor::insert_code_block, "    - x|", "    - x\n```\n|\n```");
+  check_edit(&Editor::insert_code_block, "- a\n\nb\n\n<    x|", "- a\n\nb\n\n```\n<    x|\n```");  // the list has ended
+  check_edit(&Editor::insert_code_block, "   <x|", "   ```\n   <x|\n   ```");  // three are no code
+  // In a list item the same blanks are its indentation.
+  check_edit(&Editor::insert_code_block, "- a\n    - b|", "- a\n    - b\n      ```\n      |\n      ```");
+  check_edit(&Editor::insert_code_block, "1. a\n\n   c\n\n<    x|", "1. a\n\n   c\n\n    ```\n<    x|\n    ```");
+  check_edit(&Editor::insert_code_block, "- a\n\t|", "- a\n\t```\n\t|\n\t```");
+  check_edit(&Editor::insert_code_block, "   - a\n\t|", "   - a\n\t```\n\t|\n\t```");
+  check_edit(&Editor::insert_code_block, "> - a\n>     |", "> - a\n>     ```\n>     |\n>     ```");
+  std::string far = "- a\n";
+  for (int i = 0; i < 99; ++i) far += "\n";
+  check_edit(&Editor::insert_code_block, far + "    |", far + "    ```\n    |\n    ```");
+  check_edit(&Editor::insert_code_block, far + "\n    |", far + "\n```\n|\n```");
+}
+
 TEST(a_code_block_has_a_longer_fence_than_its_text) {
   check_edit(&Editor::insert_code_block, "<```\na\n```|", "````\n<```\na\n```|\n````");
   check_edit(&Editor::insert_code_block, "<a\n  `````c\n````|", "``````\n<a\n  `````c\n````|\n``````");
   check_edit(&Editor::insert_code_block, "<> ```\n> a|", "> ````\n<> ```\n> a|\n> ````");
   check_edit(&Editor::insert_code_block, "<``a``\nb ````|", "```\n<``a``\nb ````|\n```");
+  check_edit(&Editor::insert_code_block, "<- `````|", "```\n<- `````|\n```");
+  const std::string run(40, '`');
+  check_edit(&Editor::insert_code_block, "<" + run + "|", run + "`\n<" + run + "|\n" + run + "`");
 }
 
 TEST(a_code_block_has_limits) {
@@ -1012,10 +1037,16 @@ TEST(a_code_block_has_limits) {
   e.select_all();
   CHECK(e.insert_code_block() == EditResult::Rejected);
   CHECK(!e.dirty());
-  e.move_doc_end(false);
-  CHECK(e.insert_code_block() == EditResult::Ok);  // below a long line
-  CHECK_EQ(e.buffer().size(), big.size() + 9);
-  const std::string blanks(1024, ' ');
-  check_edit(&Editor::insert_code_block, blanks + "a|", blanks + "a\n" + blanks + "```\n" + blanks + "|\n" + blanks + "```");
-  check_edit(&Editor::insert_code_block, blanks + " a|", blanks + " a\n```\n|\n```");
+  // The lines count, not what is selected of them; and nothing is counted without a selection.
+  Editor line = open_text(std::string(kMaxPasteBytes + 1, 'a'));
+  line.move_right(true);
+  CHECK(line.insert_code_block() == EditResult::Rejected);
+  line.move_doc_end(false);
+  CHECK(line.insert_code_block() == EditResult::Ok);
+  CHECK_EQ(line.buffer().size(), kMaxPasteBytes + 10);
+  const std::string blanks(1022, ' '), more = blanks + "  ";
+  check_edit(&Editor::insert_code_block, ">" + blanks + " a|", ">" + blanks + " a\n> ```\n> |\n> ```");  // indented code
+  check_edit(&Editor::insert_code_block, "- a\n" + more + "b|", "- a\n" + more + "b\n" + more + "```\n" + more + "|\n" + more + "```");
+  check_edit(&Editor::insert_code_block, "- a\n" + more + " b|", "- a\n" + more + " b\n```\n|\n```");
+  check_edit(&Editor::insert_code_block, "- a\n" + blanks + "- b|", "- a\n" + blanks + "- b\n" + more + "```\n" + more + "|\n" + more + "```");
 }

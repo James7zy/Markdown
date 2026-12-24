@@ -1826,6 +1826,10 @@ new
 # End MKD-75c
 # MKD-75d: a code block by the menu command and by its key
 new
+menu-item 插入代码块(&K)\tCtrl+Shift+K
+expect-text ```\n\n```
+expect-title *未命名 - markdow
+new
 type 甲
 accel ctrl+shift+k
 expect-text 甲\n```\n\n```
