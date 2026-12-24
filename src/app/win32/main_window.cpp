@@ -2597,9 +2597,10 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       ::PostMessageW(hwnd_, WM_KEYDOWN, VK_RETURN, 0x001C0001);
       pump(30);
       test_mods_ = 0;
-    } else if (cmd == "tab") {  // likewise
-      test_mods_ = arg == "shift" ? 2 : 0;
-      ::PostMessageW(hwnd_, WM_KEYDOWN, VK_TAB, 0x000F0001);
+    } else if (cmd == "tab") {  // likewise; "ctrl" is Ctrl+I, whose character is a tab too
+      test_mods_ = arg == "shift" ? 2 : arg == "ctrl" ? 1 : 0;
+      if (arg == "ctrl") ::PostMessageW(hwnd_, WM_CHAR, L'\t', 0x00170001);
+      else ::PostMessageW(hwnd_, WM_KEYDOWN, VK_TAB, 0x000F0001);
       pump(30);
       test_mods_ = 0;
     } else if (cmd == "key") {  // e.g. "key ctrl+shift+end"

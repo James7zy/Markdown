@@ -715,6 +715,7 @@ TEST(tab_indents_the_lines_of_a_selection) {
 TEST(tab_leaves_blank_lines_alone) {
   check_edit(&Editor::tab, "<a\n\n  \n>\n> \nb|", "<    a\n\n  \n>\n> \n    b|");
   check_no_edit(&Editor::tab, "<\n  \n|");
+  check_edit(&Editor::tab, "<a\r\n\r\n\t\r\n> \r\nb|", "<    a\r\n\r\n\t\r\n> \r\n    b|");
 }
 
 TEST(tab_nests_a_list_item_from_its_marks) {
@@ -723,6 +724,10 @@ TEST(tab_nests_a_list_item_from_its_marks) {
   check_edit(&Editor::tab, "- a\n|- b", "- a\n    |- b");
   check_edit(&Editor::tab, "1. [ ] |b", "    1. [ ] |b");
   check_edit(&Editor::tab, "> 2. |b", ">     2. |b");
+  check_edit(&Editor::tab, "\xEF\xBB\xBF- |b", "\xEF\xBB\xBF    - |b");
+  const std::string blanks(1022, ' ');  // the marks end at the limit, and behind it
+  check_edit(&Editor::tab, blanks + "- |b", "    " + blanks + "- |b");
+  check_edit(&Editor::tab, blanks + " - |b", blanks + " - \t|b");
 }
 
 TEST(tab_is_a_tab_elsewhere) {
@@ -735,6 +740,14 @@ TEST(tab_is_a_tab_elsewhere) {
 
 TEST(tab_goes_behind_quote_marks) {
   check_edit(&Editor::tab, "<> - a\n> > b\n>c|", "<>     - a\n> >     b\n>    c|");
+  // What is selected stays selected, without the new blanks.
+  check_edit(&Editor::tab, "> <foo|", ">     <foo|");
+  check_edit(&Editor::tab, "> |foo<", ">     |foo<");
+  check_edit(&Editor::tab, "<> |foo", "<> |    foo");
+  check_edit(&Editor::tab, "<a\n> |foo", "<    a\n> |    foo");
+  std::string deep;
+  for (int i = 0; i < 30; ++i) deep += "> ";
+  check_edit(&Editor::tab, "<" + deep + "a\n" + deep + "b|", "<" + deep + "    a\n" + deep + "    b|");
   check_edit(&Editor::outdent, "<>     - a\n> > \tb\n>  c|", "<> - a\n> > b\n> c|");
 }
 
@@ -780,6 +793,8 @@ TEST(indentation_has_the_limit_of_a_paste) {
   CHECK(e.tab() == EditResult::Rejected);
   CHECK(!e.dirty());
   CHECK_EQ(e.buffer().size(), big.size());
+  // Nothing needs to go, but that is not looked for in a text of that size.
+  CHECK(e.outdent() == EditResult::Rejected);
   // Short enough before, but not after.
   std::string lines;
   while (lines.size() < kMaxPasteBytes / 2) lines += "a\n";

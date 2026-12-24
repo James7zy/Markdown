@@ -18,6 +18,7 @@ cmd cut
 cmd save
 cmd new
 type Y
+type \t
 expect-selection !
 expect-file @DIR@/out/old.md|old
 key escape
@@ -1760,8 +1761,11 @@ cmd undo
 expect-text - a\n    - b
 expect-caret 11
 key shift+up
+tab ctrl
+expect-text - a\n    - b
 reading
 tab
+expect-text - a\n    - b
 tab shift
 expect-text - a\n    - b
 reading
