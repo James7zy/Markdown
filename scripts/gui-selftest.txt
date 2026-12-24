@@ -1571,6 +1571,10 @@ cmd spacing-100
 expect-top-kept
 reading
 scroll-rows 20
+cmd spacing-200
+expect-wrapped-pitch 200
+cmd spacing-100
+expect-wrapped-pitch 100
 cmd width-60
 expect-top-kept
 cmd width-0
@@ -1587,6 +1591,11 @@ cmd spacing-200
 expect-figure-box 695 347
 cmd width-60
 expect-figure-box 450 225
+# ... also when its first rows are scrolled away
+scroll-to 6
+expect-figures 1 4096x2048
+expect-figure-box 450 225
+scroll-to 0
 cmd spacing-100
 expect-figure-box 450 225
 reading

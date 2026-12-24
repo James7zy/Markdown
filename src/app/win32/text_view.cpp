@@ -374,6 +374,12 @@ void TextView::draw_figure(const Layout& l, float ly) {
                     at->w, at->h, top + at->h, at->first + rows});
 }
 
+float TextView::wrapped_pitch() {
+  if (visible_.empty()) return 0;
+  const auto tops = row_tops(visible_[0]);
+  return tops.size() > 1 ? tops[1] - tops[0] : 0;
+}
+
 std::optional<float> TextView::top_of(uint64_t line) const {
   for (size_t i = 0; i < visible_y_.size() && i < visible_.size(); ++i)
     if (visible_[i].line == line) return visible_y_[i];

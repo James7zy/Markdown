@@ -2769,6 +2769,10 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       const float want = kept_pitch * std::stof(arg) / 100.0f;
       if (std::abs(view_.row_pitch() - want) > 0.1f) fail("rows are " + std::to_string(view_.row_pitch()) + " apart");
       if (std::abs(view_.line_height_px() * 96.0f / view_.dpi() - want) > 0.1f) fail("the row height is not the distance");
+    } else if (cmd == "expect-wrapped-pitch") {  // percent of the kept one, between the rows of one line
+      pump(50);
+      const float got = view_.wrapped_pitch(), want = kept_pitch * std::stof(arg) / 100.0f;
+      if (std::abs(got - want) > 0.1f) fail("wrapped rows are " + std::to_string(got) + " apart");
     } else if (cmd == "expect-text-box") {  // "N" characters wide and centred, or "full"; painted there already
       pump(50);
       if (view_.painted_left() != view_.text_left()) fail("not painted there");
@@ -2799,7 +2803,9 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       ::GetGUIThreadInfo(::GetCurrentThreadId(), &info);
       const LONG high = info.rcCaret.bottom - info.rcCaret.top;
       if (std::abs(static_cast<float>(high) - view_.line_height_px()) > 1.5f) fail("system caret is " + std::to_string(high) + " px high");
-      if (std::abs(ime_point().y - view_.caret_point_px().y - (view_.line_height_px() - view_.natural_height_px()) / 2) > 1.5f)
+      COMPOSITIONFORM form{};
+      if (HIMC imc = ::ImmGetContext(hwnd_)) ::ImmGetCompositionWindow(imc, &form), ::ImmReleaseContext(hwnd_, imc);
+      if (std::abs(form.ptCurrentPos.y - view_.caret_point_px().y - (view_.line_height_px() - view_.natural_height_px()) / 2) > 1.5f)
         fail("the composition is not level with the text");
     } else if (cmd == "click-at") {  // "X Y" in DIPs, whatever the view thinks is there
       std::istringstream in(arg);
