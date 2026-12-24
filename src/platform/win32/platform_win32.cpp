@@ -75,6 +75,7 @@ class Win32FileSource final : public ByteSource {
 namespace win32 {
 
 std::wstring full_path(const std::wstring& path) {
+  if (path.starts_with(L"\\\\?\\")) return path;  // verbatim: "a." there is not "a"
   const DWORD n = ::GetFullPathNameW(path.c_str(), 0, nullptr, nullptr);
   std::wstring full(n, L'\0');
   if (n) full.resize(::GetFullPathNameW(path.c_str(), n, full.data(), nullptr));
