@@ -2826,6 +2826,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         notified_disk_.reset();
         view_.scroll_to_line(0);
       }
+      after_edit();
     } else if (cmd == "open-dialog") {  // as after a choice in the dialog of Ctrl+O
       open_document(to_wide(arg));
     } else if (cmd == "expect-max-layout-width") {
