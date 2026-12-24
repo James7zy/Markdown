@@ -286,6 +286,8 @@ EditResult Editor::insert(std::string_view text) {
 
 EditResult Editor::newline() { return replace(sel_start(), sel_end(), eol_ == LineEnding::CrLf ? "\r\n" : "\n"); }
 
+EditResult Editor::newline_continued() { return newline(); }
+
 EditResult Editor::backspace() {
   if (has_selection()) return replace(sel_start(), sel_end(), "");
   if (caret_ == content_start_) return EditResult::NoChange;

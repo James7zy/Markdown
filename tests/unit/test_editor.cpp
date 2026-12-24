@@ -514,3 +514,115 @@ TEST(editor_read_only_buffer_cannot_bypass_snapshot_budget) {
   CHECK(!CanCaptureSnapshot<const PieceTree>);
   CHECK(CanCaptureSnapshot<PieceTree>);
 }
+
+// ---- MKD-75a: Enter goes on with lists and quotes -----------------------------------------------
+
+namespace {
+// `before` and `after` hold the caret as '|'. Undo and redo must give back the bytes and the caret.
+void check_enter(std::string_view before, std::string_view after) {
+  const auto split = [](std::string_view s) {
+    const size_t at = s.find('|');
+    return std::pair{std::string(s.substr(0, at)) + std::string(s.substr(at + 1)), static_cast<uint64_t>(at)};
+  };
+  const auto [text, caret] = split(before);
+  const auto [want, want_caret] = split(after);
+  Editor e = open_text(text);
+  e.set_caret(caret, false);
+  CHECK(e.newline_continued() == EditResult::Ok);
+  CHECK_EQ(all(e), want);
+  CHECK_EQ(e.caret(), want_caret);
+  CHECK(!e.has_selection());
+  CHECK(e.undo());
+  CHECK_EQ(all(e), text);
+  CHECK_EQ(e.caret(), caret);
+  CHECK(!e.dirty());
+  CHECK(!e.undo());  // it was one step
+  CHECK(e.redo());
+  CHECK_EQ(all(e), want);
+  CHECK_EQ(e.caret(), want_caret);
+}
+}  // namespace
+
+TEST(enter_goes_on_with_a_list_item) {
+  check_enter("- a|", "- a\n- |");
+  check_enter("* a|\nb", "* a\n* |\nb");
+  check_enter("  +\ta|", "  +\ta\n  +\t|");
+  check_enter("- 中|文", "- 中\n- |文");
+  check_enter("- a|  b", "- a\n- |  b");
+  check_enter("- |a", "- \n- |a");
+}
+
+TEST(enter_counts_on_in_an_ordered_list) {
+  check_enter("1. a|", "1. a\n2. |");
+  check_enter("9) a|\n10) b", "9) a\n10) |\n10) b");  // the items below keep their numbers
+  check_enter("  99.  a|", "  99.  a\n  100.  |");
+  check_enter("999999998. a|", "999999998. a\n999999999. |");
+  check_enter("999999999. a|", "999999999. a\n|");
+  check_enter("1234567890. a|", "1234567890. a\n|");  // ten digits are no list
+}
+
+TEST(enter_goes_on_with_an_open_task) {
+  check_enter("- [ ] a|", "- [ ] a\n- [ ] |");
+  check_enter("- [x] a|", "- [x] a\n- [ ] |");
+  check_enter("3. [X] a|", "3. [X] a\n4. [ ] |");
+  check_enter("- [x](u)|", "- [x](u)\n- |");  // a link
+}
+
+TEST(enter_goes_on_with_a_quote) {
+  check_enter("> a|", "> a\n> |");
+  check_enter(">a|", ">a\n>|");
+  check_enter("> > a|", "> > a\n> > |");
+  check_enter("> - a|", "> - a\n> - |");
+  check_enter(" > 1. [x] a|", " > 1. [x] a\n > 2. [ ] |");
+}
+
+TEST(enter_on_an_empty_item_ends_it) {
+  check_enter("- a\n- |", "- a\n|");
+  check_enter("- a\n  - |\nb", "- a\n|\nb");
+  check_enter("1. |", "|");
+  check_enter("- [ ] |", "|");
+  check_enter("> - |", "> |");
+  check_enter("> > 2. |\nb", "> > |\nb");
+  check_enter("> |", "|");
+  check_enter("> a\n>|", "> a\n|");
+}
+
+TEST(enter_is_a_plain_break_elsewhere) {
+  check_enter("a|", "a\n|");
+  check_enter("  a|", "  a\n|");
+  check_enter("|", "\n|");
+  check_enter("|- a", "\n|- a");
+  check_enter("-| a", "-\n| a");
+  check_enter("- [| ] a", "- [\n| ] a");
+  check_enter("-a|", "-a\n|");
+  check_enter("-|", "-\n|");
+  check_enter("1.a|", "1.a\n|");
+  check_enter("- - -|", "- - -\n|");
+  check_enter("* * *|", "* * *\n|");
+  check_enter("***|", "***\n|");
+  check_enter("> - - -|", "> - - -\n> |");  // a rule in a quote: the quote goes on
+  check_enter("- - a|", "- - a\n- |");
+}
+
+TEST(enter_keeps_the_line_ending_and_the_signature) {
+  check_enter("- a|\r\n- b\r\n", "- a\r\n- |\r\n- b\r\n");
+  check_enter("x\r\n- |\r\ny", "x\r\n|\r\ny");
+  check_enter("\xEF\xBB\xBF- a|", "\xEF\xBB\xBF- a\n- |");
+  check_enter("\xEF\xBB\xBF- |", "\xEF\xBB\xBF|");
+}
+
+TEST(enter_replaces_a_selection_and_does_not_go_on) {
+  Editor e = open_text("- abc");
+  e.set_caret(3, false);
+  e.set_caret(4, true);
+  CHECK(e.newline_continued() == EditResult::Ok);
+  CHECK_EQ(all(e), std::string("- a\nc"));
+}
+
+TEST(enter_looks_at_the_first_kilobyte_only) {
+  const std::string text(5000, 'a'), spaces(1100, ' '), few(1000, ' ');
+  check_enter("- " + text + "|", "- " + text + "\n- |");
+  check_enter(spaces + "- a|", spaces + "- a\n|");
+  check_enter("-" + spaces + "a|", "-" + spaces + "a\n|");
+  check_enter(few + "- a|", few + "- a\n" + few + "- |");
+}

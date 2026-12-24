@@ -2586,6 +2586,11 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "type") {
       const std::wstring w = to_wide(arg);
       for (wchar_t c : w) ::SendMessageW(hwnd_, WM_CHAR, c == L'\n' ? L'\r' : c, 0);
+    } else if (cmd == "enter") {  // the real key message, or with "shift": the message loop makes the character of it
+      test_mods_ = arg == "shift" ? 2 : 0;
+      ::PostMessageW(hwnd_, WM_KEYDOWN, VK_RETURN, 0x001C0001);
+      pump(30);
+      test_mods_ = 0;
     } else if (cmd == "key") {  // e.g. "key ctrl+shift+end"
       test_mods_ = 0;
       std::string k = arg;

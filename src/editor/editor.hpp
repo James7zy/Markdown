@@ -90,6 +90,8 @@ class Editor {
 
   EditResult insert(std::string_view text);
   EditResult newline();
+  // Enter: a new line that goes on with the list item or quote of this one, or ends it when it is empty (MKD-75).
+  EditResult newline_continued();
   EditResult backspace();
   EditResult delete_forward();
   std::string selected_text() const;
