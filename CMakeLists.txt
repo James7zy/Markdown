@@ -30,9 +30,10 @@ add_library(markdow_editor STATIC
   src/editor/document_source.cpp
   src/editor/editor.cpp
   src/editor/recovery.cpp
+  src/editor/image_store.cpp
   src/editor/line_text.cpp)
 find_package(Threads REQUIRED)
-target_link_libraries(markdow_editor PUBLIC markdow_core Threads::Threads)
+target_link_libraries(markdow_editor PUBLIC markdow_core markdow_markdown Threads::Threads)
 
 # L1: platform backend selected by target OS, never by #ifdef in core code
 if(WIN32)
@@ -119,6 +120,7 @@ add_executable(markdow-unit
   tests/unit/test_replace.cpp
   tests/unit/test_recovery.cpp
   tests/unit/test_line_text.cpp
+  tests/unit/test_image_store.cpp
   tests/unit/test_save.cpp)
 if(WIN32)
   target_link_libraries(markdow-unit PRIVATE markdow_images)
