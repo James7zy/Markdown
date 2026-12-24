@@ -286,7 +286,58 @@ EditResult Editor::insert(std::string_view text) {
 
 EditResult Editor::newline() { return replace(sel_start(), sel_end(), eol_ == LineEnding::CrLf ? "\r\n" : "\n"); }
 
-EditResult Editor::newline_continued() { return newline(); }
+EditResult Editor::newline_continued() {
+  constexpr uint64_t kLook = 1024;  // of the line; a longer prefix is not continued
+  if (has_selection()) return newline();
+  const uint64_t line = caret_line();
+  const uint64_t start = std::max(*buf_->line_start(line), content_start_), end = line_content_end(line);
+  const std::string s = buf_->read(start, std::min(end, start + kLook));
+  const auto blank = [&](size_t at) { return at < s.size() && (s[at] == ' ' || s[at] == '\t'); };
+  const auto skip = [&](size_t at) {
+    while (blank(at)) ++at;
+    return at;
+  };
+
+  // Indentation and quote marks. `quote` ends the last mark with the one blank that belongs to it.
+  size_t i = skip(0), quote = 0;
+  while (i < s.size() && s[i] == '>') {
+    quote = i + 1 + blank(i + 1);
+    i = skip(i + 1);
+  }
+  std::string next = s.substr(0, i);
+
+  // A list mark with blanks after it; "- - -" and "* * *" are rules.
+  const size_t mark = i;
+  size_t digits = i;
+  while (digits < s.size() && s[digits] >= '0' && s[digits] <= '9') ++digits;
+  bool item = false;
+  if (digits > i && digits - i <= 9 && (s[digits] == '.' || s[digits] == ')') && blank(digits + 1)) {
+    const unsigned long number = std::stoul(s.substr(i, digits - i));
+    if (number == 999'999'999) return newline();  // the largest one in Markdown
+    item = true;
+    i = skip(digits + 1);
+    next += std::to_string(number + 1) + s.substr(digits, i - digits);
+  } else if (i < s.size() && (s[i] == '-' || s[i] == '*' || s[i] == '+') && blank(i + 1)) {
+    const std::string_view rest = std::string_view(s).substr(i);
+    const bool rule = s[i] != '+' && rest.find_first_not_of(std::string{s[i], ' ', '\t'}) == rest.npos &&
+                      std::ranges::count(rest, s[i]) >= 3;
+    if (!rule) {
+      item = true;
+      i = skip(i + 1);
+      next += s.substr(mark, i - mark);
+    }
+  }
+  if (item && i + 3 < s.size() && s[i] == '[' && (s[i + 1] == ' ' || s[i + 1] == 'x' || s[i + 1] == 'X') &&
+      s[i + 2] == ']' && blank(i + 3)) {
+    const size_t box = i;
+    i = skip(i + 3);
+    next += "[ ]" + s.substr(box + 3, i - box - 3);
+  }
+
+  if ((!item && !quote) || i >= kLook || caret_ < start + i) return newline();
+  if (start + i == end) return replace(start + (item ? quote : 0), end, "");  // nothing in it: leave the list or quote
+  return replace(caret_, caret_, (eol_ == LineEnding::CrLf ? "\r\n" : "\n") + next);
+}
 
 EditResult Editor::backspace() {
   if (has_selection()) return replace(sel_start(), sel_end(), "");

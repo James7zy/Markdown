@@ -1043,7 +1043,8 @@ void MainWindow::on_char(wchar_t ch) {
     units = {static_cast<char16_t>(high_surrogate_), static_cast<char16_t>(ch)};
   } else if (ch == L'\r') {
     high_surrogate_ = 0;
-    editor_->newline();
+    if (key_down(VK_SHIFT)) editor_->newline();
+    else editor_->newline_continued();
     view_.reset_preferred_x();
     after_edit();
     return;
