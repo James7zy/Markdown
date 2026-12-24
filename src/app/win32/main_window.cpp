@@ -2847,7 +2847,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd.starts_with("drop") || cmd == "clip-files") {
       // "a|b": as Explorer gives them. "drop TEXT a|b" before that text, "drop - a|b" on the status bar, "drop + a|b"
       // on the title bar. "-twice": again at the same point before anything is drawn; "-stale": behind an edit that
-      // is not drawn yet; "-pasted": behind a paste that is not drawn yet; "-disabled": while a dialog holds the window;
+      // is not drawn yet; "-pasted": behind a paste that is not drawn yet, "-slow": and longer ago than the rule for that; "-disabled": while a dialog holds the window;
       // "-minimized".
       const bool drop = cmd != "clip-files";
       std::string_view rest = arg;
@@ -2892,7 +2892,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       last_message_.clear();
       if (drop) {
         if (cmd == "drop-stale") editor_->set_caret(0, false), editor_->insert("x\n");
-        if (cmd == "drop-pasted") ::SendMessageW(hwnd_, WM_COMMAND, ID_EDIT_PASTE, 0);
+        if (cmd == "drop-pasted" || cmd == "drop-slow") ::SendMessageW(hwnd_, WM_COMMAND, ID_EDIT_PASTE, 0);
+        if (cmd == "drop-slow") ::Sleep(700);  // as saving a large document takes
         if (cmd == "drop-minimized") ::ShowWindow(hwnd_, SW_MINIMIZE);
         if (cmd == "drop-disabled") ::EnableWindow(hwnd_, FALSE);
         for (int i = cmd == "drop-twice" ? 2 : 1; i > 0; --i)

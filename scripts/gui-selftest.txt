@@ -2024,21 +2024,26 @@ drop-pasted 二 @DIR@/照 片/b.png
 expect-text ![图片](assets/image.png)![b](assets/b-10.png)一二\n三四
 cmd undo
 cmd undo
+key ctrl+home
+drop-slow 二 @DIR@/照 片/b.png
+expect-text ![图片](assets/image-2.png)![b](assets/b-11.png)一二\n三四
+cmd undo
+cmd undo
 # Without a place in the text the caret counts, and the selection stays in the text
 key ctrl+home
 key shift+right
 drop - @DIR@/照 片/b.png
-expect-text 一![b](assets/b-11.png)二\n三四
+expect-text 一![b](assets/b-12.png)二\n三四
 cmd undo
 key ctrl+home
 drop-minimized 二 @DIR@/照 片/b.png
-expect-text ![b](assets/b-12.png)一二\n三四
+expect-text ![b](assets/b-13.png)一二\n三四
 cmd undo
 # On the title bar: at the caret, although its point also lies somewhere in the text
 key ctrl+home
 key right
 drop + @DIR@/照 片/b.png
-expect-text 一![b](assets/b-13.png)二\n三四
+expect-text 一![b](assets/b-14.png)二\n三四
 cmd undo
 # While a dialog holds the window nothing is taken
 drop-disabled 二 @DIR@/照 片/b.png
@@ -2065,11 +2070,11 @@ expect-text 一二\n三四
 key ctrl+home
 clip-image 4 4 file @DIR@/照 片/b.png
 cmd paste
-expect-text ![b](assets/b-34.png)一二\n三四
+expect-text ![b](assets/b-35.png)一二\n三四
 cmd undo
 clip-image 4 4 file @DIR@/crlf.md
 cmd paste
-expect-text ![图片](assets/image-2.png)一二\n三四
+expect-text ![图片](assets/image-3.png)一二\n三四
 cmd undo
 clip-image 4 4 text-file @DIR@/照 片/b.png
 cmd paste
