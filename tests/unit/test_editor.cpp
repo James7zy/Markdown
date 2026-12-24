@@ -550,6 +550,7 @@ TEST(enter_goes_on_with_a_list_item) {
   check_enter("- 中|文", "- 中\n- |文");
   check_enter("- a|  b", "- a\n- |  b");
   check_enter("- |a", "- \n- |a");
+  check_enter("-   a|", "-   a\n-   |");
 }
 
 TEST(enter_counts_on_in_an_ordered_list) {
@@ -565,6 +566,8 @@ TEST(enter_goes_on_with_an_open_task) {
   check_enter("- [ ] a|", "- [ ] a\n- [ ] |");
   check_enter("- [x] a|", "- [x] a\n- [ ] |");
   check_enter("3. [X] a|", "3. [X] a\n4. [ ] |");
+  check_enter("- [x]  a|", "- [x]  a\n- [ ]  |");
+  check_enter("> [x] a|", "> [x] a\n> |");  // no list, no task
   check_enter("- [x](u)|", "- [x](u)\n- |");  // a link
 }
 
@@ -583,6 +586,7 @@ TEST(enter_on_an_empty_item_ends_it) {
   check_enter("- [ ] |", "|");
   check_enter("> - |", "> |");
   check_enter("> > 2. |\nb", "> > |\nb");
+  check_enter("999999999. |", "|");  // no item follows this one, but it can be left
   check_enter("> |", "|");
   check_enter("> a\n>|", "> a\n|");
 }
@@ -600,6 +604,9 @@ TEST(enter_is_a_plain_break_elsewhere) {
   check_enter("- - -|", "- - -\n|");
   check_enter("* * *|", "* * *\n|");
   check_enter("***|", "***\n|");
+  check_enter("-\t-\t-|", "-\t-\t-\n|");
+  check_enter("- -|", "- -\n- |");  // two are no rule, and + never makes one
+  check_enter("+ + +|", "+ + +\n+ |");
   check_enter("> - - -|", "> - - -\n> |");  // a rule in a quote: the quote goes on
   check_enter("- - a|", "- - a\n- |");
 }
@@ -625,4 +632,14 @@ TEST(enter_looks_at_the_first_kilobyte_only) {
   check_enter(spaces + "- a|", spaces + "- a\n|");
   check_enter("-" + spaces + "a|", "-" + spaces + "a\n|");
   check_enter(few + "- a|", few + "- a\n" + few + "- |");
+  // The marks may end right there, but not after it, and none is judged by a part of it.
+  const auto blanks = [](size_t n) { return std::string(n, ' '); };
+  check_enter(blanks(1022) + "- a|", blanks(1022) + "- a\n" + blanks(1022) + "- |");
+  check_enter(blanks(1023) + "- a|", blanks(1023) + "- a\n|");
+  check_enter(blanks(1022) + ">- a|", blanks(1022) + ">- a\n|");
+  check_enter(blanks(1018) + "- [x] a|", blanks(1018) + "- [x] a\n" + blanks(1018) + "- [ ] |");
+  check_enter(blanks(1019) + "- [x] a|", blanks(1019) + "- [x] a\n|");
+  check_enter(blanks(1020) + "- - -|", blanks(1020) + "- - -\n|");
+  check_enter(blanks(1013) + "123456789. a|", blanks(1013) + "123456789. a\n" + blanks(1013) + "123456790. |");
+  check_enter(blanks(1014) + "123456789. a|", blanks(1014) + "123456789. a\n|");
 }
