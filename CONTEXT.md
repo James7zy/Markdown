@@ -97,6 +97,7 @@
 | 60 | 粘贴截图 | MKD-76 | [验收报告](docs/reports/mkd-76-image-paste.md)，实机待验 |
 | 61 | 图片文件拖放与粘贴 | MKD-76 | [验收报告](docs/reports/mkd-76-image-drop.md)，实机待验 |
 | 62 | 0.1.7 内测包 | MKD-46 | [验收报告](docs/reports/mkd-46-beta-017.md)，实机待验 |
+| 63 | 同一文件只开一次 | MKD-79 | [验收报告](docs/reports/mkd-79-open-once.md)，实机待验 |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包验收 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 基线与原生构建待开始，打包已实现、待实机 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
@@ -108,7 +109,7 @@
 
 - **现状**：0.1.7（762bc14）已打包到本地 `dist/`，含 MKD-74 源码着色与行号、MKD-75 写作辅助、MKD-76 图片粘贴与拖放、MKD-78 本地偏好与窗口位置。保留 0.1.6 与 0.1.5 供回退。
 - **等待**：Windows 11 实机按 0.1.7 [试用说明](docs/devlog/mkd-46-beta-017.md)反馈。第 13、14 项关闭 MKD-23，第 15–19 项关闭 MKD-73，第 20–26 项关闭 MKD-74、75、76、78。
-- **下一步**：按[路线图](docs/plans/execution-plan-windows-first.md)进入 0.1.8：MKD-79 多窗口去重、MKD-80 位置记忆、MKD-77 统计。
+- **下一步**：按[路线图](docs/plans/execution-plan-windows-first.md)进入 0.1.8：MKD-79 多窗口去重（[产品验收](docs/specs/mkd-79-windows.md)，79a 已合入，尚未打包，接着做 79b、79c）、MKD-80 位置记忆、MKD-77 统计。
 - **未结跟进**：恢复草稿后窗口标题未更新（0.1.6 起，原因未查明）；MKD-83 首字节密集样本的查找耗时；MKD-47 远端 Windows CI；MKD-70 / MKD-71 实机基线与原生构建。
 - **门禁**：按 [Loop 必需门禁](docs/loop/README.md#必需门禁)。
 - **环境**：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
