@@ -116,6 +116,7 @@ class MainWindow {
   std::optional<platform::FileVersion> notified_disk_;
   bool dragging_ = false;
   wchar_t high_surrogate_ = 0;
+  bool ime_return_ = false;  // the last character of an input method was a "\r"; a "\n" now belongs to it
   // Background work on editor_ (ADR-0010). One timer polls both find and reading.
   std::optional<DocumentTasks> tasks_;
   bool task_timer_ = false;

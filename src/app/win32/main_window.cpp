@@ -1030,6 +1030,11 @@ void MainWindow::on_key(WPARAM vk) {
 }
 
 void MainWindow::on_char(wchar_t ch, bool typed) {
+  const bool pair = std::exchange(ime_return_, !typed && ch == L'\r');
+  if (!typed && ch == L'\n') {
+    if (pair) return;
+    ch = L'\r';
+  }
   if (opening_ || reading_) {
     // Enter in reading mode was handled as a key: it opens the link under the caret.
     if (ch >= 0x20 || (ch == L'\r' && !reading_) || ch == L'\t') ::MessageBeep(MB_ICONWARNING);

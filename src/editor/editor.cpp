@@ -330,14 +330,13 @@ EditResult Editor::type(std::string_view character) {
   }
 
   const char before = caret_ > content_start_ ? char_at(caret_ - 1) : 0, after = char_at(caret_);
-  if (before == '\\') return insert(character);
   if (c == after && among(c, ")]}\"`")) {
     place(caret_ + 1, false);
     return EditResult::NoChange;
   }
   const bool room = !after || among(after, " \t\r\n)]}");
   const bool starts = close != c || !before || among(before, " \t\r\n([{");  // a quote, not at the end of a word
-  if (!close || !room || !starts) return insert(character);
+  if (!close || !room || !starts || before == '\\') return insert(character);
   const uint64_t inside = caret_ + 1;
   const EditResult result = replace(caret_, caret_, std::string{c, close});
   if (result == EditResult::Ok) select_after({inside, inside});

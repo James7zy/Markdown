@@ -19,7 +19,7 @@
 
 ## 决策
 
-1. **窗口与输入**：原生 Win32（`RegisterClassExW`、消息循环、菜单与加速键表）。输入法用 IMM32：在 `WM_IME_STARTCOMPOSITION` / 光标移动时调用 `ImmSetCompositionWindow` 与 `ImmSetCandidateWindow` 把组字窗定位到光标；上屏文字经 `WM_CHAR`（UTF-16，处理代理对）进入编辑器。首版只验收微软拼音（ADR-0004 §5）；TSF 留到有证据需要时。
+1. **窗口与输入**：原生 Win32（`RegisterClassExW`、消息循环、菜单与加速键表）。输入法用 IMM32：在 `WM_IME_STARTCOMPOSITION` / 光标移动时调用 `ImmSetCompositionWindow` 与 `ImmSetCandidateWindow` 把组字窗定位到光标；上屏文字经 `WM_CHAR`（UTF-16，处理代理对）进入编辑器。2026-12-23 修订：上屏文字改由窗口处理 `WM_IME_CHAR` 后原样插入，不再转成 `WM_CHAR`，以便与键盘字符区分（MKD-75c）。首版只验收微软拼音（ADR-0004 §5）；TSF 留到有证据需要时。
 2. **文本渲染**：Direct2D（`ID2D1HwndRenderTarget`）+ DirectWrite。每个可见行建一个 `IDWriteTextLayout`，只为可见窗口取字节（`TextBuffer::read`），与文件大小无关。默认字体 `Consolas`，CJK 由 DirectWrite 系统回退（`Microsoft YaHei`）。
 3. **DPI**：清单声明 per-monitor v2；`WM_DPICHANGED` 时按建议矩形调整窗口并重建与 DPI 相关的资源。
 4. **对话框**：`GetOpenFileNameW` / `GetSaveFileNameW`（`.md` 过滤器、长路径）、`FindTextW`（非模态查找）、`MessageBoxW`；跳到行用一个内存模板对话框。清单启用 Common Controls v6。
