@@ -60,7 +60,7 @@ if(WIN32)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/app/win32/markdow.ico"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/app/win32/markdow.manifest")
   add_library(markdow_images STATIC src/app/win32/local_image.cpp)
-  target_link_libraries(markdow_images PUBLIC markdow_markdown markdow_platform PRIVATE ole32 uuid windowscodecs)
+  target_link_libraries(markdow_images PUBLIC markdow_markdown markdow_platform PRIVATE ole32 uuid windowscodecs user32 gdi32)
   add_executable(markdow WIN32
     src/app/win32/main.cpp
     src/app/win32/crash_log.cpp

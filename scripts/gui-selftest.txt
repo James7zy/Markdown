@@ -1851,6 +1851,58 @@ expect-dirty 0
 reading
 new
 # End MKD-75d
+# MKD-76a: pictures from the clipboard
+new
+saveas @DIR@/out/paste.md
+type 前后
+key left
+key shift+left
+clip-image 64 48
+cmd paste
+expect-text ![图片](assets/image.png)后
+expect-caret 27
+cmd undo
+expect-text 前后
+expect-selection 前
+cmd redo
+expect-text ![图片](assets/image.png)后
+clip-image 64 32 png
+cmd paste
+expect-text ![图片](assets/image.png)![图片](assets/image-2.png)后
+cmd save
+reading
+expect-figures 2 64x48 32x16
+cmd paste
+expect-dirty 0
+reading
+expect-text ![图片](assets/image.png)![图片](assets/image-2.png)后
+clip-image 8 8 text
+cmd paste
+expect-text ![图片](assets/image.png)![图片](assets/image-2.png)字后
+cmd undo
+clip-image 9000 2
+cmd paste
+expect-message 图片超过
+expect-dirty 0
+clip-nothing
+cmd paste
+expect-dirty 0
+# A new document needs a place first; without one nothing happens
+new
+clip-image 10 6 bad-png
+cmd paste
+expect-text
+expect-dirty 0
+next-save @DIR@/out/first.md
+cmd paste
+expect-text ![图片](assets/image-3.png)
+expect-title *first.md - markdow
+cmd save
+reading
+expect-figures 1 10x6
+reading
+new
+# End MKD-76a
 
 # MKD-73d theme and DPI: the theme comes from a private registry key through WM_SETTINGCHANGE; colours are read
 # back from the brushes of the last paint, and nothing here forces a repaint

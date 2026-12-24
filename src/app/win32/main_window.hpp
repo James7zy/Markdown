@@ -185,6 +185,7 @@ class MainWindow {
   RECT start_rect_{};  // self-test: just before the window was first shown
   void cmd_font(bool source);
   std::wstring font_setting(const wchar_t* name) const;  // "" if there is none
+  std::wstring quiet_save_;  // self-test: the path chosen in the next save dialog; empty: cancelled
   std::wstring quiet_font_;  // self-test: the face chosen in the font dialog; empty: cancelled
   int caret_height_ = 0;  // of the system caret
   POINT ime_point();  // where a composition starts

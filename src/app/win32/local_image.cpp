@@ -83,4 +83,71 @@ md::ImageResult load_local_image(const md::Document& doc, size_t index, std::str
   LocalImage adapter(path);
   return md::load_image(doc, index, path.empty() ? nullptr : &adapter, stop, limits);
 }
+
+std::expected<std::string, md::ResourceError> encode_png(HBITMAP bitmap) try {
+  Apartment com;  // the window's thread has its own, which will do
+  if (com.status != RPC_E_CHANGED_MODE) check(com.status, E::Unavailable);
+  ComPtr<IWICImagingFactory> factory;
+  check(::CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(factory.GetAddressOf())),
+        E::Unavailable);
+  ComPtr<IWICBitmap> source;
+  check(factory->CreateBitmapFromHBITMAP(bitmap, nullptr, WICBitmapIgnoreAlpha, source.GetAddressOf()));
+  UINT w = 0, h = 0;
+  check(source->GetSize(&w, &h));
+  ComPtr<IWICBitmapSource> pixels;
+  check(::WICConvertBitmapSource(GUID_WICPixelFormat24bppBGR, source.Get(), pixels.GetAddressOf()));
+  ComPtr<IStream> stream;
+  check(::CreateStreamOnHGlobal(nullptr, TRUE, stream.GetAddressOf()), E::NoMemory);
+  ComPtr<IWICBitmapEncoder> encoder;
+  check(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, encoder.GetAddressOf()), E::Unavailable);
+  check(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache));
+  ComPtr<IWICBitmapFrameEncode> frame;
+  check(encoder->CreateNewFrame(frame.GetAddressOf(), nullptr));
+  check(frame->Initialize(nullptr));
+  check(frame->SetSize(w, h));
+  WICPixelFormatGUID format = GUID_WICPixelFormat24bppBGR;
+  check(frame->SetPixelFormat(&format));
+  if (format != GUID_WICPixelFormat24bppBGR) return std::unexpected(E::Unavailable);
+  check(frame->WriteSource(pixels.Get(), nullptr));
+  check(frame->Commit());
+  check(encoder->Commit());
+  STATSTG stat{};
+  check(stream->Stat(&stat, STATFLAG_NONAME));
+  std::string bytes(static_cast<size_t>(stat.cbSize.QuadPart), '\0');
+  check(stream->Seek({}, STREAM_SEEK_SET, nullptr));
+  ULONG got = 0;
+  check(stream->Read(bytes.data(), static_cast<ULONG>(bytes.size()), &got));
+  if (got != bytes.size()) return std::unexpected(E::Corrupt);
+  return bytes;
+} catch (E error) {
+  return std::unexpected(error);
+} catch (const std::bad_alloc&) {
+  return std::unexpected(E::NoMemory);
+}
+
+std::expected<std::string, md::ResourceError> clipboard_png() try {
+  constexpr md::ImageLimits limits{};
+  static const UINT png = ::RegisterClipboardFormatW(L"PNG");
+  if (HANDLE h = ::GetClipboardData(png)) {
+    const size_t size = ::GlobalSize(h);
+    if (const auto* p = static_cast<const char*>(::GlobalLock(h))) {
+      // The block may be longer than the picture: it ends behind the last chunk and its checksum.
+      std::string_view all(p, size);
+      const auto end = all.rfind("IEND");
+      if (end != all.npos && size - end >= 8) all = all.substr(0, end + 8);
+      const bool good = md::inspect_raster(md::Raster::Png, all).has_value();
+      std::string bytes(good ? all : std::string_view{});
+      ::GlobalUnlock(h);
+      if (good) return bytes;
+    }
+  }
+  const auto bitmap = static_cast<HBITMAP>(::GetClipboardData(CF_BITMAP));
+  BITMAP info{};
+  if (!bitmap || !::GetObjectW(bitmap, sizeof info, &info)) return std::unexpected(E::Unavailable);
+  const uint64_t w = static_cast<uint64_t>(info.bmWidth), h = static_cast<uint64_t>(std::abs(info.bmHeight));
+  if (w > limits.side || h > limits.side || w * h > limits.pixels) return std::unexpected(E::Limit);
+  return encode_png(bitmap);
+} catch (const std::bad_alloc&) {
+  return std::unexpected(E::NoMemory);
+}
 }  // namespace markdow::win32

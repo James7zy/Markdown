@@ -1525,6 +1525,7 @@ bool MainWindow::resolve_change(const platform::FileVersion& disk, bool saving) 
 bool MainWindow::save() { return path_.empty() ? save_as() : save_to(path_); }
 
 bool MainWindow::save_as() {
+  if (quiet_ && !quiet_save_.empty()) return save_to(std::exchange(quiet_save_, {}));
   if (quiet_) {  // self-test: a modal dialog would block the run
     message(L"另存为需要对话框，自测中跳过。");
     return false;
@@ -2669,6 +2670,44 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         ::CloseClipboard();
       } else {
         fail("cannot open clipboard");
+      }
+    } else if (cmd == "next-save") {  // the path that the next save dialog gives
+      quiet_save_ = to_wide(arg);
+    } else if (cmd == "clip-nothing") {
+      if (::OpenClipboard(hwnd_)) ::EmptyClipboard(), ::CloseClipboard();
+    } else if (cmd == "clip-image") {  // "<width> <height> [png|bad-png|text]": a bitmap, and with it a real PNG of half the size, a broken one or text
+      std::istringstream in(arg);
+      int w = 0, h = 0;
+      std::string with;
+      in >> w >> h >> with;
+      const auto global = [](std::string_view bytes) {
+        HGLOBAL g = ::GlobalAlloc(GMEM_MOVEABLE, bytes.size());
+        std::memcpy(::GlobalLock(g), bytes.data(), bytes.size());
+        ::GlobalUnlock(g);
+        return g;
+      };
+      const auto bitmap = [](int width, int height) {
+        const HDC screen = ::GetDC(nullptr);
+        const HBITMAP b = ::CreateCompatibleBitmap(screen, width, height);
+        ::ReleaseDC(nullptr, screen);
+        return b;
+      };
+      const UINT png = ::RegisterClipboardFormatW(L"PNG");
+      if (!::OpenClipboard(hwnd_)) {
+        fail("cannot open clipboard");
+      } else {
+        ::EmptyClipboard();
+        ::SetClipboardData(CF_BITMAP, bitmap(w, h));
+        if (with == "png") {
+          const HBITMAP half = bitmap(w / 2, h / 2);
+          const auto bytes = win32::encode_png(half);
+          ::DeleteObject(half);
+          if (bytes) ::SetClipboardData(png, global(*bytes + "padding"));
+          else fail("cannot encode");
+        }
+        if (with == "bad-png") ::SetClipboardData(png, global("\x89PNG\r\n\x1a\n and no more"));
+        if (with == "text") ::SetClipboardData(CF_UNICODETEXT, global(std::string_view("\x57\x5b\0\0", 4)));  // 字
+        ::CloseClipboard();
       }
     } else if (cmd == "expect-clip") {
       std::string got;
