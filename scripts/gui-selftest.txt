@@ -1808,8 +1808,8 @@ ime (
 expect-text (
 new
 type - 
-ime \t甲\n乙\r\n🙂丙\r丁
-expect-text - \t甲\n乙\n🙂丙\n丁
+ime \t甲\n乙\r\n🙂丙\r丁\n戊
+expect-text - \t甲\n乙\n🙂丙\n丁\n戊
 new
 type a
 saveas @DIR@/out/pairs.md
