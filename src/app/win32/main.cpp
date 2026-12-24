@@ -39,11 +39,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     win.expect_file(args[0]);
   }
   if (self_test) win.use_test_settings();
-  if (!win.create(inst, self_test ? SW_SHOWNOACTIVATE : show)) {
+  const bool created = win.create(inst, self_test ? SW_SHOWNOACTIVATE : show);
+  lock.reset();
+  if (!created) {
     ::MessageBoxW(nullptr, L"无法创建窗口（Direct2D 初始化失败）。", L"markdow", MB_ICONERROR);
     return 1;
   }
-  lock.reset();
   if (self_test) {
     win.run_self_test(args[1], args[2], local);
   } else {

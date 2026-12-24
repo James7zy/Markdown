@@ -5,6 +5,7 @@ EXE=$(realpath "$EXE")  # one start is from another directory
 work=$(mktemp -d "$WINEPREFIX/drive_c/markdow-once.XXXXXX")
 APPS=()
 cleanup() {
+  "$WINE" taskkill /f /im "$(basename "$EXE")" >/dev/null 2>&1 || true
   for p in ${APPS[@]+"${APPS[@]}"}; do kill "$p" 2>/dev/null || true; done
   wait 2>/dev/null || true
   rm -rf "$work"
@@ -39,9 +40,10 @@ returns() {  # <file>: a second start that ends by itself, with success
   [[ $rc == 0 ]] || fail "a second start with $1 ended with $rc"
 }
 stays() { "$WINE" "$EXE" "$1" >/dev/null 2>&1 & APPS+=($!); }
-close_others() {
-  for p in ${APPS[@]+"${APPS[@]}"}; do [[ $p == "$FIRST" ]] || kill "$p" 2>/dev/null || true; done
-  sleep 1
+close_others() {  # also those that a window started; only in our own prefix
+  "$WINE" taskkill /f /im "$(basename "$EXE")" >/dev/null 2>&1 || true
+  wait 2>/dev/null || true
+  APPS=()
 }
 
 first "open $dir/文档/甲 a.md" "type x" "key shift+left" "show-window min" "pause 1" "await-file $dir/done1" "expect-foreground" \
@@ -83,7 +85,7 @@ close_others
 # Windows without text that are busy, and one that promised to open a file and is typed into before it does.
 first "new" "enable 0" "request take 0 $esc\\\\b.md" "enable 1" "open-find" "request take 0 $esc\\\\b.md" "close-find" \
   "begin-open $dir/文档/big.md" "request take 0 $esc\\\\b.md" "request have 1 $esc\\\\BIG.md" "await-open 1" "request have 1 $esc\\\\big.md" \
-  "new" "request take 1 $esc\\\\b.md" "type x" "pause 1" "expect-windows 2" "expect-text x" "await-file $dir/done"
+  "new" "request type 1 $esc\\\\b.md" "pause 1" "expect-windows 2" "expect-text x" "await-file $dir/done"
 first_passes "busy windows are not blank, and a promised file is opened elsewhere"
 close_others
 

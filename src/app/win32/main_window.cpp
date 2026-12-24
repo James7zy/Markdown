@@ -47,7 +47,7 @@ constexpr UINT_PTR kStyleTimer = 3;
 constexpr UINT kStyleDelayMs = 150;
 constexpr uint64_t kFindSnapshotBytes = 72ull << 20;
 constexpr const wchar_t* kClass = kWindowClass;
-constexpr UINT kOpenExpected = WM_APP + 1;
+constexpr UINT kOpenExpected = WM_APP + 1, kShowUp = WM_APP + 2;
 constexpr wchar_t kAppName[] = L"markdow";
 
 std::string to_utf8(const std::wstring& w) {
@@ -683,6 +683,10 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       return on_request(*reinterpret_cast<const COPYDATASTRUCT*>(l)) ? static_cast<LRESULT>(kFileRequest) : 0;
     case kOpenExpected:
       open_expected();
+      return 0;
+    case kShowUp:
+      if (::IsIconic(hwnd_)) ::ShowWindow(hwnd_, SW_RESTORE);
+      ::SetForegroundWindow(::GetLastActivePopup(hwnd_));  // its dialog, if one is open
       return 0;
     case WM_ACTIVATEAPP:
       if (w && !opening_ && !path_.empty() && ::IsWindowEnabled(hwnd_)) {
@@ -1475,6 +1479,7 @@ bool MainWindow::load(const std::wstring& path) {
       opening_.emplace(*editor_, name, 32ull << 20);
     } catch (const std::exception&) {
       ::KillTimer(hwnd_, kOpenTimer);
+      pending_path_.clear();
       message(L"无法启动后台打开，请稍后重试。");
       return false;
     }
@@ -1740,8 +1745,7 @@ bool is_image(const std::wstring& file) {
 
 bool MainWindow::blank() const {
   const auto history = editor_->history_bytes();
-  return path_.empty() && expected_path_.empty() && !opening_ && !reading_ && !recovered_from_ && !recovery_ &&
-         !editor_->dirty() && editor_->buffer().size() == 0 && !history.undo && !history.redo && ::IsWindowEnabled(hwnd_);
+  return path_.empty() && expected_path_.empty() && !opening_ && !reading_ && !find_dlg_ && !editor_->dirty() && editor_->buffer().size() == 0 && !history.undo && !history.redo && ::IsWindowEnabled(hwnd_);
 }
 
 bool MainWindow::on_request(const COPYDATASTRUCT& data) {
@@ -1754,14 +1758,15 @@ bool MainWindow::on_request(const COPYDATASTRUCT& data) {
     // The rules of save_to(). A file replaced on disk is still the one under our path.
     const auto has = [&](const std::wstring& path) {
       return !path.empty() && (same_path(request->path, path) ||
-                               request->disk.same_file(platform::file_version(to_utf8(path))));
+                               (request->disk.state == platform::FileState::Present &&  // else do not touch our disk
+                                request->disk.same_file(platform::file_version(to_utf8(path)))));
     };
     if (!has(path_) && !has(pending_path_) && !has(expected_path_) &&
         !(!path_.empty() && request->disk.same_file(saved_disk_)))
       return false;
   }
-  if (::IsIconic(hwnd_)) ::ShowWindow(hwnd_, SW_RESTORE);
-  ::SetForegroundWindow(::GetLastActivePopup(hwnd_));  // its dialog, if one is open
+  // After the answer: coming to the front can ask our user about a changed file, and the sender must not wait for that.
+  ::PostMessageW(hwnd_, kShowUp, 0, 0);
   return true;
 }
 
@@ -3671,12 +3676,13 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       RECT r;
       ::GetWindowRect(hwnd_, &r);
       if (!::EqualRect(&r, &start_rect_)) fail("shown at " + std::to_string(start_rect_.left) + " " + std::to_string(start_rect_.top));
-    } else if (cmd == "request") {  // "<have|take> <0|1> <path>": what another process would be told
+    } else if (cmd == "request") {  // "<have|take|type> <0|1> <path>": what another process would be told; "type": and an "x" typed at once
       const auto path = to_wide(arg.substr(7));
-      auto bytes = pack_request({arg.starts_with("take"), platform::file_version(arg.substr(7)), ::GetTickCount64() + 1000, path});
+      auto bytes = pack_request({!arg.starts_with("have"), platform::file_version(arg.substr(7)), ::GetTickCount64() + 1000, path});
       COPYDATASTRUCT data{kFileRequest, static_cast<DWORD>(bytes.size()), bytes.data()};
       const bool yes = ::SendMessageW(hwnd_, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data)) != 0;
       if (yes != (arg[5] == '1')) fail(yes ? "answered yes" : "answered no");
+      if (arg.starts_with("type")) ::SendMessageW(hwnd_, WM_CHAR, L'x', 0);
     } else if (cmd == "bad-request") {  // a blank window must not take any of these
       FileRequest request{true, {}, ::GetTickCount64() + 1000, to_wide(arg.substr(arg.find(' ') + 1))};
       const auto kind = arg.substr(0, arg.find(' '));

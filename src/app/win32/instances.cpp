@@ -24,10 +24,11 @@ bool absolute(const std::wstring& path) {
 }  // namespace
 
 std::vector<char> pack_request(const FileRequest& request) {
-  const Header head{request.take, request.disk.state == platform::FileState::Present, request.disk.volume,
+  const Header head{request.take, request.disk.state == platform::FileState::Present && request.disk.file != 0, request.disk.volume,
                     request.disk.file, request.deadline};
   const size_t text = (request.path.size() + 1) * sizeof(wchar_t);
   std::vector<char> bytes(sizeof head + text);
+  // A number of 0: that file system has none, and only the path counts.
   std::memcpy(bytes.data(), &head, sizeof head);
   std::memcpy(bytes.data() + sizeof head, request.path.c_str(), text);
   return bytes;
@@ -43,7 +44,7 @@ std::optional<FileRequest> parse_request(const COPYDATASTRUCT& data) {
   std::memcpy(path.data(), static_cast<const char*>(data.lpData) + sizeof head, path.size() * sizeof(wchar_t));
   if (path.back() != L'\0') return {};
   path.pop_back();
-  if (path.find(L'\0') != std::wstring::npos || !absolute(path) || head.take > 1 || head.known > 1 ||
+  if (path.find_first_of(std::wstring_view(L"\0\"", 2)) != std::wstring::npos || !absolute(path) || head.take > 1 || head.known > 1 ||
       ::GetTickCount64() > head.deadline)
     return {};
   FileRequest request{head.take == 1, {}, head.deadline, std::move(path)};
@@ -100,7 +101,8 @@ bool start_with(const std::wstring& path) {
   const DWORD n = ::GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size()));
   if (n == 0 || n >= exe.size()) return false;
   exe.resize(n);
-  std::wstring line = L"\"" + exe + L"\" \"" + path + L"\"";  // a file name cannot hold a quote, nor end in "\"
+  // No path holds a quote (parse_request), and a "\" at the end must not escape ours.
+  std::wstring line = L"\"" + exe + L"\" \"" + path + (path.ends_with(L'\\') ? L"\\\"" : L"\"");
   STARTUPINFOW start{};
   start.cb = sizeof start;
   PROCESS_INFORMATION process{};
