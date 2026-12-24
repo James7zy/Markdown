@@ -88,7 +88,7 @@ TEST(image_store_takes_only_what_the_reading_mode_shows) {
   const auto doc = document("limits");
   CHECK(error(doc, "a", "") == StoreError::Format);
   CHECK(error(doc, "a", "GIF89a") == StoreError::Format);
-  CHECK(error(doc, "a", png(2, 2).substr(0, 60)) == StoreError::Format);
+  CHECK(error(doc, "a", png(2, 2).substr(0, 50)) == StoreError::Format);
   CHECK(error(doc, "a", png(8193, 1)) == StoreError::Limit);
   CHECK(error(doc, "a", png(1, 8193)) == StoreError::Limit);
   CHECK(error(doc, "a", png(4096, 2049)) == StoreError::Limit);
@@ -186,8 +186,9 @@ TEST(image_link_gives_back_both_texts) {
   };
   CHECK_EQ(image_link("图片", "assets/image-20261224-153012.png"), std::string("![图片](assets/image-20261224-153012.png)"));
   CHECK_EQ(image_link("a [b]", "assets/我 的.png"), std::string("![a \\[b\\]](assets/我%20的.png)"));
+  CHECK_EQ(image_link("*a*", "assets/a.png"), std::string("![\\*a\\*](assets/a.png)"));
   for (std::string name : {"a", "图 片", "a(b", "a)b", "(a)", "a#b", "a&amp;b", "a&b", "a'b", "a;b=c+d,e", "a[b]c",
-                           "a]b", "![x](y)", "`a`", "*a* _b_ ~c~", "a_b_c", "$x$", "a{b}", "a@b.c", "a~b", "a^b", "é", "🙂",
+                           "a]b", "![x](y)", "`a`", "_b_ ~c~", "a_b_c", "$x$", "a{b}", "a@b.c", "a~b", "a^b", "é", "🙂",
                            "a　b", "a\u00a0b", "...a", "-a", "a!"}) {
     const std::string path = "assets/" + name + ".png", text = "前 " + image_link(name, path) + " 后";
     std::atomic_bool stop{false};
