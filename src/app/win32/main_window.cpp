@@ -112,6 +112,8 @@ HMENU build_menu() {
   }
   ::AppendMenuW(view, MF_POPUP, reinterpret_cast<UINT_PTR>(spacing), L"行距(&P)");
   ::AppendMenuW(view, MF_POPUP, reinterpret_cast<UINT_PTR>(width), L"阅读宽度(&D)");
+  ::AppendMenuW(view, MF_STRING, ID_VIEW_SOURCE_FONT, L"源码字体(&C)…");
+  ::AppendMenuW(view, MF_STRING, ID_VIEW_READING_FONT, L"阅读字体(&B)…");
   ::AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
   ::AppendMenuW(view, MF_STRING, ID_VIEW_ZOOM_IN, L"放大(&I)\tCtrl+滚轮");
   ::AppendMenuW(view, MF_STRING, ID_VIEW_ZOOM_OUT, L"缩小(&O)\tCtrl+滚轮");
@@ -348,6 +350,42 @@ void MainWindow::save_setting(const wchar_t* name, std::optional<DWORD> value) {
   else ::RegDeleteKeyValueW(HKEY_CURRENT_USER, settings_key_, name);
 }
 
+std::wstring MainWindow::font_setting(const wchar_t* name) const {
+  wchar_t text[128] = {};
+  DWORD size = sizeof text;
+  return ::RegGetValueW(HKEY_CURRENT_USER, settings_key_, name, RRF_RT_REG_SZ, nullptr, text, &size) == ERROR_SUCCESS ? text : L"";
+}
+
+void MainWindow::cmd_font(bool source) {
+  LOGFONTW font{};
+  font.lfCharSet = DEFAULT_CHARSET;
+  const std::wstring& now = source ? view_.source_font() : view_.reading_font();
+  now.copy(font.lfFaceName, LF_FACESIZE - 1);
+  if (quiet_) {
+    if (quiet_font_.empty()) return;
+    font = {};
+    font.lfCharSet = DEFAULT_CHARSET;
+    quiet_font_.copy(font.lfFaceName, LF_FACESIZE - 1);
+  } else {
+    CHOOSEFONTW dialog{};
+    dialog.lStructSize = sizeof dialog;
+    dialog.hwndOwner = hwnd_;
+    dialog.lpLogFont = &font;
+    dialog.Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT | CF_FORCEFONTEXIST | CF_NOVERTFONTS | CF_NOSTYLESEL |
+                   CF_NOSIZESEL | CF_NOSCRIPTSEL | CF_SCALABLEONLY;
+    if (!::ChooseFontW(&dialog)) return;
+  }
+  const std::wstring family = view_.family_of(font);
+  if (family.empty() || !(source ? view_.set_source_font(family) : view_.set_reading_font(family))) {
+    message(source ? L"这个字体不能用于源码：需要等宽的 TrueType 或 OpenType 字体。已保留原来的字体。" : L"无法使用这个字体，已保留原来的字体。", MB_ICONWARNING);
+    return;
+  }
+  ::RegSetKeyValueW(HKEY_CURRENT_USER, settings_key_, source ? L"SourceFont" : L"ReadingFont", REG_SZ, family.c_str(),
+                    static_cast<DWORD>((family.size() + 1) * sizeof(wchar_t)));
+  view_.reset_preferred_x();
+  after_edit(false);
+}
+
 void MainWindow::load_settings(bool stored) {
   const auto read = [&](const wchar_t* name, DWORD least, DWORD most, DWORD fallback) {
     return stored ? setting(name, least, most, fallback) : fallback;
@@ -362,6 +400,10 @@ void MainWindow::load_settings(bool stored) {
   view_.set_font_size(static_cast<float>(read(L"FontSize", static_cast<DWORD>(TextView::kMinFontSize),
                                                  static_cast<DWORD>(TextView::kMaxFontSize),
                                                  static_cast<DWORD>(view_.default_font_size()))));
+  if (const auto family = stored ? font_setting(L"SourceFont") : L""; family.empty() || !view_.set_source_font(family))
+    view_.set_source_font({});
+  if (const auto family = stored ? font_setting(L"ReadingFont") : L""; family.empty() || !view_.set_reading_font(family))
+    view_.set_reading_font({});
   choose_spacing(0);  // stays marked where another one is not possible
   if (const UINT i = index_in(kSpacings, read(L"LineSpacing", 100, 200, 100))) choose_spacing(i);
   choose_reading_width(index_in(kReadingWidths, read(L"ReadingWidth", 0, 100, 0)));
@@ -979,6 +1021,8 @@ void MainWindow::on_command(int id) {
       view_.reset_preferred_x();
       after_edit(false);
       return;
+    case ID_VIEW_SOURCE_FONT: cmd_font(true); return;
+    case ID_VIEW_READING_FONT: cmd_font(false); return;
     case ID_VIEW_DEFAULTS:
       ::RegDeleteTreeW(HKEY_CURRENT_USER, settings_key_);
       load_settings(false);  // even where the key cannot be deleted

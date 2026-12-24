@@ -177,6 +177,8 @@ class MainWindow {
   void save_setting(const wchar_t* name, std::optional<DWORD> value);  // nothing: back to the default
   void load_settings(bool stored = true);  // false: the defaults, whatever is stored
   void choose_theme(DWORD choice);
+  void cmd_font(bool source);
+  std::wstring font_setting(const wchar_t* name) const;  // "" if there is none
   std::wstring quiet_font_;  // self-test: the face chosen in the font dialog; empty: cancelled
   int caret_height_ = 0;  // of the system caret
   POINT ime_point();  // where a composition starts

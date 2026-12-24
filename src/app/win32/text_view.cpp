@@ -40,6 +40,31 @@ bool space_rows(IDWriteFactory* dw, IDWriteTextFormat* format, float times) {
   return SUCCEEDED(spaced->SetLineSpacing(&spacing));
 }
 
+Com<IDWriteFont> regular_font(IDWriteFactory* dw, const std::wstring& name) {  // nothing if it is not installed
+  Com<IDWriteFontCollection> fonts;
+  Com<IDWriteFontFamily> family;
+  Com<IDWriteFont> font;
+  UINT32 index = 0;
+  BOOL exists = FALSE;
+  if (SUCCEEDED(dw->GetSystemFontCollection(fonts.put(), FALSE)) &&
+      SUCCEEDED(fonts->FindFamilyName(name.c_str(), &index, &exists)) && exists &&
+      SUCCEEDED(fonts->GetFontFamily(index, family.put())))
+    family->GetFirstMatchingFont(DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, font.put());
+  return font;
+}
+
+// Measured, because fonts with wide Chinese characters often do not say that they are of fixed pitch.
+bool fixed_pitch(IDWriteFactory* dw, const std::wstring& name) {
+  const auto font = regular_font(dw, name);
+  Com<IDWriteFontFace> face;
+  const UINT32 letters[] = {'i', 'M', '0'};
+  UINT16 glyphs[3] = {};
+  DWRITE_GLYPH_METRICS m[3] = {};
+  return font && SUCCEEDED(font->CreateFontFace(face.put())) && SUCCEEDED(face->GetGlyphIndices(letters, 3, glyphs)) &&
+         glyphs[0] && glyphs[1] && glyphs[2] && SUCCEEDED(face->GetDesignGlyphMetrics(glyphs, 3, m, FALSE)) &&
+         m[0].advanceWidth > 0 && m[0].advanceWidth == m[1].advanceWidth && m[1].advanceWidth == m[2].advanceWidth;
+}
+
 const wchar_t* as_w(const std::u16string& s) { return reinterpret_cast<const wchar_t*>(s.c_str()); }
 
 }  // namespace
@@ -80,11 +105,32 @@ void TextView::set_reading_width(int characters) {
   keep_first(first);
 }
 
-bool TextView::set_source_font(const std::wstring&) { return false; }
+bool TextView::set_source_font(const std::wstring& family) {
+  if (!family.empty() && !fixed_pitch(dw_.p, family)) return false;
+  font_family_ = family.empty() ? default_family_ : family;
+  return set_font_size(font_size_);
+}
 
-bool TextView::set_reading_font(const std::wstring&) { return false; }
+bool TextView::set_reading_font(const std::wstring& family) {
+  if (!family.empty() && !regular_font(dw_.p, family)) return false;
+  prose_family_ = family.empty() ? default_prose_ : family;
+  return set_font_size(font_size_);
+}
 
-std::wstring TextView::family_of(const LOGFONTW&) const { return {}; }
+std::wstring TextView::family_of(const LOGFONTW& font) const {
+  Com<IDWriteGdiInterop> gdi;
+  Com<IDWriteFont> match;
+  Com<IDWriteFontFamily> family;
+  Com<IDWriteLocalizedStrings> names;
+  UINT32 index = 0;
+  BOOL english = FALSE;
+  wchar_t name[128] = {};
+  if (FAILED(dw_->GetGdiInterop(gdi.put())) || FAILED(gdi->CreateFontFromLOGFONT(&font, match.put())) ||
+      FAILED(match->GetFontFamily(family.put())) || FAILED(family->GetFamilyNames(names.put())))
+    return {};
+  if (FAILED(names->FindLocaleName(L"en-us", &index, &english)) || !english) index = 0;
+  return SUCCEEDED(names->GetString(index, name, static_cast<UINT32>(std::size(name)))) ? name : L"";
+}
 
 std::wstring TextView::drawn_family(uint64_t offset) const {
   for (const auto& l : visible_) {
