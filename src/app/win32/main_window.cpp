@@ -359,7 +359,7 @@ std::wstring MainWindow::font_setting(const wchar_t* name) const {
 void MainWindow::cmd_font(bool source) {
   LOGFONTW font{};
   font.lfCharSet = DEFAULT_CHARSET;
-  const std::wstring& now = source ? view_.source_font() : view_.reading_font();
+  const std::wstring now = view_.dialog_name(source).substr(0, LF_FACESIZE - 1);
   now.copy(font.lfFaceName, LF_FACESIZE - 1);
   if (quiet_) {
     if (quiet_font_.empty()) return;
@@ -377,9 +377,10 @@ void MainWindow::cmd_font(bool source) {
                    CF_NOSIZESEL | CF_NOSCRIPTSEL | CF_SCALABLEONLY;
     if (!::ChooseFontW(&dialog)) return;
   }
+  if (now == font.lfFaceName) return;  // confirmed as it was: the default stays the default
   const std::wstring family = view_.family_of(font);
   if (family.empty() || !(source ? view_.set_source_font(family) : view_.set_reading_font(family))) {
-    message(source ? L"这个字体不能用于源码：需要等宽的 TrueType 或 OpenType 字体。已保留原来的字体。" : L"无法使用这个字体，已保留原来的字体。", MB_ICONWARNING);
+    message(source && !family.empty() ? L"这个字体不能用于源码：需要等宽的 TrueType 或 OpenType 字体。已保留原来的字体。" : L"无法使用这个字体，已保留原来的字体。", MB_ICONWARNING);
     return;
   }
   ::RegSetKeyValueW(HKEY_CURRENT_USER, settings_key_, source ? L"SourceFont" : L"ReadingFont", REG_SZ, family.c_str(),

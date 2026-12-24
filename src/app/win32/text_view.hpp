@@ -125,6 +125,7 @@ class TextView {
   const std::wstring& source_font() const { return font_family_; }
   const std::wstring& reading_font() const { return prose_family_; }
   const std::wstring& default_font(bool source) const { return source ? default_family_ : default_prose_; }  // self-test
+  std::wstring dialog_name(bool source) const;  // the current font as the system's font list names it
   std::wstring family_of(const LOGFONTW& font) const;  // "" if DirectWrite does not have it
   std::wstring drawn_family(uint64_t offset) const;  // self-test: in the last painted layouts
   float default_font_size() const { return default_font_size_; }
@@ -193,6 +194,7 @@ class TextView {
   bool make_layout(uint64_t line, Layout* out);
   float window_width() const { return static_cast<float>(width_px_) * 96.0f / static_cast<float>(dpi_); }
   float layout_width() const;
+  float first_baseline(const Layout& l) const;
   std::vector<uint32_t> row_starts(const Layout& l);  // first unit of each visual row
   std::vector<float> row_tops(Layout& l);  // y of each visual row inside the layout
   uint32_t unit_at(const Layout& l, uint64_t offset) const;
@@ -238,7 +240,7 @@ class TextView {
   Status drawn_status_;
   bool dark_ = false;
   UINT width_px_ = 0, height_px_ = 0, dpi_ = 96;
-  float font_size_ = 15.0f, default_font_size_ = 15.0f, line_height_ = 20.0f, char_width_ = 8.0f;
+  float font_size_ = 15.0f, default_font_size_ = 15.0f, line_height_ = 20.0f, char_width_ = 8.0f, baseline_ = 0;
   bool wrap_ = true;
   bool numbers_ = true, wrap_anyway_ = false;
   float painted_left_ = 0;

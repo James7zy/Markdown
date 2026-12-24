@@ -107,14 +107,35 @@ void TextView::set_reading_width(int characters) {
 
 bool TextView::set_source_font(const std::wstring& family) {
   if (!family.empty() && !fixed_pitch(dw_.p, family)) return false;
-  font_family_ = family.empty() ? default_family_ : family;
-  return set_font_size(font_size_);
+  const auto before = std::exchange(font_family_, family.empty() ? default_family_ : family);
+  if (set_font_size(font_size_)) return true;
+  font_family_ = before;
+  return false;
 }
 
 bool TextView::set_reading_font(const std::wstring& family) {
   if (!family.empty() && !regular_font(dw_.p, family)) return false;
-  prose_family_ = family.empty() ? default_prose_ : family;
-  return set_font_size(font_size_);
+  const auto before = std::exchange(prose_family_, family.empty() ? default_prose_ : family);
+  if (set_font_size(font_size_)) return true;
+  prose_family_ = before;
+  return false;
+}
+
+std::wstring TextView::dialog_name(bool source) const {
+  const std::wstring& family = source ? font_family_ : prose_family_;
+  const auto font = regular_font(dw_.p, family);
+  Com<IDWriteLocalizedStrings> names;
+  BOOL exists = FALSE;
+  UINT32 index = 0;
+  wchar_t locale[LOCALE_NAME_MAX_LENGTH] = {}, name[128] = {};
+  if (!font || FAILED(font->GetInformationalStrings(DWRITE_INFORMATIONAL_STRING_WIN32_FAMILY_NAMES, names.put(), &exists)) ||
+      !exists)
+    return family;
+  // The list shows the names in the system's language where a font has them.
+  if (!::GetSystemDefaultLocaleName(locale, LOCALE_NAME_MAX_LENGTH) || FAILED(names->FindLocaleName(locale, &index, &exists)) ||
+      !exists)
+    if (FAILED(names->FindLocaleName(L"en-us", &index, &exists)) || !exists) index = 0;
+  return SUCCEEDED(names->GetString(index, name, static_cast<UINT32>(std::size(name)))) ? name : family;
 }
 
 std::wstring TextView::family_of(const LOGFONTW& font) const {
@@ -148,7 +169,7 @@ bool TextView::set_font_size(float size) {
                                    DWRITE_FONT_STRETCH_NORMAL, size, L"zh-cn", text_format.put())) ||
       FAILED(dw_->CreateTextFormat(L"Segoe UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
                                    DWRITE_FONT_STRETCH_NORMAL, 12.0f, L"zh-cn", status_format.put()))) {
-    return format_ && status_format_;  // keep the current size; at start-up the window is not created
+    return false;  // keep the current formats; at start-up the window is not created
   }
   const auto first = top_row_ ? first_visible() : std::nullopt;
   font_size_ = size;
@@ -169,6 +190,9 @@ bool TextView::set_font_size(float size) {
     DWRITE_HIT_TEST_METRICS hm{};
     hit_ok_ = probe && SUCCEEDED(probe->HitTestTextPosition(0, FALSE, &px, &py, &hm));
   }
+  DWRITE_LINE_METRICS row{};
+  UINT32 rows = 0;
+  baseline_ = probe && SUCCEEDED(probe->GetLineMetrics(&row, 1, &rows)) ? row.baseline : 0;
   char_width_ = m.widthIncludingTrailingWhitespace > 0 ? m.widthIncludingTrailingWhitespace : font_size_ * 0.6f;
   format_->SetIncrementalTabStop(char_width_ * 4);
   // Reading text is proportional only where hit testing works; the monospace estimate needs a fixed pitch.
@@ -535,6 +559,13 @@ TextView::Format TextView::format_at(uint64_t offset) const {
   return f;
 }
 
+float TextView::first_baseline(const Layout& l) const {  // lower where characters of a higher font are in the row
+  UINT32 count = 0;
+  l.layout->GetLineMetrics(nullptr, 0, &count);
+  std::vector<DWRITE_LINE_METRICS> rows(count);
+  return count && SUCCEEDED(l.layout->GetLineMetrics(rows.data(), count, &count)) ? rows[0].baseline : baseline_;
+}
+
 std::vector<uint32_t> TextView::row_starts(const Layout& l) {
   UINT32 count = 0;
   l.layout->GetLineMetrics(nullptr, 0, &count);
@@ -677,7 +708,7 @@ void TextView::paint() {
       }
     }
     rt_->DrawTextLayout(D2D1::Point2F(text_left(), ly), l.layout.p, text_brush_.p);
-    if (numbered) draw_number(line, ly, line == caret_line);
+    if (numbered) draw_number(line, ly + std::max(0.0f, first_baseline(l) - baseline_), line == caret_line);
     if (!figures_.empty()) draw_figure(l, ly);
     if (caret >= l.start && caret <= l.shown_end && line == caret_line) {
       float x = 0, cy = 0, h = 0;
