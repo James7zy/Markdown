@@ -150,6 +150,7 @@ cmp -s "$work/expected.md" "$work/out/recovered.md" || fail "Save As lost origin
 EXE="$EXE" bash scripts/check-gui-recovery.sh "$work" "$wdir"
 EXE="$EXE" bash scripts/check-gui-crash.sh "$work" "$wdir"
 EXE="$EXE" bash scripts/check-gui-open-once.sh
+EXE="$EXE" bash scripts/check-gui-new-windows.sh
 python3 - "$shots/dark.png" "$shots/light.png" <<'PY' || fail "a theme screenshot has the wrong background"  # MKD-73d: what is on screen, not just the brushes
 import sys
 from PIL import Image

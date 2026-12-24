@@ -193,7 +193,7 @@ type !
 pause 300
 cmd selectall
 cmd copy
-cmd new
+new
 cmd paste
 pause 300
 expect-dirty 1
@@ -518,11 +518,11 @@ await-reading
 expect-mode source
 expect-message 磁盘
 # A new document leaves reading mode first
-cmd new
+new
 type # 新
 reading
 expect-mode reading
-cmd new
+new
 expect-mode source
 expect-text
 # Tables and rules are laid out in the reading text
@@ -538,7 +538,7 @@ shot blocks
 cmd selectall
 cmd copy
 expect-clip 表头 | b\n-----+--\n格   | x\n\n────────────────
-cmd new
+new
 expect-mode source
 # No reading view while a file is still opening
 begin-open @DIR@/preview.md
@@ -554,7 +554,7 @@ expect-message 8 MiB
 type y
 expect-dirty 1
 answer no
-cmd new
+new
 # Links: Ctrl+click or Enter, never a plain click; the web asks first (MKD-23 4a)
 type # 目标\n\n[网](https://example.org/a?b=1) [锚](#目标) [坏](javascript:alert(1)) [外](../x.md) [文](other.md) [缺](#无此) [节](other.md#小节) [无](missing.md) [码](utf16.md) [大](big2.md#小节)
 reading
@@ -653,7 +653,7 @@ reading
 expect-title source.md - 阅读模式 - markdow
 expect-no-message
 reading
-cmd new
+new
 type # 目标\n\nX[锚](#目标)
 reading
 ctrl-click-end X
@@ -661,7 +661,7 @@ expect-caret-at 锚
 ctrl-click-end 锚
 expect-caret-at 目标
 reading
-cmd new
+new
 # The margin before a link at the document start is no character (gate-2 recheck)
 type [锚](#目标)\n\n# 目标
 reading
@@ -669,7 +669,7 @@ ctrl-click-before 锚
 expect-caret-at 锚
 expect-no-message
 reading
-cmd new
+new
 # Pictures: drawn only for a saved document, on rows reserved under their line (MKD-23 pictures)
 type # 图\n\n![猫](pic.png)\n\n> ![引](pic.png)\n\n![坏](bad.png) ![缺](gone.png)
 reading
@@ -687,7 +687,7 @@ cmd zoomreset
 reading
 expect-text # 图\n\n![猫](pic.png)\n\n> ![引](pic.png)\n\n![坏](bad.png) ![缺](gone.png)
 expect-dirty 0
-cmd new
+new
 # A tall picture stays inside its rows, a wide one inside the window; a scrolled figure still draws (gate-2 findings)
 type ![宽](wide.png)\n\n![高](tall.png)\n\n后
 saveas @DIR@/out/sizes.md
@@ -710,20 +710,20 @@ expect-figures 2 4096x64 16x2000
 cmd zoomreset
 reading
 expect-figures 0
-cmd new
+new
 # At most 64 pictures and 64 MiB of pixels in one view
 type ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png) ![p](pic.png)
 saveas @DIR@/out/many.md
 reading
 expect-pictures 64
 reading
-cmd new
+new
 type ![a](big.png) ![b](big.png) ![c](big.png) ![d](pic.png)
 saveas @DIR@/out/big.md
 reading
 expect-pictures 2
 reading
-cmd new
+new
 # A view left for source mode draws nothing, even where a source line starts at a figure's offset (gate-2 finding)
 type ![p](pic.png) a\nb\nc\nd\ne\nf\ng
 saveas @DIR@/out/left.md
@@ -731,14 +731,14 @@ reading
 expect-figures 1 64x48
 reading
 expect-figures 0
-cmd new
+new
 # Refused references (remote, outside the folder) do not use up the 128 loading attempts (gate-2 finding)
 type ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![w](https://example.com/b.png) ![p](pic.png)
 saveas @DIR@/out/badges.md
 reading
 expect-pictures 1
 reading
-cmd new
+new
 # End MKD-23 reading mode
 # MKD-73a compact status bar: a mode badge on the left, a position entry on the right
 answer no
@@ -1985,7 +1985,8 @@ expect-text 甲乙\n丙丁
 expect-selection 甲
 cmd save
 # Among other files the first document opens
-drop 丁 @DIR@/照 片/b.png|@DIR@/crlf.md|@DIR@/drop/note.md
+new
+drop - @DIR@/照 片/b.png|@DIR@/crlf.md|@DIR@/drop/note.md
 expect-title crlf.md - markdow
 expect-dirty 0
 # A new document asks once for its place

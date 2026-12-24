@@ -4,8 +4,11 @@ set -euo pipefail
 EXE=$(realpath "$EXE")  # one start is from another directory
 work=$(mktemp -d "$WINEPREFIX/drive_c/markdow-once.XXXXXX")
 APPS=()
+kill_all() {  # Wine's taskkill ends one process of that name at a time; at most 60
+  for _ in $(seq 60); do "$WINE" taskkill /f /im "$(basename "$EXE")" >/dev/null 2>&1 || break; done
+}
 cleanup() {
-  "$WINE" taskkill /f /im "$(basename "$EXE")" >/dev/null 2>&1 || true
+  kill_all
   for p in ${APPS[@]+"${APPS[@]}"}; do kill "$p" 2>/dev/null || true; done
   wait 2>/dev/null || true
   rm -rf "$work"
@@ -41,7 +44,7 @@ returns() {  # <file>: a second start that ends by itself, with success
 }
 stays() { "$WINE" "$EXE" "$1" >/dev/null 2>&1 & APPS+=($!); }
 close_others() {  # also those that a window started; only in our own prefix
-  "$WINE" taskkill /f /im "$(basename "$EXE")" >/dev/null 2>&1 || true
+  kill_all
   wait 2>/dev/null || true
   APPS=()
 }
