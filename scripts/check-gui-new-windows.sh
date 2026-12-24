@@ -22,8 +22,11 @@ mkdir "$work/文档"
 fresh() {
   printf '甲' > "$work/文档/a.md"
   printf '乙' > "$work/文档/b.md"
-  printf '[乙](b.md) [丙](c.md#丙)' > "$work/文档/links.md"
-  printf '# 头\n\n# 丙\n' > "$work/文档/c.md"
+  printf '[乙](b.md) [丙](c%%20c.md#丙) [己](links.md#尾)\n\n# 尾' > "$work/文档/links.md"
+  printf '# 头\n\n# 丙\n' > "$work/文档/c c.md"
+  printf '[乙](b.md)' > "$work/文档/one.md"
+  seq 400 > "$work/文档/long.md"
+  head -c 3000000 /dev/zero | tr '\0' a > "$work/文档/big.md"
   rm -f "$work"/done*
 }
 
@@ -55,12 +58,42 @@ close_others() {  # also those that a window started; only in our own prefix
   APPS=()
 }
 
-first "open $dir/文档/a.md" "type x" "no-message" "pause 1" "cmd new" "expect-windows 2" "await-title 未命名 - markdow" \
-  "open-dialog $dir/文档/b.md" "await-title b.md - markdow" "expect-windows 2" \
-  "open-dialog $dir/文档/a.md" "open-dialog $dir/文档/B.md" "pause 1500" "expect-windows 2" \
-  "drop - $dir/文档/c.md" "await-title c.md - markdow" "expect-windows 3" \
+first "open $dir/文档/a.md" "type x" "no-message" "pause 1" "cmd new" "expect-windows 2" "await-title 未命名 - markdow" "expect-no-message" \
+  "open-dialog $dir/文档/b.md" "await-title b.md - markdow" "expect-windows 2" "expect-no-message" \
+  "open-dialog $dir/文档/a.md" "open-dialog $dir/文档/B.md" "pause 1500" "expect-windows 2" "expect-no-message" \
+  "drop - $dir/图.png|$dir/文档/c c.md" "await-title c c.md - markdow" "expect-windows 3" \
   "expect-text x甲" "expect-caret 1" "expect-dirty 1" "expect-title *a.md - markdow" "expect-no-message" "cmd undo" "expect-text 甲" "await-file $dir/done"
 first_passes "a window with a document keeps it: new, open and drop go elsewhere"
+close_others
+
+# The place on screen stays too, and a changed file is not passed over when it is opened again in the front window.
+first "open $dir/文档/long.md" "scroll-to 300" "expect-top-line 300" "cmd new" "expect-top-line 300" "expect-windows 2" "show-window min" "show-window normal" "pause 1" "await-file $dir/done1" \
+  "no-message" "open-dialog $dir/文档/long.md" "pause 1500" "expect-message 已经变化" "expect-windows 2" "await-file $dir/done"
+printf '新' > "$work/文档/new" && mv "$work/文档/new" "$work/文档/long.md"
+touch "$work/done1"
+first_passes "the view stays, and opening the same file again tells about a change"
+close_others
+
+# A draft of an earlier crash: a start by the user asks about it, a window opened from another one must not, because
+# its user is already typing.
+drafts=$(echo "$WINEPREFIX"/drive_c/users/*/AppData/Local | head -1)/markdow/recovery
+mkdir -p "$drafts"
+draft="$drafts/0123456789abcdef0123456789abcdef.mkdr"
+printf 'no draft' > "$draft"
+first "type x" "cmd new" "expect-windows 2" "open-dialog $dir/文档/b.md" "open-dialog $dir/文档/a.md" "expect-windows 3" "expect-dialogs 0" "pause 1" \
+  "expect-windows 4" "expect-dialogs 1" "await-file $dir/done"
+"$WINE" "$EXE" >/dev/null 2>&1 & APPS+=($!)
+first_passes "only a start by the user asks about a draft"
+close_others
+[[ -f "$draft" ]] || fail "the draft is gone"
+rm -f "$draft" "${draft%.mkdr}.lock"
+
+# While a file is being read nothing else is opened; a failed file is not ours; other blank windows are not used.
+first "new" "begin-open $dir/文档/big.md" "drop - $dir/文档/b.md" "await-open 1" "pause 500" "expect-windows 1" "new" \
+  "open-dialog $dir/文档/none.md" "expect-message 无法打开" "request have 0 $esc\\\\none.md" "pause 1" "expect-windows 2" \
+  "open-dialog $dir/文档/a.md" "expect-text 甲" "expect-windows 2" "await-title 未命名 - markdow" "await-file $dir/done"
+"$WINE" "$EXE" >/dev/null 2>&1 & APPS+=($!)
+first_passes "a busy window, a missing file, and two blank windows"
 close_others
 
 first "type x" "pause 1" "await-title b.md - markdow" "answer no" "new" "expect-windows 2" "cmd new" "pause 1500" "expect-windows 2" "show-window min" "show-window normal" \
@@ -71,15 +104,22 @@ first_passes "a blank window opens a file itself, but not one that another windo
 close_others
 
 first "open $dir/文档/links.md" "type x" "reading" "no-message" "pause 1" "await-title b.md - markdow" "ctrl-click 乙" "pause 500" \
-  "expect-no-message" "expect-title *links.md - 阅读模式 - markdow" "expect-mode reading" "expect-windows 2" \
-  "answer cancel" "ctrl-click 丙" "expect-message 是否保存" "expect-title *links.md - 阅读模式 - markdow" "request have 0 $esc\\\\c.md" \
-  "answer no" "ctrl-click 丙" "expect-title c.md - 阅读模式 - markdow" "expect-mode reading" "expect-windows 2" "await-file $dir/done"
+  "expect-no-message" "expect-title *links.md - 阅读模式 - markdow" "expect-mode reading" "expect-windows 2" "request have 0 $esc\\\\b.md" "ctrl-click 己" "expect-no-message" "expect-title *links.md - 阅读模式 - markdow" \
+  "answer cancel" "ask-meanwhile $esc\\\\c c.md" "ctrl-click 丙" "expect-asked no" "expect-message 是否保存" "expect-title *links.md - 阅读模式 - markdow" "request have 0 $esc\\\\c c.md" \
+  "answer no" "ctrl-click 丙" "expect-title c c.md - 阅读模式 - markdow" "expect-mode reading" "expect-windows 2" "await-file $dir/done"
 stays "$win\\文档\\b.md"
 first_passes "a link to a file that another window has leads there, others open here"
 close_others
 
+# Enter follows the link and nothing more: its character must not reach the document that comes (0.1.7 put a line there).
+for held in "" " held"; do
+  first "open $dir/文档/one.md" "reading" "enter$held" "pause 500" "expect-title b.md - 阅读模式 - markdow" "expect-dirty 0" "expect-text 乙" \
+    "reading" "enter" "expect-dirty 1" "pause 1" "await-file $dir/done"
+  first_passes "Enter on a link changes no document$held"
+done
+
 # The first window waits for the lock while its holder asks it: it must answer, and open the file once it has the lock.
-for ask in "1 $esc\\\\b.md" "0 $esc\\\\c.md"; do  # its own file, and one that it must not take as well
+for ask in "1 $esc\\\\b.md" "0 $esc\\\\c c.md"; do  # its own file, and one that it must not take as well
   first "new" "pause 1" "await-file $dir/done1" "open-dialog $dir/文档/b.md" "expect-text 乙" "expect-windows 2" "await-file $dir/done"
   printf '%s\n' "open $dir/文档/a.md" "lock-and-ask $ask" "await-file $dir/done2" > "$work/b.txt"
   : > "$work/b.log"
