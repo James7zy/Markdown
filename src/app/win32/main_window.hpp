@@ -137,6 +137,7 @@ class MainWindow {
   platform::FileVersion saved_disk_;
   std::optional<platform::FileVersion> notified_disk_;
   bool dragging_ = false;
+  bool arriving_ = false;     // a link was followed and its reading view is still to come: no editing in between
   bool return_used_ = false;  // the Enter that is down was for reading mode: nothing of it is text
   wchar_t high_surrogate_ = 0;
   bool ime_return_ = false;  // the last character of an input method was a "\r"; a "\n" now belongs to it

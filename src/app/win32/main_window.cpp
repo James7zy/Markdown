@@ -1035,7 +1035,7 @@ void MainWindow::on_key(WPARAM vk) {
     case VK_END: ctrl ? e.move_doc_end(shift) : e.move_line_end(shift); break;
     case VK_DELETE:
     case VK_BACK:
-      if (reading_) {
+      if (reading_ || arriving_) {
         ::MessageBeep(MB_ICONWARNING);
         return;
       }
@@ -1055,7 +1055,7 @@ void MainWindow::on_char(wchar_t ch, bool typed) {
     if (pair) return;
     ch = L'\r';
   }
-  if (opening_ || reading_) {
+  if (opening_ || reading_ || arriving_) {
     // Enter in reading mode was handled as a key: it opens the link under the caret.
     if (ch >= 0x20 || (ch == L'\r' && !reading_) || ch == L'\t') ::MessageBeep(MB_ICONWARNING);
     return;
@@ -1101,7 +1101,7 @@ void MainWindow::on_command(int id) {
   // Cancel before a modal command can run a nested message loop.
   cancel_find();
   Editor& e = *editor_;
-  if (reading_) {
+  if (reading_ || arriving_) {
     switch (id) {
       case ID_EDIT_UNDO: case ID_EDIT_REDO: case ID_EDIT_CUT: case ID_EDIT_PASTE: case ID_EDIT_FIND:
       case ID_EDIT_REPLACE: case ID_EDIT_FIND_NEXT: case ID_EDIT_FIND_PREV: case ID_EDIT_GOTO:
@@ -1833,7 +1833,7 @@ void MainWindow::on_drop(HDROP drop) {
   const auto document = std::find_if_not(files.begin(), files.end(), is_image);
   if (document != files.end()) {
     open_document(*document);
-  } else if (opening_ || reading_) {
+  } else if (opening_ || reading_ || arriving_) {
     ::MessageBeep(MB_ICONWARNING);
   } else if (!files.empty()) {
     cancel_find();
@@ -2453,6 +2453,7 @@ void MainWindow::show_outline(const std::vector<md::OutlineItem>& items) {
 
 void MainWindow::cancel_reading() {
   pending_anchor_.clear();  // a later view, even of this document, must not inherit it
+  arriving_ = false;
   if (!reading_pending_ || reading_cancelled_) return;
   reading_cancelled_ = true;  // Keep polling until the worker has returned the snapshot.
   tasks_->cancel(TaskKind::Parse);
@@ -2462,6 +2463,7 @@ void MainWindow::cancel_reading() {
 void MainWindow::finish_reading(const TaskEvent& event) {
   const bool cancelled = reading_cancelled_;
   reading_cancelled_ = false;
+  const bool arriving = std::exchange(arriving_, false);
   auto anchor = std::move(pending_anchor_);  // only this view may follow it
   pending_anchor_.clear();
   update_title();
@@ -2487,7 +2489,9 @@ void MainWindow::finish_reading(const TaskEvent& event) {
       // Edits made while it ran: start again on the new text. Otherwise the file on disk moved on.
       if (editor_->revision() != reading_revision_) {
         pending_anchor_ = std::move(anchor);
-        return request_reading();
+        request_reading();
+        arriving_ = arriving && reading_pending_;
+        return;
       }
       message(L"文件在磁盘上已变化或无法核对，已停止生成阅读视图。");
       return;
@@ -2608,7 +2612,6 @@ bool MainWindow::activate_link(uint64_t offset) {
   return true;
 }
 
-// ADR-0014 (2026-12-22): read only the checked handle; use the name only after it proves to be the same file.
 void MainWindow::go_to_heading(const std::string& anchor) {
   const auto heading = md::heading_for_anchor(*reading_info_, anchor);
   if (!heading) {
@@ -2621,6 +2624,7 @@ void MainWindow::go_to_heading(const std::string& anchor) {
   after_edit(false);
 }
 
+// ADR-0014 (2026-12-22): read only the checked handle; use the name only after it proves to be the same file.
 void MainWindow::open_linked(const std::string& relative, const std::string& anchor) {
   const auto target = [&] {
     std::wstring full = path_.substr(0, path_.find_last_of(L"\\/") + 1) + to_wide(relative);
@@ -2672,6 +2676,7 @@ void MainWindow::open_linked(const std::string& relative, const std::string& anc
   // A refused text leaves the old document untouched (Editor::open is transactional): show it again.
   if (adopt(full, {std::move(stable), before})) pending_anchor_ = anchor;
   request_reading();
+  arriving_ = reading_pending_;
 }
 
 // ---- self-test (ADR-0005 §7) ---------------------------------------------------------------------
