@@ -116,7 +116,8 @@ with zipfile.ZipFile(archive) as z:
         sys.exit("FAIL: portable instructions version, BOM or line endings")
     for term in ("Ctrl+H ", "后台", "Esc", "一次撤销", "手动保存", "回退", "Ctrl+/", "阅读模式（只读）", "本地 PNG",
                  "先确认", "同一目录", "8 MiB", "远程图片", "按 Alt 或 F10", "右键", "Ctrl+Shift+O",
-                 "大纲", "深色", "再安装保留的 0.1.5"):
+                 "大纲", "深色", "再安装保留的 0.1.6",
+                 "行号", "Ctrl+Shift+K", "Shift+Enter", "assets", "一次最多 20 个", "恢复默认设置", "HKCU\\Software\\markdow"):
         if term.encode() not in notes:
             sys.exit(f"FAIL: portable instructions missing {term}")
     z.extractall(work)
@@ -158,6 +159,7 @@ for exe in "$inst/markdow.exe" "$work/markdow/markdow.exe"; do
   EXE="$exe" bash scripts/check-gui-markdown.sh
   EXE="$exe" bash scripts/check-gui-reading.sh
   EXE="$exe" bash scripts/check-gui-compact.sh
+  EXE="$exe" bash scripts/check-gui-writing.sh
 done
 
 EXE="$inst/markdow.exe" bash scripts/check-gui-crash.sh "$work" "$wdir"

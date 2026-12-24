@@ -2544,7 +2544,7 @@ void MainWindow::open_linked(const std::string& relative, const std::string& anc
   std::wstring full = path_.substr(0, path_.find_last_of(L"\\/") + 1) + to_wide(relative);
   std::replace(full.begin(), full.end(), L'/', L'\\');
   if (live->size() > (64ull << 20)) {
-    message(L"链接的文档超过 64 MiB，请用“文件 → 打开”打开：\n" + full);
+    message(L"链接的文档超过 64 MiB，请按 Ctrl+O 打开：\n" + full);
     return;
   }
   const auto changed = [&] { message(L"链接的文档在打开期间发生了变化，请重试：\n" + full, MB_ICONWARNING); };
