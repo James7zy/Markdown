@@ -1932,7 +1932,7 @@ expect-dirty 0
 new
 # A path that is not one of a local drive stays what it is, and is not read by the reading mode
 open //?/@DIR@/out/paste.md
-expect-path-start \\?\
+expect-path-start \\\\?\\
 cmd paste
 expect-message 此位置的图片无法在阅读模式中打开
 expect-dirty 0

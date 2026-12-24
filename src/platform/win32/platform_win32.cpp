@@ -2,7 +2,6 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <filesystem>
 #include <windows.h>
 #include <psapi.h>
 
@@ -76,8 +75,10 @@ class Win32FileSource final : public ByteSource {
 namespace win32 {
 
 std::wstring full_path(const std::wstring& path) {
-  std::error_code ec;
-  return std::filesystem::absolute(path, ec).wstring();
+  const DWORD n = ::GetFullPathNameW(path.c_str(), 0, nullptr, nullptr);
+  std::wstring full(n, L'\0');
+  if (n) full.resize(::GetFullPathNameW(path.c_str(), n, full.data(), nullptr));
+  return full.size() < n ? full : std::wstring();  // the current directory may have changed in between
 }
 
 std::wstring to_win_path(const std::string& utf8) {
@@ -86,11 +87,8 @@ std::wstring to_win_path(const std::string& utf8) {
   for (wchar_t& c : w)
     if (c == L'/') c = L'\\';
   if (w.rfind(L"\\\\?\\", 0) == 0) return w;
-  const DWORD n = ::GetFullPathNameW(w.c_str(), 0, nullptr, nullptr);
-  if (n == 0) return w;
-  std::wstring full(n, L'\0');
-  const DWORD got = ::GetFullPathNameW(w.c_str(), n, full.data(), nullptr);
-  full.resize(got);
+  const std::wstring full = full_path(w);
+  if (full.empty()) return w;
   if (full.size() < kLongPathFrom || full.rfind(L"\\\\.\\", 0) == 0) return full;  // short, or a device path
   if (full.rfind(L"\\\\", 0) == 0) return L"\\\\?\\UNC\\" + full.substr(2);
   return L"\\\\?\\" + full;
