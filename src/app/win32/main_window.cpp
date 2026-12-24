@@ -510,10 +510,11 @@ int MainWindow::place_window(int show) {
     const UINT dpi = ::GetDpiForWindow(hwnd_);
     RECT r = fit_window(stored.rect, static_cast<UINT>(stored.dpi), work, dpi, stored.border);
     const LONG step = ::GetSystemMetricsForDpi(SM_CYCAPTION, dpi) + ::GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi);
-    const auto taken = [&] {  // by another window of ours
+    const auto taken = [&] {  // by another window of ours, less than a step away
       for (HWND other = nullptr; (other = ::FindWindowExW(nullptr, other, kClass, nullptr)) != nullptr;) {
         RECT o;
-        if (other != hwnd_ && ::IsWindowVisible(other) && !::IsIconic(other) && ::GetWindowRect(other, &o) && o.left == r.left && o.top == r.top)
+        if (other != hwnd_ && ::IsWindowVisible(other) && !::IsIconic(other) && ::GetWindowRect(other, &o) &&
+            std::abs(o.left - r.left) < step && std::abs(o.top - r.top) < step)
           return true;
       }
       return false;
