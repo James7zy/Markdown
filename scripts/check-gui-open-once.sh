@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # MKD-79a: a file that is open somewhere is not opened again. The second process is started as Explorer does it.
 set -euo pipefail
-test -f "$EXE"
+EXE=$(realpath "$EXE")  # one start is from another directory
 work=$(mktemp -d "$WINEPREFIX/drive_c/markdow-once.XXXXXX")
 APPS=()
 cleanup() {
