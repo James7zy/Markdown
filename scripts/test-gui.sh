@@ -268,7 +268,8 @@ run_settings "window: a cancelled close saved nothing" "expect-window 120 60 900
 run_settings "window: from a screen that is gone" "expect-window 380 200 900 600" "setting-window 1 192 100 40 1300 1040 0" "keep-settings"
 run_settings "window: from a screen of 200%" "expect-window 100 40 600 500" "expect-shown-in-place" "setting-window 1 96 0 0 5000 5000 0" "keep-settings"
 run_settings "window: larger than the screen" "expect-window 0 0 1280 800" "setting-window 2 96 120 60 1020 660 0" "keep-settings"
-for bad in "setting-window 1 96 500 60 400 660 0" "setting-window 1 0 120 60 1020 660 0" "setting-window 1 961 120 60 1020 660 0" "setting-window 1 96 -2147483648 0 2147483647 600 0" "setting-bytes Window" "setting Window text"; do
+for bad in "setting-window 1 96 500 60 400 660 0" "setting-window 1 0 120 60 1020 660 0" "setting-window 1 961 120 60 1020 660 0" \
+  "setting-window 1 96 120 60 1020 660 0 -1 0 0 0" "setting-window 1 96 120 60 1020 660 0 40 0 0 0" "setting-window 1 96 -2147483648 0 2147483647 600 0" "setting-bytes Window" "setting Window text"; do
   run_settings "window: damaged, before $bad" "expect-initial-window 1000 720" "expect-zoomed 0" "$bad" "keep-settings"
 done
 run_settings "window: damaged, the last one" "expect-initial-window 1000 720" "setting-window 1 96 120 60 1020 660 0" "keep-settings"
@@ -290,7 +291,13 @@ two_windows() {  # <name> <first: steps after the start> -- <second: steps>
 two_windows "beside the first, and closed unmoved" "expect-window 120 60 900 600" -- \
   "expect-window-beside 120 60 900 600" "keep-settings" "expect-close 1"
 run_settings "window: no drift" "expect-window 120 60 900 600" "keep-settings"
-two_windows "the first is minimized" "show-window min" -- "expect-window 120 60 900 600" "setting-window 1 96 580 300 1280 800 0" "keep-settings"
+two_windows "the first is minimized" "show-window min" -- "expect-window 120 60 900 600" "keep-settings"
+two_windows "put aside, then maximized" "expect-window 120 60 900 600" -- \
+  "expect-window-beside 120 60 900 600" "show-window max" "keep-settings" "expect-close 1"
+run_settings "window: no drift from a maximized one" "expect-zoomed 1" "show-window normal" "expect-window 120 60 900 600" "keep-settings" "expect-close 1"
+two_windows "put aside, then moved" "expect-window 120 60 900 600" -- "move-window 40 50 700 500" "keep-settings" "expect-close 1"
+run_settings "window: where it was moved" "expect-window 40 50 700 500" "setting-window 1 96 0 0 640 800 0" "keep-settings"
+two_windows "as high as the screen" "expect-window 0 0 640 800" -- "expect-window 30 0 640 800" "setting-window 1 96 580 300 1280 800 0" "keep-settings"
 two_windows "no room beside" "expect-window 580 300 700 500" -- "expect-window 0 0 700 500" "setting-window 1 96 100 60 1100 780 0" "keep-settings"
 # The end of a session, and a DPI other than 96.
 run_settings "window: a refused end of the session" "move-window 200 100 800 500" "end-session 0" "keep-settings"

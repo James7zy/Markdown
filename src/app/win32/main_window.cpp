@@ -3286,11 +3286,13 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "expect-zoomed") {
       if ((::IsZoomed(hwnd_) != FALSE) != (arg == "1") || ::IsIconic(hwnd_))
         fail("zoomed " + std::to_string(::IsZoomed(hwnd_)) + ", iconic " + std::to_string(::IsIconic(hwnd_)));
-    } else if (cmd == "setting-window") {  // "<version> <dpi> <left> <top> <right> <bottom> <maximized>", with no border
+    } else if (cmd == "setting-window") {  // "<version> <dpi> <left> <top> <right> <bottom> <maximized> [<border>]"
       std::istringstream in(arg);
       LONG v[11] = {};
       for (int i = 0; i < 7; ++i) in >> v[i];
-      if (!in || ::RegSetKeyValueW(HKEY_CURRENT_USER, settings_key_, L"Window", REG_BINARY, v, sizeof v)) fail("cannot write the setting");
+      const bool complete = !in.fail();
+      for (int i = 7; i < 11 && in >> v[i];) ++i;
+      if (!complete || ::RegSetKeyValueW(HKEY_CURRENT_USER, settings_key_, L"Window", REG_BINARY, v, sizeof v)) fail("cannot write the setting");
     } else if (cmd == "expect-initial-window") {  // what create() made on this screen
       const std::string got = std::to_string(started.cx) + " " + std::to_string(started.cy);
       if (got != arg) fail("started with " + got);
