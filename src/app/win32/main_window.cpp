@@ -2584,9 +2584,13 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         await_find();  // Let the timer collect any ready result between the two input messages.
         ::SendMessageW(hwnd_, WM_CHAR, w[1], 0);
       }
-    } else if (cmd == "type") {
+    } else if (cmd == "type") {  // the text as it is: its breaks are Shift+Enter, which adds nothing; see "enter"
       const std::wstring w = to_wide(arg);
-      for (wchar_t c : w) ::SendMessageW(hwnd_, WM_CHAR, c == L'\n' ? L'\r' : c, 0);
+      for (wchar_t c : w) {
+        test_mods_ = c == L'\n' ? 2 : 0;
+        ::SendMessageW(hwnd_, WM_CHAR, c == L'\n' ? L'\r' : c, 0);
+      }
+      test_mods_ = 0;
     } else if (cmd == "enter") {  // the real key message, or with "shift": the message loop makes the character of it
       test_mods_ = arg == "shift" ? 2 : 0;
       ::PostMessageW(hwnd_, WM_KEYDOWN, VK_RETURN, 0x001C0001);
