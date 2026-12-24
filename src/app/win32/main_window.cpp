@@ -665,6 +665,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       ::BeginPaint(hwnd_, &ps);
       view_.paint();
       ::EndPaint(hwnd_, &ps);
+      if (std::exchange(images_unseen_, false)) images_seen_ = ::GetTickCount64();
       update_ime();
       return 0;
     }
@@ -1669,7 +1670,7 @@ std::expected<std::string, std::wstring> MainWindow::store_link(std::span<const 
 void MainWindow::insert_links(const std::string& links, std::optional<uint64_t> offset) {
   if (offset) editor_->set_caret(*offset, false);
   if (editor_->insert(links) == EditResult::Rejected) message(L"无法插入图片链接；图片已在 assets 文件夹中。");
-  images_inserted_ = ::GetTickCount64();
+  images_unseen_ = true;
 }
 
 // Copies the files and puts their links at `offset`, else in place of the selection. False: the text is as it was.
@@ -1749,7 +1750,7 @@ void MainWindow::on_drop(HDROP drop) {
     cancel_find();
     // While pictures are copied the window keeps its old image. What was let go over that one came for a place that
     // may now be inside a new link: it goes behind the last pictures.
-    const bool late = images_inserted_ && ::GetTickCount64() - images_inserted_ < 500;
+    const bool late = images_unseen_ || (images_seen_ && ::GetTickCount64() - images_seen_ < 500);
     uint64_t offset = editor_->caret();
     if (inside && !late && !::IsIconic(hwnd_) && view_.status_at(at.x, at.y) == TextView::StatusPart::None) {
       ::RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);  // lay out the text as it is now
