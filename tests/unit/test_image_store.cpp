@@ -129,9 +129,11 @@ TEST(image_store_shortens_a_long_name) {
   const auto doc = document("long");
   std::string name;
   for (int i = 0; i < 100; ++i) name += "图";
+  name[0] = 'a', name[1] = 'b', name[2] = '-';  // then 180 bytes would end inside a character
+  name.erase(1, 1);
   for (int i = 0; i < 2; ++i) {
     const auto got = store_image(doc, name, png(1, 1));
-    CHECK(got && got->starts_with("assets/图图图") && content(doc, *got) == png(1, 1));
+    CHECK(got && got->starts_with("assets/a-图图图") && content(doc, *got) == png(1, 1));
   }
 }
 
@@ -139,10 +141,12 @@ TEST(image_store_shortens_a_long_name) {
 TEST(image_store_never_deletes_the_file_of_another) {
   const auto doc = document("replaced");
   const fs::path dir = fs::path(std::u8string(doc.begin(), doc.end())).parent_path();
-  int replaced = 0, lost = 0;
+  // As long as the picture: only its content tells that it is another file.
+  const std::string picture = png(1, 1), other_file(picture.size(), 'm');
+  int replaced = 0, lost = 0, kept = 0;
   for (int i = 0; i < 200; ++i) {
     const auto target = dir / "assets" / "a.png", mine = dir / "mine";
-    CHECK(platform::write_file(utf8(mine), "mine"));
+    CHECK(platform::write_file(utf8(mine), other_file));
     std::atomic_bool stop{false}, done{false};
     std::thread other([&] {
       std::error_code ec;
@@ -152,19 +156,21 @@ TEST(image_store_never_deletes_the_file_of_another) {
         if (!ec) done = true;
       }
     });
-    const auto got = store_image(doc, "a", png(1, 1));
+    const auto got = store_image(doc, "a", picture);
     stop = true;
     other.join();
     if (done) {
       ++replaced;
-      lost += content(doc, "assets/a.png") != "mine";
+      lost += content(doc, "assets/a.png") != other_file;
     }
+    kept += !got;
     if (!got) CHECK(got.error().error == StoreError::Kept && got.error().detail == "assets/a.png");
     fs::remove(target);
     fs::remove(mine);
   }
   if (!replaced) std::fprintf(stderr, "no picture was replaced in time\n");
   CHECK_EQ(lost, 0);
+  if (replaced > 50) CHECK(kept > 0);  // most are replaced before they are read back, and that must be seen
 }
 
 TEST(image_store_two_writers_never_share_a_name) {

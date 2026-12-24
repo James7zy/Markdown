@@ -1930,6 +1930,13 @@ expect-message 无法在文档所在的文件夹中使用 assets
 expect-text 原文
 expect-dirty 0
 new
+# A path that is not one of a local drive stays what it is, and is not read by the reading mode
+open //?/@DIR@/out/paste.md
+expect-path-start \\?\
+cmd paste
+expect-message 此位置的图片无法在阅读模式中打开
+expect-dirty 0
+new
 # End MKD-76a
 
 # MKD-73d theme and DPI: the theme comes from a private registry key through WM_SETTINGCHANGE; colours are read

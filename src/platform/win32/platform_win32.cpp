@@ -2,6 +2,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#include <filesystem>
 #include <windows.h>
 #include <psapi.h>
 
@@ -73,6 +74,11 @@ class Win32FileSource final : public ByteSource {
 }  // namespace
 
 namespace win32 {
+
+std::wstring full_path(const std::wstring& path) {
+  std::error_code ec;
+  return std::filesystem::absolute(path, ec).wstring();
+}
 
 std::wstring to_win_path(const std::string& utf8) {
   std::wstring w = widen(utf8);

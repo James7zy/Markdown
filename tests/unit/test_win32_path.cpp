@@ -32,6 +32,18 @@ TEST(win_path_normalises_slashes_and_dots) {
   CHECK(to_win_path("C:/x/./y/../z.md") == L"C:\\x\\z.md");
 }
 
+TEST(win_full_path_stays_in_its_place) {
+  using markdow::platform::win32::full_path;
+  for (const wchar_t* same : {L"\\\\server\\share\\文.md", L"\\\\?\\C:\\a\\x.md", L"\\\\?\\UNC\\server\\share\\x.md", L"C:\\a\\x.md"})
+    CHECK(full_path(same) == same);
+  CHECK(full_path(L"//server/share/x.md") == L"\\\\server\\share\\x.md");
+  CHECK(full_path(L"C:/a/b/../x.md") == L"C:\\a\\x.md");
+  const auto here = full_path(L".");
+  CHECK(here.size() > 2 && here[1] == L':');
+  CHECK(full_path(L"x.md") == here + (here.back() == L'\\' ? L"" : L"\\") + L"x.md");
+  CHECK(full_path(L"").empty());
+}
+
 TEST(win_path_rejects_invalid_utf8) { CHECK(to_win_path("C:\\\xff").empty()); }
 
 // Spec MKD-44 S6 (gate-2 m2): temp and set-aside names next to the target are long-path safe too.

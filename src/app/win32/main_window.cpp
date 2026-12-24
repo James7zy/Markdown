@@ -1349,9 +1349,9 @@ bool MainWindow::open_path(const std::wstring& path) {
   }
   cancel_find();
   if (!confirm_discard()) return false;
-  std::error_code ec;  // a relative path, from the command line, would not lead to the pictures
-  const auto absolute = std::filesystem::absolute(path, ec).wstring();
-  const bool ok = load(ec ? path : absolute);
+  // A relative path, from the command line, would not lead to the pictures.
+  const auto absolute = platform::win32::full_path(path);
+  const bool ok = load(absolute.empty() ? path : absolute);
   after_edit();
   return ok;
 }
@@ -2728,6 +2728,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       quiet_save_ = to_wide(arg);
     } else if (cmd == "clip-nothing") {
       if (::OpenClipboard(hwnd_)) ::EmptyClipboard(), ::CloseClipboard();
+    } else if (cmd == "expect-path-start") {
+      if (!to_utf8(path_).starts_with(arg)) fail("path is " + to_utf8(path_));
     } else if (cmd == "cd") {
       if (!::SetCurrentDirectoryW(to_wide(arg).c_str())) fail("cannot change the directory");
     } else if (cmd == "expect-image-name") {  // the real one; pasting uses a fixed name here
