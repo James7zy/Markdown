@@ -432,6 +432,8 @@ EditResult Editor::tab() {
   return indent(true);
 }
 
+EditResult Editor::insert_code_block() { return EditResult::NoChange; }
+
 EditResult Editor::outdent() { return indent(false); }
 
 EditResult Editor::indent(bool more) {

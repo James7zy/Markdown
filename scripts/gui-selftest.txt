@@ -21,6 +21,7 @@ type Y
 type \t
 type (
 ime 甲
+cmd code-block
 expect-selection !
 expect-file @DIR@/out/old.md|old
 key escape
@@ -1823,6 +1824,29 @@ expect-text a
 reading
 new
 # End MKD-75c
+# MKD-75d: a code block by the menu command and by its key
+new
+type 甲
+accel ctrl+shift+k
+expect-text 甲\n```\n\n```
+expect-caret 8
+type 乙
+key shift+home
+cmd code-block
+expect-text 甲\n```\n```\n乙\n```\n```
+expect-selection 乙
+cmd undo
+expect-text 甲\n```\n乙\n```
+expect-selection 乙
+saveas @DIR@/out/block.md
+reading
+cmd code-block
+expect-dirty 0
+accel ctrl+shift+k
+expect-dirty 0
+reading
+new
+# End MKD-75d
 
 # MKD-73d theme and DPI: the theme comes from a private registry key through WM_SETTINGCHANGE; colours are read
 # back from the brushes of the last paint, and nothing here forces a repaint

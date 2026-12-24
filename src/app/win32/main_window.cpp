@@ -2637,7 +2637,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (!found) fail("unknown key");
     } else if (cmd == "cmd") {
       static const std::pair<const char*, int> cmds[] = {
-          {"undo", ID_EDIT_UNDO},       {"redo", ID_EDIT_REDO},         {"cut", ID_EDIT_CUT},
+          {"code-block", ID_EDIT_CODE_BLOCK}, {"undo", ID_EDIT_UNDO},       {"redo", ID_EDIT_REDO},         {"cut", ID_EDIT_CUT},
           {"copy", ID_EDIT_COPY},       {"paste", ID_EDIT_PASTE},       {"selectall", ID_EDIT_SELECT_ALL},
           {"save", ID_FILE_SAVE},       {"findnext", ID_EDIT_FIND_NEXT}, {"findprev", ID_EDIT_FIND_PREV},
           {"wrap", ID_VIEW_WRAP}, {"numbers", ID_VIEW_NUMBERS},       {"zoomin", ID_VIEW_ZOOM_IN},    {"zoomreset", ID_VIEW_ZOOM_RESET},

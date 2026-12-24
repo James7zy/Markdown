@@ -97,6 +97,7 @@ class Editor {
   // Tab and Shift+Tab: the lines of the selection, or the list item at whose marks the caret is; else a tab.
   EditResult tab();
   EditResult outdent();
+  EditResult insert_code_block();  // around the lines of the selection, else an empty one here or below this line
   EditResult backspace();
   EditResult backspace_pair();  // both of an empty pair around the caret, else like backspace()
   EditResult delete_forward();

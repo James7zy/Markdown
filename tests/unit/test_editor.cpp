@@ -954,3 +954,68 @@ TEST(a_huge_selection_is_not_wrapped) {
   CHECK(!e.dirty());
   CHECK(e.has_selection());
 }
+
+// ---- MKD-75d: code blocks -----------------------------------------------------------------------
+
+TEST(a_code_block_takes_the_place_of_a_blank_line) {
+  check_edit(&Editor::insert_code_block, "|", "```\n|\n```");
+  check_edit(&Editor::insert_code_block, "a\n|\nb", "a\n```\n|\n```\nb");
+  check_edit(&Editor::insert_code_block, "a\n | \t\nb", "a\n  \t```\n  \t|\n  \t```\nb");
+  check_edit(&Editor::insert_code_block, "> |", "> ```\n> |\n> ```");
+  check_edit(&Editor::insert_code_block, ">|\nb", ">```\n>|\n>```\nb");
+  check_edit(&Editor::insert_code_block, "a\r\n|\r\nb", "a\r\n```\r\n|\r\n```\r\nb");
+  check_edit(&Editor::insert_code_block, "\xEF\xBB\xBF|", "\xEF\xBB\xBF```\n|\n```");
+}
+
+TEST(a_code_block_goes_below_a_line_with_text) {
+  check_edit(&Editor::insert_code_block, "a|b", "ab\n```\n|\n```");
+  check_edit(&Editor::insert_code_block, "|ab\nc", "ab\n```\n|\n```\nc");
+  check_edit(&Editor::insert_code_block, "a\r\n中|\r\nc", "a\r\n中\r\n```\r\n|\r\n```\r\nc");
+  check_edit(&Editor::insert_code_block, "  > a|", "  > a\n  > ```\n  > |\n  > ```");
+  check_edit(&Editor::insert_code_block, "- a|\n- b", "- a\n  ```\n  |\n  ```\n- b");
+  check_edit(&Editor::insert_code_block, " 10.  a|", " 10.  a\n      ```\n      |\n      ```");
+  check_edit(&Editor::insert_code_block, "-\ta|", "-\ta\n \t```\n \t|\n \t```");
+  check_edit(&Editor::insert_code_block, "- [ ] a|", "- [ ] a\n  ```\n  |\n  ```");
+  check_edit(&Editor::insert_code_block, "> - a|", "> - a\n>   ```\n>   |\n>   ```");
+  check_edit(&Editor::insert_code_block, "- - -|", "- - -\n```\n|\n```");
+  check_edit(&Editor::insert_code_block, "````|", "````\n```\n|\n```");
+}
+
+TEST(a_code_block_goes_around_the_selected_lines) {
+  check_edit(&Editor::insert_code_block, "x\na<b\nc|d\ny", "x\n```\na<b\nc|d\n```\ny");
+  check_edit(&Editor::insert_code_block, "a|b<", "```\na|b<\n```");
+  check_edit(&Editor::insert_code_block, "<a\n|b", "```\n<a\n|```\nb");
+  check_edit(&Editor::insert_code_block, "<a\r\nb|\r\nc", "```\r\n<a\r\nb|\r\n```\r\nc");
+  check_edit(&Editor::insert_code_block, "<  a\n    b|", "  ```\n<  a\n    b|\n  ```");
+  check_edit(&Editor::insert_code_block, "<> a\n> b|", "> ```\n<> a\n> b|\n> ```");
+  check_edit(&Editor::insert_code_block, "<- a\n- b|", "```\n<- a\n- b|\n```");  // a list as text
+  check_edit(&Editor::insert_code_block, "<\n|", "```\n<\n|```\n");
+  check_edit(&Editor::insert_code_block, "\xEF\xBB\xBF<a|", "\xEF\xBB\xBF```\n<a|\n```");
+}
+
+TEST(a_code_block_has_a_longer_fence_than_its_text) {
+  check_edit(&Editor::insert_code_block, "<```\na\n```|", "````\n<```\na\n```|\n````");
+  check_edit(&Editor::insert_code_block, "<a\n  `````c\n````|", "``````\n<a\n  `````c\n````|\n``````");
+  check_edit(&Editor::insert_code_block, "<> ```\n> a|", "> ````\n<> ```\n> a|\n> ````");
+  check_edit(&Editor::insert_code_block, "<``a``\nb ````|", "```\n<``a``\nb ````|\n```");
+}
+
+TEST(a_code_block_has_limits) {
+  std::string big(kMaxPasteBytes, 'a');
+  big[10] = '\n';
+  Editor most = open_text(big);
+  most.select_all();
+  CHECK(most.insert_code_block() == EditResult::Ok);
+  CHECK_EQ(most.buffer().size(), big.size() + 8);
+  big += 'a';
+  Editor e = open_text(big);
+  e.select_all();
+  CHECK(e.insert_code_block() == EditResult::Rejected);
+  CHECK(!e.dirty());
+  e.move_doc_end(false);
+  CHECK(e.insert_code_block() == EditResult::Ok);  // below a long line
+  CHECK_EQ(e.buffer().size(), big.size() + 9);
+  const std::string blanks(1024, ' ');
+  check_edit(&Editor::insert_code_block, blanks + "a|", blanks + "a\n" + blanks + "```\n" + blanks + "|\n" + blanks + "```");
+  check_edit(&Editor::insert_code_block, blanks + " a|", blanks + " a\n```\n|\n```");
+}
