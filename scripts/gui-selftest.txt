@@ -1726,6 +1726,47 @@ expect-caret 10
 cmd undo
 new
 # End MKD-75a
+# MKD-75b: Tab and Shift+Tab indent, undo gives the selection back
+new
+type 甲
+tab
+type 乙
+expect-text 甲\t乙
+key shift+home
+tab
+expect-text     甲\t乙
+expect-selection     甲\t乙
+tab shift
+expect-text 甲\t乙
+expect-selection 甲\t乙
+cmd undo
+expect-text     甲\t乙
+expect-selection     甲\t乙
+cmd undo
+expect-selection 甲\t乙
+new
+type - a
+enter
+tab
+type b
+expect-text - a\n    - b
+enter
+tab shift
+expect-text - a\n    - b\n- 
+tab shift
+expect-text - a\n    - b\n- 
+cmd undo
+cmd undo
+expect-text - a\n    - b
+expect-caret 11
+key shift+up
+reading
+tab
+tab shift
+expect-text - a\n    - b
+reading
+new
+# End MKD-75b
 
 # MKD-73d theme and DPI: the theme comes from a private registry key through WM_SETTINGCHANGE; colours are read
 # back from the brushes of the last paint, and nothing here forces a repaint

@@ -341,6 +341,9 @@ EditResult Editor::newline_continued() {
   return replace(caret_, caret_, (eol_ == LineEnding::CrLf ? "\r\n" : "\n") + next);
 }
 
+EditResult Editor::tab() { return insert("\t"); }
+EditResult Editor::outdent() { return EditResult::NoChange; }
+
 EditResult Editor::backspace() {
   if (has_selection()) return replace(sel_start(), sel_end(), "");
   if (caret_ == content_start_) return EditResult::NoChange;

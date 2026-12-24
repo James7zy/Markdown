@@ -645,3 +645,164 @@ TEST(enter_looks_at_the_first_kilobyte_only) {
   check_enter(blanks(1013) + "123456789. a|", blanks(1013) + "123456789. a\n" + blanks(1013) + "123456790. |");
   check_enter(blanks(1014) + "123456789. a|", blanks(1014) + "123456789. a\n|");
 }
+
+// ---- MKD-75b: Tab and Shift+Tab, and undo with the selection -------------------------------------
+
+namespace {
+struct Marked {
+  std::string text;
+  uint64_t anchor, caret;
+};
+// '<' is the anchor and '|' the caret; without '<' there is no selection.
+Marked marked(std::string_view s) {
+  Marked m{std::string(s), 0, 0};
+  const size_t a = m.text.find('<'), c = m.text.find('|');
+  CHECK(c != std::string::npos);
+  if (a == std::string::npos) {
+    m.text.erase(c, 1);
+    m.anchor = m.caret = c;
+  } else {
+    m.text.erase(std::max(a, c), 1);
+    m.text.erase(std::min(a, c), 1);
+    m.anchor = a - (c < a);
+    m.caret = c - (a < c);
+  }
+  return m;
+}
+void check_state(const Editor& e, const Marked& want) {
+  CHECK_EQ(all(e), want.text);
+  CHECK_EQ(e.anchor(), want.anchor);
+  CHECK_EQ(e.caret(), want.caret);
+}
+Editor open_marked(const Marked& m) {
+  Editor e = open_text(m.text);
+  e.set_caret(m.anchor, false);
+  e.set_caret(m.caret, true);
+  check_state(e, m);
+  return e;
+}
+void check_edit(EditResult (Editor::*op)(), std::string_view before, std::string_view after) {
+  const Marked was = marked(before), want = marked(after);
+  Editor e = open_marked(was);
+  CHECK((e.*op)() == EditResult::Ok);
+  check_state(e, want);
+  CHECK(e.undo());
+  check_state(e, was);
+  CHECK(!e.dirty());
+  CHECK(!e.undo());  // it was one step
+  CHECK(e.redo());
+  check_state(e, want);
+}
+void check_no_edit(EditResult (Editor::*op)(), std::string_view at) {
+  const Marked was = marked(at);
+  Editor e = open_marked(was);
+  CHECK((e.*op)() == EditResult::NoChange);
+  check_state(e, was);
+  CHECK(!e.dirty());
+  CHECK(!e.undo());
+}
+}  // namespace
+
+TEST(tab_indents_the_lines_of_a_selection) {
+  check_edit(&Editor::tab, "a\nx<b\nc|d\ne", "a\n    x<b\n    c|d\ne");
+  check_edit(&Editor::tab, "a\nx|b\nc<d\ne", "a\n    x|b\n    c<d\ne");
+  check_edit(&Editor::tab, "<- a\n- b\n|- c", "<    - a\n    - b\n|- c");  // the last line is not in it
+  check_edit(&Editor::tab, "|- a\n- b<", "|    - a\n    - b<");
+  check_edit(&Editor::tab, "a <中| b", "    a <中| b");  // not replaced
+  check_edit(&Editor::tab, "<a|", "<    a|");
+}
+
+TEST(tab_leaves_blank_lines_alone) {
+  check_edit(&Editor::tab, "<a\n\n  \n>\n> \nb|", "<    a\n\n  \n>\n> \n    b|");
+  check_no_edit(&Editor::tab, "<\n  \n|");
+}
+
+TEST(tab_nests_a_list_item_from_its_marks) {
+  check_edit(&Editor::tab, "- a\n- |", "- a\n    - |");
+  check_edit(&Editor::tab, "- a\n- |b", "- a\n    - |b");
+  check_edit(&Editor::tab, "- a\n|- b", "- a\n    |- b");
+  check_edit(&Editor::tab, "1. [ ] |b", "    1. [ ] |b");
+  check_edit(&Editor::tab, "> 2. |b", ">     2. |b");
+}
+
+TEST(tab_is_a_tab_elsewhere) {
+  check_edit(&Editor::tab, "|", "\t|");
+  check_edit(&Editor::tab, "a|b", "a\t|b");
+  check_edit(&Editor::tab, "- a|", "- a\t|");
+  check_edit(&Editor::tab, "> |a", "> \t|a");
+  check_edit(&Editor::tab, "- - -|", "- - -\t|");
+}
+
+TEST(tab_goes_behind_quote_marks) {
+  check_edit(&Editor::tab, "<> - a\n> > b\n>c|", "<>     - a\n> >     b\n>    c|");
+  check_edit(&Editor::outdent, "<>     - a\n> > \tb\n>  c|", "<> - a\n> > b\n> c|");
+}
+
+TEST(shift_tab_takes_one_level_away) {
+  check_edit(&Editor::outdent, "    a|", "a|");
+  check_edit(&Editor::outdent, "      a|", "  a|");
+  check_edit(&Editor::outdent, "  a|", "a|");
+  check_edit(&Editor::outdent, "\t\ta|", "\ta|");
+  check_edit(&Editor::outdent, "  \ta|", "a|");
+  check_edit(&Editor::outdent, "    \ta|", "\ta|");
+  check_edit(&Editor::outdent, "  |  a", "|a");  // the caret was in what went away
+  check_edit(&Editor::outdent, "    |", "|");
+  check_edit(&Editor::outdent, "\t<a\nb\n  c|\n\td", "<a\nb\nc|\n\td");
+  check_edit(&Editor::outdent, " <   a\n    b|", "<a\nb|");
+  check_no_edit(&Editor::outdent, "a|");
+  check_no_edit(&Editor::outdent, "<> a\nb\n|\tc");
+}
+
+TEST(indentation_keeps_line_ending_and_signature) {
+  check_edit(&Editor::tab, "x\r\n<a\r\nb|\r\nc", "x\r\n<    a\r\n    b|\r\nc");
+  check_edit(&Editor::outdent, "<  a\r\n\r\n  b\r\n|c", "<a\r\n\r\nb\r\n|c");
+  Editor e = open_text("\xEF\xBB\xBF" "a");
+  e.select_all();
+  CHECK(e.tab() == EditResult::Ok);
+  CHECK_EQ(all(e), std::string("\xEF\xBB\xBF    a"));
+  CHECK_EQ(e.selected_text(), std::string("    a"));
+  CHECK(e.outdent() == EditResult::Ok);
+  CHECK_EQ(all(e), std::string("\xEF\xBB\xBF" "a"));
+}
+
+TEST(indentation_has_the_limit_of_a_paste) {
+  std::string big(kMaxPasteBytes + 1, 'a');
+  {  // one long line is only touched at its start
+    Editor e = open_text(big);
+    e.select_all();
+    CHECK(e.tab() == EditResult::Ok);
+    CHECK_EQ(e.buffer().size(), big.size() + 4);
+  }
+  for (size_t i = 0; i < big.size(); i += 1 << 20) big[i] = '\n';
+  Editor e = open_text(big);
+  e.select_all();
+  CHECK(e.tab() == EditResult::Rejected);
+  CHECK(!e.dirty());
+  CHECK_EQ(e.buffer().size(), big.size());
+  // Short enough before, but not after.
+  std::string lines;
+  while (lines.size() < kMaxPasteBytes / 2) lines += "a\n";
+  Editor f = open_text(lines);
+  f.select_all();
+  CHECK(f.tab() == EditResult::Rejected);
+  CHECK(!f.dirty());
+}
+
+TEST(undo_and_redo_give_the_selection_back) {
+  check_edit(&Editor::newline, "a<bc|d", "a\n|d");
+  check_edit(&Editor::newline, "a|bc<d", "a\n|d");
+  check_edit(&Editor::backspace, "a<bc|d", "a|d");
+  check_edit(&Editor::backspace, "ab|c", "a|c");
+  check_edit(&Editor::delete_forward, "a|bc", "a|c");
+  Editor e = open_marked(marked("a<bc|d"));
+  CHECK(e.insert("X") == EditResult::Ok);
+  CHECK(e.insert("Y") == EditResult::Ok);
+  e.move_doc_start(false);
+  CHECK(e.undo());
+  check_state(e, marked("aX|d"));
+  CHECK(e.undo());
+  check_state(e, marked("a<bc|d"));
+  e.move_doc_start(false);
+  CHECK(e.redo());
+  check_state(e, marked("aX|d"));
+}

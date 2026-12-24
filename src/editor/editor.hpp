@@ -92,6 +92,9 @@ class Editor {
   EditResult newline();
   // Enter: a new line that goes on with the list item or quote of this one, or ends it when it is empty (MKD-75).
   EditResult newline_continued();
+  // Tab and Shift+Tab: the lines of the selection, or the list item at whose marks the caret is; else a tab.
+  EditResult tab();
+  EditResult outdent();
   EditResult backspace();
   EditResult delete_forward();
   std::string selected_text() const;
