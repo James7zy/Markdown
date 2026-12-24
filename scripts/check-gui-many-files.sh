@@ -31,6 +31,25 @@ stays "$win\\文档\\b.md"
 first_passes "the first one open elsewhere: the blank window is still used for the next"
 close_others
 
+# What the user has to answer for one file keeps no other file waiting.
+first "new" "slow-box 4000" "pause 1" "drop - $d/none.md|$d/a.md|$d/b.md" "expect-message 无法打开文件" "expect-meanwhile 3" "await-title a.md - markdow" \
+  "await-title b.md - markdow" "await-file $dir/done"
+first_passes "a message about the first one does not hold up the others"
+close_others
+
+# The program is gone, as after an uninstall: one message names every file that did not open, the first one opens here.
+exe=$EXE
+mkdir -p "$work/app"
+cp "$exe" "$work/app/markdow.exe"
+EXE=$work/app/markdow.exe
+first "new" "pause 1" "await-file $dir/done1" "slow-box 500" "drop - $d/a.md|$d/b.md|$d/c c.md" "expect-text 甲" "expect-message b.md" "expect-message c c.md" \
+  "no-message" "drop - $d/b.md|$d/c c.md" "expect-message b.md" "expect-message c c.md" "expect-text 甲" "expect-windows 1" "await-file $dir/done"
+mv "$work/app/markdow.exe" "$work/app/gone.exe"
+touch "$work/done1"
+first_passes "files that no window could be started for are named"
+EXE=$exe
+close_others
+
 mapfile -t all < <(titles $(seq -f 'n%.0f' 2 20))
 first "new" "pause 1" "drop - $(numbered 21)" "expect-message 最多打开 20" "expect-text " "pause 1000" "expect-windows 1" "no-message" \
   "drop - $(numbered 20)" "expect-text 1" "${all[@]}" "expect-windows 20" "expect-no-message" "await-file $dir/done"

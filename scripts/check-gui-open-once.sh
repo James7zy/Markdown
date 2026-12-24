@@ -76,9 +76,9 @@ stays "$win\\文档\\b.md"
 first_passes "two files started at once with one blank window"
 close_others
 
-first "open $dir/文档/甲 a.md" "type x" "pause 1" "hang 7000" "expect-windows 2" "expect-text x甲" "expect-dirty 1" "await-file $dir/done"
+first "open $dir/文档/甲 a.md" "type x" "pause 1" "hang 7000" "expect-windows 2" "expect-text x甲" "expect-dirty 1" "cmd save" "expect-dirty 0" "expect-file $dir/文档/甲 a.md|x甲" "await-file $dir/done"
 stays "$win\\文档\\甲 a.md"
-first_passes "a window that does not answer does not keep the file closed"
+first_passes "a window that does not answer does not keep the file closed, and can save it although both have it"
 close_others
 
 first "new" "request take 0 relative.md" \

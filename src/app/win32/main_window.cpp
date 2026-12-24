@@ -586,10 +586,25 @@ bool MainWindow::key_down(int vk) const {
   return ::GetKeyState(vk) < 0;
 }
 
+namespace {
+size_t windows_shown() {  // self-test: of all processes
+  size_t shown = 0;
+  for (HWND w = nullptr; (w = ::FindWindowExW(nullptr, w, kClass, nullptr)) != nullptr;) shown += ::IsWindowVisible(w) != 0;
+  return shown;
+}
+}  // namespace
+
 int MainWindow::message(const std::wstring& text, UINT flags) {
   last_message_ = text;
   if (quiet_) {
     const auto type = flags & MB_TYPEMASK;
+    if (const DWORD open = std::exchange(box_ms_, 0)) {  // "slow-box": the user leaves the box open for a while
+      for (const auto start = ::GetTickCount64(); ::GetTickCount64() - start < open; ::Sleep(10)) {
+        MSG msg;
+        while (::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) ::DispatchMessageW(&msg);
+      }
+      windows_meanwhile_ = windows_shown();
+    }
     if (!asking_.empty() && type != MB_OK) {
       const auto path = std::exchange(asking_, {});
       asked_ = has({Ask::Have, platform::file_version(to_utf8(path)), 0, path}) ? "yes" : "no";
@@ -2867,6 +2882,10 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         view_.scroll_to_line(0);
       }
       after_edit();
+    } else if (cmd == "slow-box") {  // the next message box stays open for that many milliseconds
+      box_ms_ = static_cast<DWORD>(std::stoul(arg));
+    } else if (cmd == "expect-meanwhile") {  // windows when it closed
+      if (windows_meanwhile_ != std::stoull(arg)) fail("there were " + std::to_string(windows_meanwhile_));
     } else if (cmd == "ask-meanwhile") {  // what another process hears while the next question is open, for "expect-asked"
       asking_ = to_wide(arg);
       asked_.clear();
@@ -3822,8 +3841,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "expect-windows") {  // of all processes, within 15 s
       size_t shown = 0;
       for (const auto start = ::GetTickCount64(); ::GetTickCount64() - start < 15000; pump(100)) {
-        shown = 0;
-        for (HWND w = nullptr; (w = ::FindWindowExW(nullptr, w, kClass, nullptr)) != nullptr;) shown += ::IsWindowVisible(w) != 0;
+        shown = windows_shown();
         if (shown == std::stoull(arg)) break;
       }
       if (shown != std::stoull(arg)) fail("there are " + std::to_string(shown));

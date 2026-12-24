@@ -119,6 +119,8 @@ class MainWindow {
   std::unique_ptr<Editor> preview_;
   std::wstring asking_;  // self-test: see "ask-meanwhile"
   std::string asked_;
+  DWORD box_ms_ = 0;  // self-test: see "slow-box"
+  size_t windows_meanwhile_ = 0;
   std::wstring pending_path_, expected_path_;  // being read; promised to another process, or by the command line
   uint64_t previous_line_ = 0;
   uint32_t previous_row_ = 0;
