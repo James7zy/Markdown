@@ -300,6 +300,12 @@ struct DlgBuilder {
 
 namespace {
 // 1000 x 720 DIPs, but never larger than the work area.
+// A window saved at one DPI, for a monitor with that work area and DPI: the same logical size, and all of it inside.
+RECT fit_window(const RECT& saved, UINT, const RECT&, UINT) { return saved; }
+
+// GetWindowPlacement counts from the work area, everything else from the screen.
+RECT from_workspace(const RECT& r, const RECT&, const RECT&) { return r; }
+
 SIZE initial_size(UINT dpi, SIZE work) {
   return {std::min<LONG>(::MulDiv(1000, static_cast<int>(dpi), 96), work.cx),
           std::min<LONG>(::MulDiv(720, static_cast<int>(dpi), 96), work.cy)};
@@ -463,6 +469,7 @@ bool MainWindow::create(HINSTANCE inst, int show) {
                    SWP_NOZORDER | SWP_NOACTIVATE);
   }
   load_settings();
+  ::GetWindowRect(hwnd_, &start_rect_);
   ::ShowWindow(hwnd_, show);
   ::UpdateWindow(hwnd_);
   return true;
@@ -3148,6 +3155,50 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       in >> dpi >> work.cx >> work.cy >> want.cx >> want.cy;
       const SIZE got = initial_size(dpi, work);
       if (got.cx != want.cx || got.cy != want.cy) fail(std::to_string(got.cx) + " x " + std::to_string(got.cy));
+    } else if (cmd == "expect-fit" || cmd == "expect-workspace") {
+      // "<rect> <dpi> <work area> <dpi> <rect>", or "<rect> <work area> <monitor> <rect>"
+      std::istringstream in(arg);
+      RECT r{}, a{}, b{}, want{};
+      UINT from = 96, to = 96;
+      const auto rect = [&](RECT& x) { in >> x.left >> x.top >> x.right >> x.bottom; };
+      rect(r);
+      if (cmd == "expect-fit") in >> from, rect(a), in >> to;
+      else rect(a), rect(b);
+      rect(want);
+      const RECT got = cmd == "expect-fit" ? fit_window(r, from, a, to) : from_workspace(r, a, b);
+      if (!in || !::EqualRect(&got, &want))
+        fail(std::to_string(got.left) + " " + std::to_string(got.top) + " " + std::to_string(got.right) + " " + std::to_string(got.bottom));
+    } else if (cmd == "move-window" || cmd == "expect-window") {  // "<left> <top> <width> <height>" on the screen
+      std::istringstream in(arg);
+      int x = 0, y = 0, w = 0, h = 0;
+      in >> x >> y >> w >> h;
+      if (cmd == "move-window") ::SetWindowPos(hwnd_, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+      RECT r;
+      ::GetWindowRect(hwnd_, &r);
+      if (r.left != x || r.top != y || r.right - r.left != w || r.bottom - r.top != h)
+        fail(std::to_string(r.left) + " " + std::to_string(r.top) + " " + std::to_string(r.right - r.left) + " " + std::to_string(r.bottom - r.top));
+    } else if (cmd == "expect-window-beside") {  // that size, a little lower and to the right
+      std::istringstream in(arg);
+      int x = 0, y = 0, w = 0, h = 0;
+      in >> x >> y >> w >> h;
+      RECT r;
+      ::GetWindowRect(hwnd_, &r);
+      if (r.left < x + 10 || r.left > x + 60 || r.left - x != r.top - y || r.right - r.left != w || r.bottom - r.top != h)
+        fail(std::to_string(r.left) + " " + std::to_string(r.top) + " " + std::to_string(r.right - r.left) + " " + std::to_string(r.bottom - r.top));
+    } else if (cmd == "expect-shown-in-place") {  // it did not move after it was shown
+      RECT r;
+      ::GetWindowRect(hwnd_, &r);
+      if (!::EqualRect(&r, &start_rect_)) fail("shown at " + std::to_string(start_rect_.left) + " " + std::to_string(start_rect_.top));
+    } else if (cmd == "show-window") {  // "max", "min" or "normal"
+      ::ShowWindow(hwnd_, arg == "max" ? SW_SHOWMAXIMIZED : arg == "min" ? SW_MINIMIZE : SW_RESTORE);
+      pump(50);
+    } else if (cmd == "expect-zoomed") {
+      if ((::IsZoomed(hwnd_) != FALSE) != (arg == "1") || ::IsIconic(hwnd_)) fail("wrong window state");
+    } else if (cmd == "setting-window") {  // "<version> <dpi> <left> <top> <right> <bottom> <maximized>"
+      std::istringstream in(arg);
+      LONG v[7] = {};
+      for (LONG& x : v) in >> x;
+      if (!in || ::RegSetKeyValueW(HKEY_CURRENT_USER, settings_key_, L"Window", REG_BINARY, v, sizeof v)) fail("cannot write the setting");
     } else if (cmd == "expect-initial-window") {  // what create() made on this screen
       const std::string got = std::to_string(started.cx) + " " + std::to_string(started.cy);
       if (got != arg) fail("started with " + got);

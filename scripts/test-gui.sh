@@ -228,10 +228,14 @@ export DISPLAY=:$DISPLAY_NUM
 [[ -z "$start_failed" ]] || fail "first window:$start_failed"
 echo "PASS: first window on a small screen, at 125% and at 100%"
 # MKD-78a: what one process saves, the next one starts with, before its window shows; damaged values are ignored.
+DESKTOP=()  # or a virtual desktop: without a window manager Wine cannot maximize
+EXE_WIN=$("$WINE" winepath -w "$(realpath "$EXE")" 2>/dev/null | tr -d '\r')
 run_settings() {  # <name> <steps...>: one process
   printf '%s\n' "${@:2}" > "$work/settings.txt"
   : > "$work/settings.log"
-  timeout 60 "$WINE" "$EXE" --self-test "$wdir/settings.txt" "$wdir/settings.log" >/dev/null 2>&1 || true
+  timeout 60 "$WINE" "${DESKTOP[@]}" "$EXE_WIN" --self-test "$wdir/settings.txt" "$wdir/settings.log" >/dev/null 2>&1 || true
+  # In a desktop that is open already, explorer does not wait for the program.
+  for _ in $(seq $((${#DESKTOP[@]} * 60))); do grep -qE '^(PASS|FAIL): ' "$work/settings.log" && break; sleep 0.25; done
   grep -q '^PASS: ' "$work/settings.log" || fail "settings, $1: $(grep -m3 '^FAIL' "$work/settings.log" | tr -d '\r' | tr '\n' ' ')"
 }
 run_settings "save" "cmd theme-dark" "cmd wrap" "cmd numbers" "cmd zoomin" "cmd zoomin" \
@@ -252,6 +256,35 @@ run_settings "one damaged value" "expect-theme dark" "expect-font-size 15" "expe
   "setting-bytes Wrap" "keep-settings"
 run_settings "wrong type and limit" "expect-font-size 15" "expect-menu-check wrap 1" "cmd defaults" "keep-settings"
 run_settings "defaults" "expect-no-settings" "expect-theme light" "expect-menu-check numbers 1" "expect-font-size 15"
+# MKD-78d: the window's size and place, on this 1280 x 800 screen.
+DESKTOP=(explorer /desktop=markdow,1280x800)
+run_settings "window: first start, then moved" "expect-shown-in-place" "move-window 120 60 900 600" "keep-settings" "expect-close 1"
+run_settings "window: back in its place" "expect-window 120 60 900 600" "expect-shown-in-place" "expect-zoomed 0" "show-window max" \
+  "expect-zoomed 1" "keep-settings" "expect-close 1"
+run_settings "window: maximized again" "expect-zoomed 1" "show-window normal" "expect-window 120 60 900 600" "show-window min" "keep-settings" "expect-close 1"
+run_settings "window: not minimized" "expect-zoomed 0" "expect-window 120 60 900 600" "type a" "answer cancel" "move-window 200 100 800 500" "expect-close 0" \
+  "expect-window 200 100 800 500" "keep-settings"
+run_settings "window: a cancelled close saved nothing" "expect-window 120 60 900 600" "setting-window 1 96 3000 2000 3900 2600 0" "keep-settings"
+run_settings "window: from a screen that is gone" "expect-window 380 200 900 600" "setting-window 1 192 100 40 1300 1040 0" "keep-settings"
+run_settings "window: from a screen of 200%" "expect-window 100 40 600 500" "expect-shown-in-place" "setting-window 1 96 0 0 5000 5000 0" "keep-settings"
+run_settings "window: larger than the screen" "expect-window 0 0 1280 800" "setting-window 2 96 120 60 1020 660 0" "keep-settings"
+for bad in "setting-window 1 96 500 60 400 660 0" "setting-window 1 0 120 60 1020 660 0" "setting-window 1 96 -2147483648 0 2147483647 600 0" "setting-bytes Window" "setting Window text"; do
+  run_settings "window: damaged, before $bad" "expect-initial-window 1000 720" "expect-zoomed 0" "$bad" "keep-settings"
+done
+run_settings "window: damaged, the last one" "expect-initial-window 1000 720" "setting-window 1 96 120 60 1020 660 0" "keep-settings"
+# A second window does not hide the first one; both start from the same stored place.
+printf 'expect-window 120 60 900 600\nkeep-settings\npause 6000\n' > "$work/first.txt"
+: > "$work/first.log"
+timeout 60 "$WINE" "${DESKTOP[@]}" "$EXE_WIN" --self-test "$wdir/first.txt" "$wdir/first.log" >/dev/null 2>&1 &
+APP=$!
+for _ in $(seq 60); do grep -q '^ok   keep-settings' "$work/first.log" && break; sleep 0.25; done
+run_settings "window: a second one" "expect-window-beside 120 60 900 600" "keep-settings"
+wait $APP || true
+grep -q '^PASS: ' "$work/first.log" || fail "window: the first of two: $(grep -m1 '^FAIL' "$work/first.log")"
+run_settings "window: defaults" "cmd defaults" "expect-window 120 60 900 600" "keep-settings"
+run_settings "window: after the defaults" "expect-initial-window 1000 720" "cmd defaults"
+DESKTOP=()
+echo "PASS: the window's size and place over a restart"
 # The program as users start it reads its own key, not the one of the self-test.
 settings='HKCU\Software\markdow\Settings'
 "$WINE" reg add "$settings" /v Theme /t REG_DWORD /d 2 /f >/dev/null 2>&1

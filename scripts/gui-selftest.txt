@@ -1672,6 +1672,22 @@ expect-top-kept
 wrap-anyway 0
 # End MKD-78c
 
+# MKD-78d the window's place: screens this test does not have, as numbers
+# saved rectangle, its DPI, the work area, its DPI, and where the window goes
+expect-fit 100 50 1100 750 96 0 0 1920 1040 96 100 50 1100 750
+expect-fit 3000 200 4000 900 96 0 0 1920 1040 96 920 200 1920 900
+expect-fit -1500 -300 -500 400 96 0 0 1920 1040 96 0 0 1000 700
+expect-fit -1500 100 -500 800 96 -1920 0 0 1080 96 -1500 100 -500 800
+expect-fit 100 900 1100 1600 96 0 0 1920 1040 96 100 340 1100 1040
+expect-fit 0 0 3840 2160 96 0 40 1920 1080 96 0 40 1920 1080
+expect-fit 100 100 1100 800 96 0 0 3840 2080 192 100 100 2100 1500
+expect-fit 200 200 2200 1600 192 0 0 1920 1040 96 200 200 1200 900
+# rectangle in the work area's coordinates, the work area, the monitor
+expect-workspace 100 50 1100 750 0 0 1920 1040 0 0 1920 1080 100 50 1100 750
+expect-workspace 100 50 1100 750 0 48 1920 1080 0 0 1920 1080 100 98 1100 798
+expect-workspace -1800 50 -800 750 -1860 0 0 1080 -1920 0 0 1080 -1740 50 -740 750
+# End MKD-78d
+
 # MKD-73d theme and DPI: the theme comes from a private registry key through WM_SETTINGCHANGE; colours are read
 # back from the brushes of the last paint, and nothing here forces a repaint
 answer no
