@@ -61,15 +61,22 @@ try {
   Say "rc markdow-starts $rc"
   # A start with the dark theme in front of black: the brightest of some points on the screen, from the start on (MKD-89).
   try {
-    $null = New-Item -Force "$key\Settings"; Set-ItemProperty "$key\Settings" Theme 2 -Type DWord
     [IO.File]::WriteAllText("$work\dark.txt", "pause 1500`nquit`n"); [IO.File]::WriteAllText("$work\dark.log", '')
-    $black = New-Object Windows.Forms.Form -Property @{ BackColor = 'Black'; FormBorderStyle = 'None'; WindowState = 'Maximized' }
-    $black.Show(); $black.Activate(); foreach ($i in 1..10) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
-    $b = New-Object Drawing.Bitmap 600, 300; $g = [Drawing.Graphics]::FromImage($b); $light = @()
-    $ended = Run "$work\bin\markdow.exe" @('--self-test', "`"$work\dark.txt`"", "`"$work\dark.log`"", 'shown') 20 $null {
-      $g.CopyFromScreen(400, 300, 0, 0, $b.Size)
-      $script:light += (@(50, 300, 550) | ForEach-Object { $x = $_; 20, 150, 280 | ForEach-Object { $b.GetPixel($x, $_).G } } | Measure-Object -Maximum).Maximum
-    } 5
+    Add-Type -Namespace Gate -Name Front -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);'
+    foreach ($try in 1, 2) {
+      $null = New-Item -Force "$key\Settings"; Set-ItemProperty "$key\Settings" Theme 2 -Type DWord  # the self-test removes it at its end
+      $black = New-Object Windows.Forms.Form -Property @{ BackColor = 'Black'; FormBorderStyle = 'None'; WindowState = 'Maximized' }
+      $black.Show(); $black.Activate(); foreach ($i in 1..10) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
+      $b = New-Object Drawing.Bitmap 600, 300; $g = [Drawing.Graphics]::FromImage($b); $light = @()
+      $ended = Run "$work\bin\markdow.exe" @('--self-test', "`"$work\dark.txt`"", "`"$work\dark.log`"", 'shown') 20 $null {
+        $g.CopyFromScreen(400, 300, 0, 0, $b.Size)
+        $script:light += (@(50, 300, 550) | ForEach-Object { $x = $_; 20, 150, 280 | ForEach-Object { $b.GetPixel($x, $_).G } } | Measure-Object -Maximum).Maximum
+      } 5
+      if ($light[0] -eq 0 -or $light -contains 30) { break }
+      # Something else was in front from the beginning to the end: nothing was seen, neither light nor dark. Once more.
+      [uint32]$id = 0; $null = [Gate.Front]::GetWindowThreadProcessId([Gate.Front]::GetForegroundWindow(), [ref]$id)
+      Say "covered at the dark start: brightness $($light[0]), in front $((Get-Process -Id $id -ErrorAction SilentlyContinue).Name)"; $black.Close()
+    }
     Say "dark start rc $ended, first $($light[0]), brightest $(($light | Measure-Object -Maximum).Maximum), pictures $($light.Count), of the window $(@($light | Where-Object { $_ -eq 30 }).Count)"
   } catch { Say "dark start $_" } finally { if ($black) { $black.Close() } }
 } catch { Say "error $_" }
