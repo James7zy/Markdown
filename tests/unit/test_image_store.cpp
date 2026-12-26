@@ -25,14 +25,22 @@ std::string utf8(const fs::path& p) {
   auto u = p.generic_u8string();
   return {u.begin(), u.end()};
 }
-// Only the framing is real: that is all that is looked at before a file is written.
-std::string png(uint32_t w, uint32_t h, size_t data = 1) {
-  const auto be = [](uint32_t n) {
-    return std::string{static_cast<char>(n >> 24), static_cast<char>(n >> 16), static_cast<char>(n >> 8), static_cast<char>(n)};
-  };
-  const std::string crc(4, '\0');
-  return "\x89PNG\r\n\x1a\n" + be(13) + "IHDR" + be(w) + be(h) + std::string("\x08\x06\0\0\0", 5) + crc +
-         be(static_cast<uint32_t>(data)) + "IDAT" + std::string(data, 'x') + crc + be(0) + "IEND" + crc;
+std::string be(uint32_t n) {
+  return {static_cast<char>(n >> 24), static_cast<char>(n >> 16), static_cast<char>(n >> 8), static_cast<char>(n)};
+}
+// Framing, checksums and the head of the data are real: that is all that is looked at before a file is written.
+std::string chunk(std::string body) {  // type and data, between their length and their checksum
+  uint32_t crc = ~0u;
+  for (const unsigned char c : body) {
+    crc ^= c;
+    for (int i = 0; i < 8; ++i) crc = crc >> 1 ^ (crc & 1 ? 0xEDB88320u : 0);
+  }
+  return be(static_cast<uint32_t>(body.size() - 4)) + body + be(~crc);
+}
+std::string png(uint32_t w, uint32_t h, size_t data = 2) {
+  std::string pixels("\x78\x9c");
+  pixels.resize(data, 'x');
+  return "\x89PNG\r\n\x1a\n" + chunk("IHDR" + be(w) + be(h) + std::string("\x08\x06\0\0\0", 5)) + chunk("IDAT" + pixels) + chunk("IEND");
 }
 const std::string kJpeg("\xff\xd8\xff\xc0\0\x0b\x08\0\x02\0\x03\x01\x01\x11\0\xff\xda\0\x08\x01\x01\0\0\x3f\0\x12\xff\xd9", 28);
 

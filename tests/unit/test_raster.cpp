@@ -95,6 +95,26 @@ TEST(raster_baseline_scan_needs_image_data) {
   CHECK(inspect_raster(Raster::Jpeg, partial));
 }
 
+// Windows' decoder reports success for damaged pixels, Wine's does not (MKD-85): the damage must be found here.
+TEST(raster_png_damage_is_found_without_a_decoder) {
+  CHECK(inspect_raster(Raster::Png, png));
+  const auto extra = png.find("pHYs"), after = extra + 4 + 9 + 4;
+  for (size_t i = 0; i < png.size(); ++i)
+    for (int bit = 0; bit < 8 && (i < extra || i >= after); ++bit) {
+      auto bad = png;
+      bad[i] = static_cast<char>(bad[i] ^ (1 << bit));
+      CHECK(!inspect_raster(Raster::Png, bad));
+    }
+  auto density = png;  // only says how large to print it: the picture is whole
+  density[extra + 4] = 1;
+  CHECK(inspect_raster(Raster::Png, density));
+  // Checksums that fit, around data that is no zlib stream; "no pixels" and its CRC.
+  const auto data = png.find("IDAT") - 4;
+  const auto end = png.find("IEND") - 4;
+  const std::string text("\0\0\0\x09IDATno pixels\x8c\x34\xfd\x86", 21);
+  CHECK(!inspect_raster(Raster::Png, png.substr(0, data) + text + png.substr(end)));
+}
+
 TEST(raster_sizes_and_truncated_inputs) {
   auto a = inspect_raster(Raster::Png, png);
   auto b = inspect_raster(Raster::Jpeg, jpeg);
@@ -134,7 +154,7 @@ TEST(raster_windows_real_document_and_pixels) {
   CHECK(idat != std::string::npos);
   if (idat == std::string::npos) return;
   corrupt[idat + 4] = 0;
-  CHECK(inspect_raster(Raster::Png, corrupt));
+  CHECK(!inspect_raster(Raster::Png, corrupt));
   CHECK(platform::write_file(root + "/bad.png", corrupt));
   auto huge = png;
   huge[18] = 0x30;
@@ -213,9 +233,8 @@ TEST(clipboard_bitmap_keeps_its_colours_and_rows) {
   CHECK(win32::decode_picture(Raster::Png, *png, {2, 3}, out));
   for (size_t i = 0; i < 6; ++i) CHECK_EQ(out[i], pixels[i] | 0xff000000);
   auto torn = *png;
-  torn[torn.find("IDAT") + 4] = '\xff';  // the head of the compressed data: the framing stays sound
-  CHECK(inspect_raster(Raster::Png, torn).has_value());
-  CHECK(!win32::decode_picture(Raster::Png, torn, {2, 3}, out));
+  torn[torn.find("IDAT") + 4] = '\xff';  // the head of the compressed data; what the system's decoder says to it differs
+  CHECK(!inspect_raster(Raster::Png, torn));
   CHECK(win32::sound_picture(*png) && !win32::sound_picture(torn) && !win32::sound_picture("MKD"));
   std::string jpeg(jpeg_bytes, sizeof jpeg_bytes - 1);
   CHECK(win32::sound_picture(jpeg));
