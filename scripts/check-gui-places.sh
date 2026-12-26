@@ -44,6 +44,13 @@ run "a shorter file" "open $d/a.md" "expect-page-filled" "expect-line-column 31 
 lines 29 > "$work/文档/a.md"
 run "a shorter file, minimized" "show-window min" "open $d/a.md" "show-window normal" "expect-page-filled" "expect-line-column 25 0" "scroll-to 28" "expect-close 1"
 echo >> "$work/文档/a.md"
+run "closed while still minimized" "show-window min" "open $d/a.md" "expect-close 1"
+run "opened as usual then" "open $d/a.md" "expect-page-filled" "scroll-to 28" "expect-close 1"
+for act in "type xy" "key up" "key delete"; do
+  echo >> "$work/文档/a.md"
+  run "after $act the view stays" "move-window 50 50 900 300" "open $d/a.md" "remember-top" "$act" "move-window 50 50 900 600" "expect-top-remembered" "answer no" "goto 20" "scroll-to 28" "expect-close 1"
+done
+echo >> "$work/文档/a.md"
 run "a small window that grows" "move-window 50 50 400 150" "open $d/a.md" "move-window 50 50 900 600" "expect-page-filled" \
   "scroll-to 28" "move-window 50 50 900 700" "expect-top-line 28" "goto 25" "scroll-to 10" "expect-close 1"
 { lines 130; echo end; } > "$work/文档/a.md"
@@ -86,6 +93,8 @@ run "a changed file, loaded again while reading" "open $d/r.md" "await-reading" 
 run "again, now with room for more" "open $d/r.md" "await-reading" "expect-mode reading" "scroll-to 110" "expect-close 1"
 printf 'x\n\n%.0s' {1..50} > "$work/文档/r.md"
 run "minimized, changed, and in reading mode" "show-window min" "open $d/r.md" "await-reading" "show-window normal" "expect-mode reading" "expect-page-filled" "expect-close 1"
+printf 'x\n\n%.0s' {1..40} > "$work/文档/r.md"
+run "restored before the reading view is there" "show-window min" "begin-return $d/r.md" "show-window normal" "await-reading" "expect-mode reading" "expect-page-filled" "expect-close 1"
 { printf '# 标题\n\n'; head -c 9000000 /dev/zero | tr '\0' 'w'; } > "$work/文档/r.md"
 run "too large to read now" "open $d/r.md" "await-reading" "expect-mode source" "expect-message 上限" "expect-dirty 0"
 { for i in $(seq 60000); do printf '第 %s 段 😀 text\n\n' "$i"; done; } > "$work/文档/big.md"

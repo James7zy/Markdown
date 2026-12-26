@@ -2861,6 +2861,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
   std::optional<int> before_width;
   uint64_t kept_first = 0;
   bool keep_settings = false;
+  uint64_t remembered_top = 0;
   float kept_pitch = 0;
   RECT started_rect;
   ::GetWindowRect(hwnd_, &started_rect);
@@ -3952,6 +3953,10 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "expect-line-column") {  // "<line, from 1> <characters before the caret>"
       const std::string got = std::to_string(editor_->caret_line() + 1) + " " + std::to_string(editor_->caret_column());
       if (got != arg) fail("caret is at " + got);
+    } else if (cmd == "remember-top") {
+      remembered_top = view_.top_line();
+    } else if (cmd == "expect-top-remembered") {
+      if (view_.top_line() != remembered_top) fail("top line went from " + std::to_string(remembered_top) + " to " + std::to_string(view_.top_line()));
     } else if (cmd == "expect-page-filled") {  // text down to the bottom, or all of it
       const uint64_t shown = displayed().buffer().line_count() - view_.top_line();
       if (view_.top_line() && shown + 1 < static_cast<uint64_t>(view_.page_rows())) fail("only " + std::to_string(shown) + " lines are left");
