@@ -389,3 +389,36 @@ TEST(document_tasks_style_runs_last_and_ignores_the_disk) {
   CHECK(e.insert("y") == EditResult::Ok);
   CHECK(tasks.pump(false, disk).state == S::Stale && value == 1);
 }
+
+TEST(document_tasks_count_gives_way_to_everything_else) {
+  for (const K other : {K::Search, K::Index, K::Parse, K::Style}) {
+    auto e = document();
+    int value = 0;
+    DocumentTasks tasks(e, 4096);
+    const auto endless = [](const ByteSource&, const std::atomic_bool& stop) -> DocumentTasks::Publish {
+      while (!stop) std::this_thread::yield();
+      return {};
+    };
+    CHECK(tasks.request(K::Count, {}, endless));
+    if (!start(tasks, K::Count)) return;
+    CHECK(tasks.request(other, {}, record(value, 1)));
+    if (!ready(tasks)) return;
+    const auto event = tasks.pump(false, {});
+    CHECK(event.state == S::Cancelled && event.kind == K::Count);
+    if (!start(tasks, other) || !ready(tasks)) return;
+    CHECK(tasks.pump(false, {}).state == S::Published);
+    CHECK_EQ(value, 1);
+  }
+  // It is the last in the queue, and like styles it does not look at the disk.
+  auto e = document();
+  int value = 0;
+  DocumentTasks tasks(e, 4096);
+  CHECK(tasks.request(K::Count, {}, record(value, 1)));
+  CHECK(tasks.request(K::Style, {}, record(value, 2)));
+  platform::FileVersion moved;
+  if (!start(tasks, K::Style, moved) || !ready(tasks)) return;
+  CHECK(tasks.pump(false, moved).state == S::Published);
+  if (!start(tasks, K::Count, moved) || !ready(tasks)) return;
+  CHECK(tasks.pump(false, moved).state == S::Published);
+  CHECK_EQ(value, 1);
+}
