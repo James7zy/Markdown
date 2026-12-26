@@ -41,6 +41,41 @@ void end_menu_soon() {
   });
 }
 
+// Self-test: choose this family in the font dialog that opens next, and nothing else. A dialog that then stays, or asks
+// something, is cancelled.
+std::wstring dialog_family;
+std::string dialog_answer;  // empty: it closed at once
+void use_font_dialog_soon() {
+  dialog_answer = "never opened";
+  static int step;
+  step = 0;
+  ::SetTimer(nullptr, 0, 300, [](HWND, UINT, UINT_PTR id, DWORD) {
+    struct { HWND dialog = nullptr, other = nullptr; } open;
+    ::EnumThreadWindows(::GetCurrentThreadId(), [](HWND h, LPARAM found) -> BOOL {
+      wchar_t name[16] = {};
+      ::GetClassNameW(h, name, 16);
+      if (::IsWindowVisible(h) && std::wstring_view(name) == L"#32770")
+        (::GetDlgItem(h, cmb1) ? reinterpret_cast<decltype(open)*>(found)->dialog : reinterpret_cast<decltype(open)*>(found)->other) = h;
+      return TRUE;
+    }, reinterpret_cast<LPARAM>(&open));
+    const auto [dialog, other] = open;
+    if (!dialog || step == 2) {
+      ::KillTimer(nullptr, id);
+    } else if (step == 0) {
+      ++step;
+      const auto at = ::SendDlgItemMessageW(dialog, cmb1, CB_SELECTSTRING, WPARAM(-1), reinterpret_cast<LPARAM>(dialog_family.c_str()));
+      ::SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(cmb1, CBN_SELCHANGE), reinterpret_cast<LPARAM>(::GetDlgItem(dialog, cmb1)));
+      dialog_answer = at == CB_ERR ? "no such font in the list" : "";
+      ::PostMessageW(dialog, WM_COMMAND, IDOK, 0);
+    } else {
+      ++step;
+      dialog_answer = other ? "it asks something" : "it stays open";
+      if (other) ::PostMessageW(other, WM_CLOSE, 0, 0);
+      ::PostMessageW(dialog, WM_COMMAND, IDCANCEL, 0);
+    }
+  });
+}
+
 constexpr UINT_PTR kOpenTimer = 2;
 constexpr UINT_PTR kTaskTimer = 1;
 constexpr UINT_PTR kStyleTimer = 3;
@@ -407,7 +442,7 @@ void MainWindow::cmd_font(bool source) {
   font.lfCharSet = DEFAULT_CHARSET;
   const std::wstring now = view_.dialog_name(source).substr(0, LF_FACESIZE - 1);
   now.copy(font.lfFaceName, LF_FACESIZE - 1);
-  if (quiet_) {
+  if (quiet_ && dialog_family.empty()) {
     if (quiet_font_.empty()) return;
     if (quiet_font_ != L"=") {
       font = {};
@@ -3693,6 +3728,25 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "source-font" || cmd == "reading-font") {  // the name chosen in the dialog; "=": confirmed as it opened; nothing: cancelled
       quiet_font_ = to_wide(arg);
       ::SendMessageW(hwnd_, WM_COMMAND, cmd == "source-font" ? ID_VIEW_SOURCE_FONT : ID_VIEW_READING_FONT, 0);
+    } else if (cmd == "dialog-font") {  // the reading font, in the system's own dialog
+      dialog_family = to_wide(arg);
+      use_font_dialog_soon();
+      ::SendMessageW(hwnd_, WM_COMMAND, ID_VIEW_READING_FONT, 0);
+      dialog_family.clear();
+      if (!dialog_answer.empty()) fail(dialog_answer);
+    } else if (cmd == "expect-erased") {  // RRGGBB: what shows before the first paint
+      HDC screen = ::GetDC(hwnd_), dc = ::CreateCompatibleDC(screen);
+      HBITMAP bitmap = ::CreateCompatibleBitmap(screen, 2000, 2000);
+      const HGDIOBJ was = ::SelectObject(dc, bitmap);
+      ::PatBlt(dc, 0, 0, 2000, 2000, WHITENESS);
+      ::SendMessageW(hwnd_, WM_ERASEBKGND, reinterpret_cast<WPARAM>(dc), 0);
+      const COLORREF c = ::GetPixel(dc, 20, 20);
+      char got[8];
+      std::snprintf(got, sizeof got, "%02X%02X%02X", GetRValue(c), GetGValue(c), GetBValue(c));
+      ::DeleteObject(::SelectObject(dc, was));
+      ::DeleteDC(dc);
+      ::ReleaseDC(hwnd_, screen);
+      if (arg != got) fail(std::string("it is ") + got);
     } else if (cmd == "expect-source-font" || cmd == "expect-reading-font") {  // chosen; "default": the first candidate again
       const bool source = cmd == "expect-source-font";
       const std::wstring& got = source ? view_.source_font() : view_.reading_font();

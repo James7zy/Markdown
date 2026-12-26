@@ -1875,6 +1875,18 @@ expect-top-kept
 wrap-anyway 0
 # End MKD-78c
 
+# MKD-89 the system's own font dialog takes a font without a style; the background of the theme shows before the first paint
+new
+dialog-font DejaVu Sans Mono
+expect-reading-font DejaVu Sans Mono
+cmd defaults
+theme dark
+expect-erased 1E1E1E
+theme light
+expect-erased FFFFFF
+cmd defaults
+# End MKD-89
+
 # MKD-78d the window's place: screens this test does not have, as numbers
 # saved rectangle, its DPI, the work area, its DPI, and where the window goes
 expect-fit 100 50 1100 750 96 0 0 1920 1040 96 100 50 1100 750
