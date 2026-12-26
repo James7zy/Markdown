@@ -3808,7 +3808,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       ::SetForegroundWindow(hwnd_);
       ::SetFocus(hwnd_);
       if (::GetFocus() != hwnd_) fail("no keyboard focus");
-    } else if (cmd == "expect-system-caret") {  // as high as the text
+    } else if (cmd == "expect-system-caret") {  // as high as the text; "edge": at the right end of the window
       GUITHREADINFO info{};
       info.cbSize = sizeof info;
       ::GetGUIThreadInfo(::GetCurrentThreadId(), &info);
@@ -3823,7 +3823,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         fail("the composition is at " + std::to_string(form.ptCurrentPos.y) + " px, the text at " + std::to_string(text));
       RECT rc;
       ::GetClientRect(hwnd_, &rc);
-      if (static_cast<float>(form.ptCurrentPos.x) < std::floor(view_.text_left() * k) || form.ptCurrentPos.x >= rc.right)
+      if (static_cast<float>(form.ptCurrentPos.x) < (arg == "edge" ? static_cast<float>(rc.right) - 40 * k : std::floor(view_.text_left() * k)) || form.ptCurrentPos.x >= rc.right)
         fail("the composition is at " + std::to_string(form.ptCurrentPos.x) + " px of " + std::to_string(rc.right));
       CANDIDATEFORM list{};
       if (HIMC imc = ::ImmGetContext(hwnd_)) ::ImmGetCandidateWindow(imc, 0, &list), ::ImmReleaseContext(hwnd_, imc);

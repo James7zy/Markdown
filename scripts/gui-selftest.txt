@@ -1659,16 +1659,16 @@ wrap-anyway 1
 goto 1
 key end
 compose
-expect-system-caret
+expect-system-caret edge
 goto 2
 key end
 compose
-expect-system-caret
+expect-system-caret edge
 goto 2
 key end
 key left
 compose
-expect-system-caret
+expect-system-caret edge
 goto 3
 key end
 compose
@@ -1678,16 +1678,16 @@ cmd wrap
 goto 1
 key end
 compose
-expect-system-caret
+expect-system-caret edge
 goto 2
 key end
 compose
-expect-system-caret
+expect-system-caret edge
 goto 2
 key end
 key left
 compose
-expect-system-caret
+expect-system-caret edge
 goto 3
 key end
 compose
@@ -1699,7 +1699,7 @@ compose
 expect-system-caret
 key end
 compose
-expect-system-caret
+expect-system-caret edge
 answer no
 cmd wrap
 new
