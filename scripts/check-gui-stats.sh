@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# MKD-77: the statistics panel, next to a document that is edited, saved and replaced meanwhile.
+set -euo pipefail
+name="statistics"
+source scripts/gui-windows.sh
+d="$dir/文档"
+run() {  # <name> <steps...>
+  printf '%s\n' "${@:2}" > "$work/a.txt"
+  : > "$work/a.log"
+  timeout 90 "$WINE" "$EXE" --self-test "$dir/a.txt" "$dir/a.log" >/dev/null 2>&1 || true
+  grep -q '^PASS: ' "$work/a.log" || fail "$1"
+  echo "ok   $1"
+}
+printf '\xEF\xBB\xBF# 标题 one two\r\n正文 it’s 😀\r\n' > "$work/文档/bom.md"
+printf 'a\r\nb\nc 中\n' > "$work/文档/mixed.md"
+{ for i in $(seq 400000); do printf '第 %s 行 some words 😀\n' "$i"; done; } > "$work/文档/big.md"
+cp "$work/文档/bom.md" "$work/before.md"
+
+run "each number, by hand" "open $d/bom.md" "cmd stats" "await-stats" "expect-stats-panel 4|3|21|3|41|UTF-8（有 BOM）|CRLF" "expect-dirty 0" \
+  "open $d/mixed.md" "expect-stats-note 已修改" "expect-stats-panel —" "stats-button recount" "await-stats" "expect-stats-panel 1|3|5|4|11|UTF-8|混合（CRLF 1，LF 2）"
+cmp "$work/before.md" "$work/文档/bom.md" || fail "the file changed"
+run "an empty document, unsaved text, undo" "cmd stats" "await-stats" "expect-stats-panel 0|0|0|1|0|UTF-8|LF" "type 你好 word" "expect-stats-panel —" "expect-stats-note 已修改" \
+  "stats-button recount" "await-stats" "expect-stats-panel 2|1|7|1|11|UTF-8|LF" "cmd undo" "expect-stats-panel —" "expect-text " "expect-windows 1"
+run "saving keeps the numbers" "type ab" "cmd stats" "await-stats" "saveas $d/new.md" "expect-stats-panel 0|1|2|1|2|UTF-8|LF" "expect-stats-note new.md"
+run "reading mode: still the source" "open $d/bom.md" "reading" "cmd stats" "await-stats" "expect-stats-panel 4|3|21|3|41|UTF-8（有 BOM）|CRLF" "expect-mode reading"
+run "one panel only" "type a" "cmd stats" "await-stats" "expect-panels 1" "cmd stats" "await-stats" "expect-panels 1" "expect-stats-panel 0|1|1|1|1|UTF-8|LF" \
+  "stats-button close" "expect-panels 0" "cmd stats" "await-stats" "expect-panels 1" "expect-stats-panel 0|1|1|1|1|UTF-8|LF"
+
+size=$(stat -c %s "$work/文档/big.md"); digits=$(for i in $(seq 400000); do printf '%s' "$i"; done | wc -c)
+group() { sed ':a;s/\B[0-9]\{3\}\>/,&/;ta' <<< "$1"; }
+large="$(group 800000)|$(group 800000)|$(group $((400000 * 17 + digits)))|$(group 400001)|$(group "$size")|UTF-8|LF"
+run "a large file" "open $d/big.md" "cmd stats" "await-stats" "expect-stats-panel $large"
+run "typing meanwhile" "open $d/big.md" "begin-stats" "expect-stats-note 正在统计" "expect-stats-panel —" "type x" "expect-stats-note 已修改" "pause 1500" "expect-stats-panel —" "expect-idle" "expect-dirty 1" "answer no"
+run "saving meanwhile" "open $d/big.md" "begin-stats" "saveas $d/copy.md" "await-stats" "expect-stats-panel $large"
+run "searching meanwhile" "open $d/big.md" "begin-stats" "find 第 399999 行" "expect-selection 第 399999 行" "await-stats" "expect-stats-panel $large"
+run "closing the panel meanwhile" "open $d/big.md" "begin-stats" "stats-button close" "expect-panels 0" "pause 500" "expect-idle" "cmd stats" "await-stats" "expect-stats-panel $large"
+run "closing the window meanwhile" "open $d/big.md" "begin-stats" "expect-close 1"
+echo 'PASS: statistics: numbers, edits, saving, search, one panel, large files, cancelling'
