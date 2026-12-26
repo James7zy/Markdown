@@ -61,10 +61,27 @@ keys() {  # each argument is one key combination, "sleep" or text to type
   done
   T=60 on_host "k() { virsh -c qemu:///system send-key $DOMAIN --codeset linux --holdtime 40 \$* >/dev/null; sleep 0.04; }; $c"
 }
-result() { on_host "cat $box/out/result.txt 2>/dev/null"; }
+picture() { on_host "f=\$(mktemp) && virsh -c qemu:///system screenshot $DOMAIN \$f >/dev/null && gzip -1 -c \$f; rm -f \$f" | gunzip > "$1"; }
+run_box() {  # whether the Run box came up between two pictures: text must never go to a lock screen or another window
+  python3 - "$work/before" "$work/after" <<'PY'
+import sys
+from PIL import Image, ImageChops
+a, b = (Image.open(p).convert("L") for p in sys.argv[1:])
+if a.size != b.size: sys.exit("the screen changed its size")
+w, h = a.size
+changed = ImageChops.difference(a, b).point(lambda v: 255 * (v > 24)).crop((0, 0, w, h - 60))  # without the taskbar
+count = lambda im: im.histogram()[255]
+box = count(changed.crop((0, h // 2, 450, h - 60)))  # it opens there; a lock screen changes as a whole, or not at all
+rest = count(changed) - box
+print(f"Run box: {box} px changed there, {rest} elsewhere")
+sys.exit(not (box > 25000 and rest < 0.08 * w * h))
+PY
+}
 started=
 for shift in "" KEY_LEFTSHIFT; do  # an input method in Chinese mode takes the letters; Shift is its way out
-  keys KEY_ESC "KEY_LEFTMETA KEY_R" sleep $shift "KEY_LEFTCTRL KEY_A" "text:powershell -ep bypass -f $DRIVE\\markdow-gate\\gate.ps1" KEY_ENTER
+  picture "$work/before"; keys "KEY_LEFTMETA KEY_R" sleep; picture "$work/after"
+  run_box || { keys KEY_ESC; not_run "the Run box did not come up: is the screen locked, or something moving on it?"; }
+  keys $shift "KEY_LEFTCTRL KEY_A" "text:powershell -ep bypass -f $DRIVE\\markdow-gate\\gate.ps1" KEY_ENTER
   T=25 on_host "for i in \$(seq 40); do grep -q started $box/out/result.txt 2>/dev/null && exit 0; sleep 0.5; done; exit 1" && started=1 && break
   keys KEY_ESC
 done
@@ -86,8 +103,20 @@ echo "gui: ${gui:-no log}, $(ls "$OUT/shots" | wc -l) screenshots in $OUT/shots"
 for exe in markdow-unit markdow-replace-allocation markdow-source-runs-allocation markdow; do
   grep -q "^rc $exe 0" "$OUT/result.txt" || { echo "$exe did not end with 0"; tail -n 3 "$OUT/$exe.log.err" 2>/dev/null; bad=1; }
 done
+[[ $(grep -c '^bytes .* same' "$OUT/result.txt") == 2 ]] || { echo "a saved file has other bytes than expected"; bad=1; }
+[[ $(ls "$OUT/shots" | wc -l) == $(grep -c '^shot ' scripts/gui-selftest.txt) ]] || { echo "screenshots are missing"; bad=1; }
 grep -q '^clean' "$OUT/result.txt" || { echo "files are left in the VM"; bad=1; }
-dirty=$(git status --porcelain -- src tests scripts CMakeLists.txt)
+python3 - "$OUT/shots/line-spacing.png" <<'PY' || { echo "the selection has gaps between spaced rows"; bad=1; }  # everything is selected
+import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("RGB")
+rows = [any(im.getpixel((x, y)) == (0xAD, 0xD1, 0xFF) for x in range(im.width)) for y in range(im.height)]
+first, last = rows.index(True), len(rows) - 1 - rows[::-1].index(True)
+gap = max(map(len, "".join(" x"[r] for r in rows[first:last + 1]).split("x")))
+print(f"selection from {first} to {last}, at most {gap} px without it")
+sys.exit(last - first < 100 or gap > 1)  # one where two rows meet inside a pixel, or a stroke covers it
+PY
+dirty=$(git status --porcelain -- src tests scripts benchmarks cmake CMakeLists.txt)
 echo "program: $(strings -a build-win/markdow.exe | grep -m1 '^commit=')${dirty:+ with changes that are not committed}"
 [[ $bad == 0 ]] || fail "see $OUT"
 echo "PASS: native Windows gate"

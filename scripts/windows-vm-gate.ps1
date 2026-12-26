@@ -10,11 +10,16 @@ function Run($exe, $arguments, $seconds, $log, $tick) {  # its exit code, or "ti
   if ($arguments) { $o.ArgumentList = $arguments }
   if ($log) { $o.RedirectStandardOutput = $log; $o.RedirectStandardError = "$log.err"; $o.NoNewWindow = $true }
   $p = Start-Process @o; $null = $p.Handle; $clock = [Diagnostics.Stopwatch]::StartNew()
-  while (-not $p.HasExited -and $clock.Elapsed.TotalSeconds -lt $seconds) { if ($tick) { & $tick }; Start-Sleep -Milliseconds 200 }
-  if ($p.HasExited) { return $p.ExitCode }
-  Stop-Process -Id $p.Id; return 'timeout'
+  try {
+    while (-not $p.HasExited -and $clock.Elapsed.TotalSeconds -lt $seconds) { if ($tick) { & $tick }; Start-Sleep -Milliseconds 200 }
+    if ($p.HasExited) { return $p.ExitCode }
+    return 'timeout'
+  } finally { if (-not $p.HasExited) { Stop-Process -Id $p.Id } }
 }
+$key = 'HKCU:\Software\markdow-self-test'  # the self-test's own settings
+$text = Get-Clipboard -Raw -ErrorAction SilentlyContinue  # the self-test copies and pastes; text is put back, other contents are lost
 try {
+  Remove-Item -Recurse $key -ErrorAction SilentlyContinue  # left by a run that was cut off
   Say "started $([Environment]::OSVersion.Version)"
   New-Item -ItemType Directory -Force $work, "$share\out\shots" | Out-Null
   Copy-Item "$share\gate.zip" $work
@@ -39,7 +44,13 @@ try {
   }
   Copy-Item "$work\gui.log" "$share\out"
   Say "rc markdow $rc"
+  foreach ($pair in @('preview.md', 'out\complete.md'), @('expected.md', 'out\recovered.md')) {  # as test-gui.sh compares them
+    $a, $b = $pair | ForEach-Object { (Get-FileHash "$work\fx\$_" -ErrorAction SilentlyContinue).Hash }
+    Say "bytes $($pair[1]) $(if ($a -and $a -eq $b) { 'same' } else { 'DIFFERENT' })"
+  }
 } catch { Say "error $_" }
+Remove-Item -Recurse $key -ErrorAction SilentlyContinue
+if ($text) { Set-Clipboard $text -ErrorAction SilentlyContinue }
 Set-Location $env:TEMP
 for ($i = 0; $i -lt 40 -and (Test-Path $work); ++$i) {  # a program that has just ended may still be looked at
   Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue

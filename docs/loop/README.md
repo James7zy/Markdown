@@ -61,7 +61,7 @@ flowchart TD
 | 任何代码改动 | `scripts/test.sh`（host 构建、`ctest`、核心中立检查）与 `scripts/test-windows.sh`（MinGW 交叉构建 + Wine 下同一套单测） |
 | 任何进入 Windows 程序或其测试的代码改动 | 加 `scripts/test-windows-vm.sh`（SSH 主机 `D` 上的 Windows 11 虚拟机，原生运行全部单元测试与 GUI 自检） |
 | `src/app/win32/`、GUI 自检脚本 | 加 `scripts/test-gui.sh`（Wine + Xvfb 下的 `--self-test` 与 `scripts/check-gui-*.sh`） |
-| `packaging/`、版本号、内测包 | 加 `scripts/package-windows.sh`（全新 Wine 前缀中安装 / 试用 / 升级 / 卸载检查） |
+| `packaging/`、版本号、内测包 | 加 `scripts/package-windows.sh`（全新 Wine 前缀中安装 / 试用 / 升级 / 卸载检查），并在 Windows 11 虚拟机中安装、启动、升级、卸载各一次 |
 | 性能切片、Experiment issue | 加 `scripts/benchmark.sh` 与 [constraints.md](../../research/constraints.md) 规定的重复与留出复核 |
 | 纯文档 | 不跑门禁；链接与引用路径须存在 |
 
@@ -69,10 +69,10 @@ flowchart TD
 
 **Windows 11 虚拟机是验收准则**（用户决定，2026-12-26，[MKD-86](../specs/mkd-86-vm-gate.md)）：
 
-- 合入 `develop` 前，待验 commit 必须在虚拟机中得到 `PASS`，并由测试专家在关卡②独立运行。Wine 通过而虚拟机失败，以虚拟机为准，不得合入。
+- 按上表需要此门禁的改动，合入 `develop` 前，待验 commit 必须在虚拟机中得到 `PASS`，并由测试专家在关卡②独立运行。Wine 通过而虚拟机失败，以虚拟机为准，不得合入。
 - `NOT RUN`（虚拟机关机、锁屏、被占用、主机连不上）不是通过：切片停在合入前，报告写“虚拟机未运行”和原因，不得以 Wine 结果代替。
-- 脚本之外的界面行为（真实启动、资源管理器操作、输入法、安装包），切片涉及时在虚拟机中手动操作并留截图；内测包须在虚拟机中安装、启动、升级、卸载各一次。
-- 虚拟机是用户的机器：只在共享目录的 `markdow-gate/` 与自己的临时目录中写入，不动用户的文件、窗口与账号；改过的系统设置须还原；一次只跑一个。
+- 脚本之外的界面行为（真实启动、资源管理器操作、输入法、安装包），切片涉及时在虚拟机中手动操作并留截图；内测包须在虚拟机中安装、启动、升级、卸载各一次，结束后卸载。
+- 虚拟机是用户的机器：脚本只在共享目录的 `markdow-gate/`、自己的临时目录和注册表键 `HKCU\Software\markdow-self-test` 中写入，结束后删除；会占用剪贴板，只还原其中的文字。不动用户的文件、窗口与账号；改过的系统设置须还原；一次只跑一个。
 - 虚拟机不能证明的项记 `Verification Gap`：物理机性能与内存预算、多显示器、真实显卡、未安装的输入法（如微软拼音）。
 
 Wine 与 Xvfb 仍先跑，用于快速反馈和虚拟机尚未覆盖的启动路径检查。
