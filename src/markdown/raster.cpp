@@ -1,5 +1,9 @@
 #include "markdown/raster.hpp"
 
+#include <algorithm>
+#include <array>
+#include <string>
+
 namespace markdow::md {
 namespace {
 using View = std::string_view;
@@ -11,21 +15,40 @@ uint32_t be16(View s, size_t at) {
 }
 uint32_t be32(View s, size_t at) { return (be16(s, at) << 16) | be16(s, at + 2); }
 
+constexpr auto crc_table = [] {
+  std::array<uint32_t, 256> table{};
+  for (uint32_t n = 0; n < 256; ++n) {
+    uint32_t c = n;
+    for (int k = 0; k < 8; ++k) c = c >> 1 ^ (c & 1 ? 0xEDB88320u : 0);
+    table[n] = c;
+  }
+  return table;
+}();
+// A chunk's type and data, against the checksum behind them.
+bool intact(View body, uint32_t expected) {
+  uint32_t crc = ~0u;
+  for (const char c : body) crc = crc >> 8 ^ crc_table[(crc ^ static_cast<unsigned char>(c)) & 255];
+  return ~crc == expected;
+}
+
+// Decoders differ in what they say to damaged pixels: Windows' own reports success (MKD-85). So the damage is found
+// here, by the checksums and the head of the compressed data. Damage in an ancillary chunk leaves the picture whole.
 Size png_size(View s) {
   if (s.size() < 33 || !s.starts_with("\x89PNG\r\n\x1a\n") || be32(s, 8) != 13 || s.substr(12, 4) != "IHDR")
     return corrupt;
   Extent size{be32(s, 16), be32(s, 20)};
-  if (!size.width || !size.height) return corrupt;
+  if (!size.width || !size.height || !intact(s.substr(12, 17), be32(s, 29))) return corrupt;
   s.remove_prefix(33);
-  bool data = false;
+  std::string head;  // of the zlib stream, which any number of chunks share
   while (s.size() >= 12) {
     auto len = be32(s, 0);
     if (len > s.size() - 12) return corrupt;
     auto type = s.substr(4, 4);
     if (type == "IHDR" || type == "acTL") return corrupt;
-    if (type == "IDAT" && len) data = true;
+    if (!(type[0] & 0x20) && !intact(s.substr(4, 4 + size_t(len)), be32(s, 8 + size_t(len)))) return corrupt;
+    if (type == "IDAT" && head.size() < 2) head += s.substr(8, std::min<size_t>(len, 2 - head.size()));
     if (type == "IEND") {
-      if (len || s.size() != 12 || !data) return corrupt;
+      if (len || s.size() != 12 || head.size() < 2 || (head[0] & 15) != 8 || be16(head, 0) % 31) return corrupt;
       return size;
     }
     s.remove_prefix(12 + size_t(len));
