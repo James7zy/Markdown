@@ -51,9 +51,14 @@ try {
   # It cleans up after itself, but not when it is stopped here for taking too long.
   $mine = @("$env:LOCALAPPDATA\markdow", 'HKCU:\Software\markdow' | Where-Object { -not (Test-Path $_) })
   $draft = "$env:LOCALAPPDATA\markdow\recovery\0123456789abcdef0123456789abcdef"
-  $rc = Run "$work\bin\markdow-starts.exe" @("`"$work\bin\markdow.exe`"", "`"$work`"") 420 "$work\markdow-starts.log"
+  $rc = Run "$work\bin\markdow-starts.exe" @("`"$work\bin\markdow.exe`"", "`"$work`"") 600 "$work\markdow-starts.log"
   Copy-Item "$work\markdow-starts.log", "$work\markdow-starts.log.err" "$share\out"
-  if ($rc -eq 'timeout') { Start-Sleep 3; @("$draft.mkdr", "$draft.lock") + $mine | Where-Object { Test-Path $_ } | Remove-Item -Recurse -Force }
+  if ($rc -eq 'timeout') {
+    Start-Sleep 3; @("$draft.mkdr", "$draft.lock") + $mine | Where-Object { Test-Path $_ } | Remove-Item -Recurse -Force
+    if (Test-Path HKCU:\Software\markdow-kept) {  # the user's settings, as tests/gui/starts.cpp keeps them
+      Remove-Item -Recurse HKCU:\Software\markdow -ErrorAction SilentlyContinue; Rename-Item HKCU:\Software\markdow-kept markdow
+    }
+  }
   Say "rc markdow-starts $rc"
   # A start with the dark theme in front of black: the brightest of some points on the screen, from the start on (MKD-89).
   try {

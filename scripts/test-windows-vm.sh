@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Acceptance on real Windows (MKD-86): the unit tests, the GUI self-test and the starts next to other windows, natively in the Windows 11 VM.
+# Acceptance on real Windows (MKD-86): the unit tests, the GUI self-test and the checks with several processes, natively in the Windows 11 VM.
 # PASS as the last line, exit 0: everything passed. "FAIL: ...", exit 1: something failed.
 # "NOT RUN: ...", exit 2: the VM could not be used, which is no pass (docs/loop/README.md).
 # The host is reached over SSH, the VM through its libvirt keyboard and a folder the two share. Its user must be signed in
-# with the screen unlocked, and leave keyboard and mouse alone for the nine minutes or so that this takes.
+# with the screen unlocked, and leave keyboard and mouse alone for the twelve minutes or so that this takes.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 HOST=${MARKDOW_VM_HOST:-D}              # SSH alias of the VM's host
@@ -86,7 +86,7 @@ for shift in "" KEY_LEFTSHIFT; do  # an input method in Chinese mode takes the l
   keys KEY_ESC
 done
 [[ -n $started ]] || not_run "Windows did not start the script: is a user signed in, the screen unlocked, $DRIVE connected?"
-T=900 on_host "for i in \$(seq 1700); do grep -q '^finished' $box/out/result.txt && exit 0; sleep 0.5; done; exit 1" || { mine=; fail "no end after 14 minutes; $box is left on $HOST"; }
+T=1200 on_host "for i in \$(seq 2200); do grep -q '^finished' $box/out/result.txt && exit 0; sleep 0.5; done; exit 1" || { mine=; fail "no end after 18 minutes; $box is left on $HOST"; }
 
 rm -rf "$OUT" && mkdir -p "$OUT"
 T=120 on_host "tar -C $box/out -cf - ." | tar -xmf - -C "$OUT" || fail "results"
@@ -110,7 +110,7 @@ read -r brightest window <<< "${dark:-255 0}"
 [[ $window -gt 5 && $brightest -le 60 ]] || { echo "the start with the dark theme was light, or not seen from its beginning"; bad=1; }
 tr -d '\r' < "$OUT/markdow-starts.log" | grep -v '^ok ' | sed 's/^/starts: /'
 unused=$(tr -d '\r' < "$OUT/markdow-starts.log" | sed -n 's/^NOT RUN: //p')
-[[ -n $unused ]] || { grep -q '^rc markdow-starts 0' "$OUT/result.txt" && grep -q '^PASS: ' "$OUT/markdow-starts.log"; } || { echo "the starts next to other windows failed"; bad=1; }
+[[ -n $unused ]] || { grep -q '^rc markdow-starts 0' "$OUT/result.txt" && grep -q '^PASS: ' "$OUT/markdow-starts.log"; } || { echo "the checks with several processes failed"; bad=1; }
 grep -q '^clean' "$OUT/result.txt" || { echo "files are left in the VM"; bad=1; }
 python3 - "$OUT/shots/line-spacing.png" <<'PY' || { echo "the selection has gaps between spaced rows"; bad=1; }  # everything is selected
 import sys
@@ -125,5 +125,5 @@ PY
 dirty=$(git status --porcelain -- src tests scripts benchmarks cmake CMakeLists.txt)
 echo "program: $(strings -a build-win/markdow.exe | grep -m1 '^commit=')${dirty:+ with changes that are not committed}"
 [[ $bad == 0 ]] || fail "see $OUT"
-[[ -z $unused ]] || not_run "the starts next to other windows: $unused"
+[[ -z $unused ]] || not_run "the checks with several processes: $unused"
 echo "PASS: native Windows gate"

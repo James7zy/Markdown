@@ -163,13 +163,8 @@ for exe in "$inst/markdow.exe" "$work/markdow/markdow.exe"; do
   EXE="$exe" bash scripts/check-gui-writing.sh
 done
 
-# The same program in both packages (compared above): each of the longer checks once, some here and some there.
-"$WINE" build-win/markdow-starts.exe "$(winpath "$inst/markdow.exe")" 'C:\' || fail "starts next to other windows"
-EXE="$inst/markdow.exe" bash scripts/check-gui-places.sh
-EXE="$work/markdow/markdow.exe" bash scripts/check-gui-stats.sh
-
-EXE="$inst/markdow.exe" bash scripts/check-gui-crash.sh "$work" "$wdir"
-EXE="$work/markdow/markdow.exe" bash scripts/check-gui-recovery.sh "$work" "$wdir"
+# The same program in both packages (compared above): the longer checks once.
+"$WINE" build-win/markdow-starts.exe "$(winpath "$inst/markdow.exe")" 'C:\' || fail "starts, restarts and crashes"
 
 # While markdow runs, a silent uninstall or reinstall refuses (exit code 3) and changes nothing (gate-2 M1).
 : > "$work/run.txt"

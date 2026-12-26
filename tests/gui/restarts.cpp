@@ -1,0 +1,370 @@
+// The program started again: places (MKD-80), statistics (MKD-77), drafts after a kill (MKD-17), records of a crash (MKD-14).
+#include <regex>
+
+#include "app/win32/version.h"
+#include "desk.hpp"
+
+namespace {
+
+constexpr char kBom[] = "\xEF\xBB\xBF";
+std::string times(int n, const std::string& s) { std::string all; for (int i = 0; i < n; ++i) all += s; return all; }
+std::string numbered(int last, const std::string& before, const std::string& after) {
+  std::string s;
+  for (int i = 1; i <= last; ++i) s += before + std::to_string(i) + after;
+  return s;
+}
+std::string lines(int n) { return numbered(n, "第 ", " 行 😀 text\r\n"); }
+std::string paragraphs(int n) { return numbered(n, "第 ", " 段 😀 text\n\n"); }
+void append(const fs::path& path, const std::string& bytes) { write(path, read(path) + bytes); }
+void same(const fs::path& path, const std::string& bytes) { if (read(path) != bytes) fail("other bytes in " + utf8(path.wstring())); }
+
+constexpr wchar_t kOwnPlaces[] = L"Software\\markdow-self-test\\Places", kUserPlaces[] = L"Software\\markdow\\Places";
+struct Value { std::wstring name; DWORD type; std::string data; };
+std::vector<Value> values(const wchar_t* path) {
+  std::vector<Value> all;
+  HKEY key;
+  if (::RegOpenKeyExW(HKEY_CURRENT_USER, path, 0, KEY_READ, &key)) return all;
+  for (DWORD i = 0;; ++i) {
+    wchar_t name[256];
+    std::string data(4096, '\0');
+    DWORD type = 0, n = 256, size = static_cast<DWORD>(data.size());
+    if (::RegEnumValueW(key, i, name, &n, nullptr, &type, reinterpret_cast<BYTE*>(data.data()), &size)) break;
+    data.resize(size);
+    all.push_back({std::wstring(name, n), type, data});
+  }
+  ::RegCloseKey(key);
+  return all;
+}
+void forget(const wchar_t* path) { ::RegDeleteTreeW(HKEY_CURRENT_USER, path); }
+void copy_places(const wchar_t* from, const wchar_t* to) {
+  HKEY key;
+  if (::RegCreateKeyExW(HKEY_CURRENT_USER, to, 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &key, nullptr)) fail("cannot write to the registry");
+  for (const auto& v : values(from)) ::RegSetValueExW(key, v.name.c_str(), 0, v.type, reinterpret_cast<const BYTE*>(v.data.data()), static_cast<DWORD>(v.data.size()));
+  ::RegCloseKey(key);
+}
+
+}  // namespace
+
+// MKD-80a: a file opens where the user left it. Every step list is a process of its own.
+void places(Desk& k) {
+  const auto docs = k.docs();
+  const auto run = [&](const std::string& name, Steps steps) {
+    steps.insert(steps.begin(), "places");
+    k.run(name, steps);
+  };
+  struct Forget { ~Forget() { forget(L"Software\\markdow-self-test"); } } after;
+  forget(L"Software\\markdow-self-test");
+  const auto other = docs / L"另一处";
+  fs::create_directory(other);
+  const auto before = kBom + lines(300);
+  write(docs / L"a.md", before);
+  write(other / L"a.md", lines(200));
+  write(docs / L"wide.md", times(4500, "w ") + "\n" + lines(5));
+  write(docs / L"big.md", lines(60000));  // over 1 MiB: opened in the background
+  const auto open = [&](const std::string& name) { return "open " + k.doc(name); };
+  const auto a = open("a.md"), b = open("另一处/a.md"), big = open("big.md");
+  const std::string close = "expect-close 1";
+
+  run("nothing is stored before the first file", {"cmd forget-places", "type x", "answer no", close});
+  run("leaving a file", {"expect-places 0", a, "expect-caret 3", "expect-top-line 0", "goto 40", "key right", "key right", "key right", "scroll-to 150", close});
+  // The caret is not on the first screen of either: opening must not scroll to it.
+  run("back to caret and scroll place", {"expect-places 1", open("A.MD"), "expect-top-line 150", "expect-line-column 40 3", "expect-selection ", "expect-dirty 0",
+      "goto 200", "scroll-to 20", b, "expect-top-line 0", "expect-caret 0", "goto 7", "scroll-to 3", close});
+  run("same name in two directories", {"expect-places 2", a, "expect-top-line 20", "expect-line-column 200 0", b, "expect-top-line 3", "expect-line-column 7 0"});
+  same(docs / L"a.md", before);
+
+  run("rows of a wrapped line", {"wrap-anyway 1", open("wide.md"), "expect-top-row 0", "scroll-rows 12", "expect-top-row 12", close});
+  run("rows again", {"wrap-anyway 1", open("wide.md"), "expect-top-line 0", "expect-top-row 12", "expect-caret 0"});
+
+  run("large file", {big, "goto 50000", "scroll-to 41000", close});
+  run("large file again", {big, "expect-top-line 41000", "expect-line-column 50000 0"});
+  const auto begin = "begin-open " + k.doc("big.md");
+  run("the user moved the preview", {begin, "expect-preview 第", "scroll-to 5", "await-open 1", "expect-top-line 5", "expect-caret 0"});
+  run("the caret moved in the preview", {begin, "expect-preview 第", "key down", "await-open 1", "expect-top-line 0", "expect-line-column 2 0"});
+  run("a new name: the old file keeps its place too", {b, "goto 9", "scroll-to 4", "saveas " + k.doc("copy.md"), "goto 20", "scroll-to 15", close});
+  run("both of them", {b, "expect-top-line 4", "expect-line-column 9 0", "scroll-to 195", open("copy.md"), "expect-top-line 15", "expect-line-column 20 0"});
+  run("the end of the same text stays where it was", {b, "expect-top-line 195"});
+  write(docs / L"a.md", lines(30));
+  run("a shorter file", {a, "expect-page-filled", "expect-line-column 31 0", "expect-dirty 0", "goto 25", "key right", "scroll-to 10", close});
+  write(docs / L"a.md", lines(29));
+  run("a shorter file, minimized", {"show-window min", a, "show-window normal", "expect-page-filled", "expect-line-column 25 0", "scroll-to 28", close});
+  append(docs / L"a.md", "\n");
+  run("closed while still minimized", {"show-window min", a, close});
+  run("opened as usual then", {a, "expect-page-filled", "goto 29", "scroll-to 28", close});
+  for (const std::string act : {"type xy", "key up", "key delete"}) {
+    append(docs / L"a.md", "\n");
+    run("after " + act + " the view stays", {"move-window 50 50 900 300", a, "remember-top", act, "move-window 50 50 900 600", "expect-top-remembered", "answer no", "goto 29", "scroll-to 28", close});
+  }
+  append(docs / L"a.md", "\n");
+  run("a small window that grows", {"move-window 50 50 400 150", a, "move-window 50 50 900 600", "expect-page-filled", "scroll-to 28", "move-window 50 50 900 700", "expect-top-line 28",
+      "goto 25", "scroll-to 10", close});
+  write(docs / L"a.md", lines(130) + "end\n");
+  run("a longer file", {a, "expect-top-line 10", "expect-line-column 25 0", close});
+  write(docs / L"a.md");
+  run("an empty file", {a, "expect-caret 0", "expect-top-line 0", "expect-dirty 0"});
+
+  write(docs / L"a.md", lines(300));
+  run("changes thrown away", {a, "goto 100", "key right", "type xyz", "scroll-to 90", "answer no", close});
+  run("only the line then", {a, "expect-top-line 90", "expect-line-column 100 0", "key right", "type xyz", "scroll-to 80", "cmd save", "scroll-to 80", close});
+  run("changes saved", {a, "expect-top-line 80", "expect-line-column 100 4", "goto 5", "scroll-to 2", "type q", "answer cancel", "expect-close 0"});
+  run("a cancelled close stores nothing", {a, "expect-top-line 80", "expect-line-column 100 4", "reading", "goto 110", "scroll-to 1", close});
+  run("closed in reading mode: the source place", {a, "await-reading", "expect-mode reading", "expect-top-line 0", "reading", "expect-top-line 80", "expect-line-column 110 0", close});
+
+  run("logging off, but somebody refused", {a, "goto 120", "scroll-to 70", "expect-endsession 1", "end-session 0"});
+  run("logging off", {a, "expect-top-line 80", "expect-line-column 110 0", "goto 130", "scroll-to 60", "expect-endsession 1", "end-session 1"});
+  run("loading again after a change outside", {a, "expect-top-line 60", "expect-line-column 130 0", "answer yes", "external-replace " + times(100, "x\\n"), "activate",
+      "expect-message 是否重新加载", "expect-top-line 60", "expect-line-column 101 0", "expect-dirty 0"});
+  write(docs / L"a.md", lines(300));
+
+  write(docs / L"link.md", "[a](a.md)\n");
+  const auto link = open("link.md");
+  run("a link starts at the top, and the page left is remembered", {link, "key right", "reading", "enter", "await-reading", "expect-title a.md - 阅读模式 - markdow", "reading",
+      "expect-top-line 0", "expect-caret 0", link, "expect-caret 1", "await-reading", "expect-mode reading", "reading", "expect-caret 1"});
+
+  // MKD-80b: back to reading mode. Its text has other lines than the source.
+  const auto text = "# 标题\n\n[b](a.md)\n\n" + numbered(200, "第 ", " 段 😀\n\n");
+  write(docs / L"r.md", text);
+  const auto r = open("r.md"), back = "begin-return " + k.doc("r.md");
+  run("leaving in reading mode", {r, "expect-mode source", "goto 90", "scroll-to 70", "reading", "scroll-to 150", "reading-caret 37", close});
+  run("back to reading, and to the source under it", {r, "await-reading", "expect-mode reading", "expect-top-line 150", "expect-reading-caret 37", "expect-dirty 0",
+      "expect-no-message", "reading", "expect-mode source", "expect-top-line 70", "expect-line-column 90 0", "reading", "scroll-to 120", link, r, "await-reading", "expect-mode reading", "expect-top-line 120", close});
+  same(docs / L"r.md", text);
+  for (const std::string act : {"type x", "key delete", "key down", "scroll-to 3", "key escape", "open-find", "compose", "menu-opens", "cmd selectall", "outline"})
+    run("at once " + act + ": the source stays", {back, act, "await-reading", "expect-mode source", "answer no"});
+  run("what an input method commits later is kept", {back, "compose", "await-reading", "ime 中文", "expect-mode source", "expect-dirty 1", "expect-line-column 90 2", "answer no"});
+  run("searched, and closed the dialog at once", {back, "open-find", "close-find", "await-reading", "expect-mode source"});
+  run("given up, then closed", {back, "key escape", close});
+  run("is source mode", {r, "await-reading", "expect-mode source", "reading", "scroll-to 120", close});
+  run("typed text is kept", {back, "type x", "await-reading", "expect-mode source", "expect-dirty 1", "expect-line-column 90 1"});
+  run("closed before the view is there", {back, close});
+  run("still reading", {r, "await-reading", "expect-mode reading", "expect-top-line 120", close});
+  run("a changed file, loaded again while reading", {r, "await-reading", "expect-mode reading", "answer yes", "external-replace " + times(60, "x\\n\\n"), "activate", "expect-message 是否重新加载",
+      "await-reading", "expect-mode reading", "expect-page-filled", "expect-dirty 0", close});
+  run("again, now with room for more", {r, "await-reading", "expect-mode reading", "scroll-to 110", close});
+  const auto short_text = [&](int n) { write(docs / L"r.md", times(n, "x\n\n")); };
+  short_text(50);
+  run("minimized, changed, and in reading mode", {"show-window min", r, "await-reading", "show-window normal", "expect-mode reading", "expect-page-filled", close});
+  short_text(150);
+  run("far down in both", {r, "await-reading", "expect-mode reading", "reading", "goto 290", "scroll-to 280", "reading", "scroll-to 280", close});
+  short_text(45);
+  run("minimized with both", {"show-window min", r, "await-reading", "show-window normal", "expect-mode reading", "expect-page-filled", close});
+  run("and the source when shown", {r, "await-reading", "expect-mode reading", "expect-page-filled", "reading", "expect-page-filled", "reading", close});
+  short_text(150);
+  run("far down in both again", {r, "await-reading", "reading", "goto 290", "scroll-to 280", "reading", "scroll-to 280", close});
+  short_text(45);
+  run("minimized, then back to the source in the same window", {"show-window min", r, "await-reading", "show-window normal", "expect-mode reading", "reading", "expect-mode source", "expect-page-filled", "reading", close});
+  short_text(40);
+  run("restored before the reading view is there", {"show-window min", back, "show-window normal", "await-reading", "expect-mode reading", "expect-page-filled", close});
+  write(docs / L"r.md", "# 标题\n\n" + std::string(9000000, 'w'));
+  run("too large to read now", {r, "await-reading", "expect-mode source", "expect-message 上限", "expect-dirty 0"});
+  write(docs / L"big.md", paragraphs(60000));
+  run("a large file", {big, "await-reading", "goto 100", "reading", "scroll-to 50000", close});
+  run("a large file in reading mode", {big, "await-reading", "expect-mode reading", "expect-top-line 50000", "reading", "expect-line-column 100 0", close});
+  run("source mode is remembered too", {big, "await-reading", "expect-mode source"});
+
+  run("damaged records", {"damage-places", a, "expect-top-line 0", "expect-caret 0", link, "expect-caret 0"});
+  run("two hundred files", {"cmd forget-places", "expect-places 0", "fill-places 200", "expect-places 200", "expect-place-used 1 1", a, "goto 9", close});
+  run("the oldest one is forgotten", {"expect-places 200", "expect-place-used 1 0", "expect-place-used 2 1", "expect-place-used 200 1", a, "expect-line-column 9 0", close});
+  run("damaged ones go first", {"damage-place 3", "expect-place-used 3 0", open("copy.md"), close});
+  run("not the oldest", {"expect-places 200", "expect-place-used 2 1", "expect-place-used 4 1"});
+  run("used again", {"expect-places 200", "expect-place-used 2 1"});
+
+  const auto stored = values(kOwnPlaces);
+  if (stored.size() != 200) fail("there are " + std::to_string(stored.size()) + " places in the registry");
+  for (const auto& v : stored) {
+    const bool hashed = v.name.size() == 16 && v.name.find_first_not_of(L"0123456789abcdef") == std::wstring::npos;
+    if (!hashed || v.type != REG_BINARY || v.data.empty()) fail("the names or types in the registry");
+    for (const auto part : {std::string_view(".md"), std::string_view(".\0m\0d\0", 6), std::string_view("文档"), std::string_view("\x87\x65\x63\x68", 4)})
+      if (v.data.find(part) != std::string::npos) fail("a path is in the registry");
+  }
+  run("forgotten on request, other settings stay", {"setting FontSize 17", "keep-settings", a, "goto 30", "cmd forget-places", "expect-message 已清除", "expect-places 0", "expect-setting FontSize 17", close});
+  run("and remembered from then on", {"expect-places 1", a, "expect-line-column 30 0", "cmd defaults", "expect-places 1", "cmd forget-places"});
+
+  // As users start it: its own key.
+  forget(kUserPlaces);
+  k.stays({(docs / L"link.md").wstring()});
+  run("an ordinary window", {"await-title link.md - markdow", "close-window link.md - markdow", "expect-windows 1", "expect-places 0"});
+  const auto user = values(kUserPlaces);
+  if (user.size() != 1 || user[0].type != REG_BINARY) fail("an ordinary window stored nothing");
+  // Its start also looks for drafts, which the self-test does not.
+  for (const bool large : {false, true}) {
+    const std::string name = large ? "big.md" : "r.md", title = name + " - 阅读模式 - markdow";
+    write(docs / name, paragraphs(large ? 60000 : 200));
+    run(name + " left in reading mode", {"cmd forget-places", open(name), "reading", "scroll-to 150", close});
+    forget(kUserPlaces);
+    copy_places(kOwnPlaces, kUserPlaces);
+    k.stays({(docs / name).wstring()});
+    run(name + " started as users do", {"await-title " + title, "close-window " + title, "expect-windows 1"});
+    copy_places(kUserPlaces, kOwnPlaces);
+    run(name + " is still where it was", {open(name), "await-reading", "expect-mode reading", "expect-top-line 150"});
+  }
+}
+
+// MKD-77: the statistics panel, next to a document that is edited, saved and replaced meanwhile.
+void statistics(Desk& k) {
+  const auto docs = k.docs();
+  const auto grouped = [](size_t n) {
+    auto s = std::to_string(n);
+    for (int at = static_cast<int>(s.size()) - 3; at > 0; at -= 3) s.insert(static_cast<size_t>(at), ",");
+    return s;
+  };
+  const auto before = kBom + std::string("# 标题 one two\r\n正文 it’s 😀\r\n"), many = numbered(400000, "第 ", " 行 some words 😀\n");
+  write(docs / L"bom.md", before);
+  write(docs / L"mixed.md", "a\r\nb\nc 中\n");
+  write(docs / L"big.md", many);
+  const auto bom = "open " + k.doc("bom.md"), big = "open " + k.doc("big.md"), begin = "begin-open " + k.doc("big.md");
+  const std::string of_bom = "expect-stats-panel 4|3|21|3|41|UTF-8（有 BOM）|CRLF", none = "expect-stats-panel —";
+
+  k.run("each number, by hand", {bom, "cmd stats", "await-stats", of_bom, "expect-stats-fit", "expect-dirty 0",
+        "open " + k.doc("mixed.md"), "expect-stats-note 已变化", none, "stats-button recount", "await-stats", "expect-stats-panel 1|3|5|4|11|UTF-8|混合：CRLF 1，LF 2", "expect-stats-fit",
+        "expect-stats-fit 混合：CRLF 123,456,789，LF 123,456,789"});
+  same(docs / L"bom.md", before);
+  k.run("an empty document, unsaved text, undo", {"cmd stats", "await-stats", "expect-stats-panel 0|0|0|1|0|UTF-8|LF", "type 你好 word", none, "expect-stats-note 已变化",
+        "stats-button recount", "await-stats", "expect-stats-panel 2|1|7|1|11|UTF-8|LF", "cmd undo", none, "expect-text 你好 wor"});
+  k.run("saving keeps the numbers", {"type ab", "cmd stats", "await-stats", "saveas " + k.doc("new.md"), "expect-stats-panel 0|1|2|1|2|UTF-8|LF", "expect-stats-note 统计完成"});
+  k.run("reading mode: still the source", {bom, "reading", "cmd stats", "await-stats", of_bom, "expect-mode reading"});
+  k.run("one panel only", {"type a", "cmd stats", "await-stats", "expect-panels 1", "cmd stats", "await-stats", "expect-panels 1", "expect-stats-panel 0|1|1|1|1|UTF-8|LF",
+        "stats-button close", "expect-panels 0", "cmd stats", "await-stats", "expect-panels 1", "expect-stats-panel 0|1|1|1|1|UTF-8|LF"});
+
+  size_t digits = 0;
+  for (int i = 1; i <= 400000; ++i) digits += std::to_string(i).size();
+  const auto large = "expect-stats-panel " + grouped(800000) + "|" + grouped(800000) + "|" + grouped(400000 * 17 + digits) + "|" + grouped(400001) + "|" + grouped(many.size()) + "|UTF-8|LF";
+  k.run("a large file", {big, "cmd stats", "await-stats", large});
+  k.run("typing meanwhile", {big, "begin-stats", "expect-stats-note 正在统计", none, "type x", "expect-stats-note 已变化", "pause 1500", none, "expect-idle", "expect-dirty 1", "answer no"});
+  k.run("saving meanwhile", {big, "begin-stats", "saveas " + k.doc("copy.md"), "await-stats", large});
+  k.run("searching meanwhile", {big, "begin-stats", "find 第 399999 行", "expect-selection 第 399999 行", "await-stats", large});
+  k.run("closing the panel meanwhile", {big, "begin-stats", "stats-button close", "expect-panels 0", "pause 500", "expect-idle", "cmd stats", "await-stats", large});
+  k.run("closing the window meanwhile", {big, "begin-stats", "expect-close 1"});
+  // While another document is opened, the window already shows its beginning: no number may be there.
+  k.run("opening meanwhile", {bom, "cmd stats", "await-stats", begin, none, "expect-preview 第 1 行", none, "expect-stats-note 正在打开",
+        "stats-button recount", none, "expect-stats-note 正在打开", "await-open 1", none, "expect-stats-note 重新统计", "stats-button recount", "await-stats", large});
+  k.run("opening while it counts", {big, "begin-stats", begin, "expect-preview 第 1 行", none, "await-open 1", "pause 1500", none, "expect-idle"});
+  k.run("opening given up", {bom, "cmd stats", "await-stats", begin, "expect-preview 第 1 行", "key escape", "await-open 0", none, "expect-stats-note 重新统计", "stats-button recount", "await-stats", of_bom});
+  k.run("from the menu, by keyboard", {"type a", "saveas " + k.doc("k.md"), "type b", "menu-item 文档统计(&U)…", "await-stats", "panel-focus recount", "panel-key tab", "panel-focus close", "panel-key tab",
+        "panel-focus recount", "panel-key ctrl+s", "expect-dirty 0", "expect-panels 1", "type c", none, "panel-key enter", "await-stats", "expect-stats-panel 0|1|3|1|3|UTF-8|LF", "panel-key esc", "expect-panels 0"});
+  k.run("on the screen", {"expect-panel-on-screen"});
+}
+
+// Drafts after the program was ended from outside, in the private folder of the self-test.
+void recovery(Desk& k) {
+  const auto local = k.root() / L"test-local", folder = local / L"markdow" / L"recovery";
+  const auto file = [&](const std::string& name) { return k.dir() + "/" + name; };
+  const auto found = [&] {
+    std::vector<fs::path> all;
+    std::error_code ec;
+    for (const auto& f : fs::directory_iterator(folder, ec))
+      if (f.path().extension() == L".mkdr" || f.path().extension() == L".part") all.push_back(f.path());
+    return all;
+  };
+  const auto count = [&](size_t n) { if (found().size() != n) fail("there are " + std::to_string(found().size()) + " drafts, not " + std::to_string(n)); };
+  // Wait until an edit has been processed, then end the program outside its own code.
+  const auto killed = [&](Steps steps) {
+    steps.push_back("pause 60000");
+    const auto p = k.self_test(L"a.txt", L"a.log", steps);
+    if (!k.logs("ok   expect-dirty 1")) fail("the writer did not reach its edit");
+    if (count_lines(k.log(), "FAIL")) fail("the writer failed");
+    ::TerminateProcess(p.h, 1);
+    ::WaitForSingleObject(p.h, 10000);
+    count(1);
+  };
+  const std::string base = kBom + std::string("base\r\n"), begin = "begin-open " + file("preview.md");
+  fs::create_directory(local);
+
+  write(k.root() / L"original.md", base);
+  killed({"start-recovery", "open " + file("original.md"), "key ctrl+end", "type 甲🙂", "cmd undo", "cmd redo", "answer no", "expect-open-fails " + file("missing.md"), "expect-endsession 1",
+          "answer cancel", "new", "expect-dirty 1"});
+  same(k.root() / L"original.md", base);
+  write(k.root() / L"original.md", "external");
+  const auto partial = found().at(0).replace_extension(L".part");
+  write(partial, "incomplete");
+  write(k.root() / L"preview.md", times(120000, "预览 abc\r\n") + "tail");
+  k.run("a draft waits for a file that is being opened", {"answer cancel", begin, "start-recovery", "expect-no-message", "expect-preview 预览 abc", "await-open 1", "expect-message 已变化", "expect-title preview.md - markdow"});
+  count(2);
+  k.run("later", {"answer cancel", "start-recovery", "expect-message 已变化", "expect-message 可能缺少最近的修改", "expect-dirty 0"});
+  count(2);
+  same(partial, "incomplete");
+  k.run("recovered, but not over the original", {"answer cancel", "start-recovery", "answer yes", "cmd recover", "expect-message 可能缺少最近的修改", "expect-text " + std::string(kBom) + "base\\r\\n甲🙂",
+        "expect-dirty 1", "expect-title *恢复副本 - markdow", "cmd save", "expect-message 另存为", "expect-save-fails " + file("original.md"), "expect-message 其他位置", "type 新", "answer no",
+        begin, "expect-preview 预览 abc", "key escape", "await-open 0", "expect-text " + std::string(kBom) + "新base\\r\\n甲🙂", "expect-dirty 1", "answer cancel", "cmd recover", "expect-message 没有待恢复"});
+  count(1);
+  k.run("recovered again and saved", {"answer yes", "start-recovery", "expect-text " + std::string(kBom) + "新base\\r\\n甲🙂", "saveas " + file("copy.md"), "expect-dirty 0", "answer cancel", "cmd recover", "expect-message 没有待恢复"});
+  count(0);
+  same(k.root() / L"original.md", "external");
+  same(k.root() / L"copy.md", kBom + std::string("新base\r\n甲🙂"));
+
+  killed({"start-recovery", "type A中", "expect-dirty 1"});
+  const auto cut = found().at(0);
+  fs::resize_file(cut, fs::file_size(cut) - 1);
+  k.run("a draft without its end", {"answer cancel", "start-recovery", "expect-message 截断", "answer yes", "cmd recover", "expect-text A", "expect-dirty 1", "answer no", "new", "expect-dirty 0"});
+  count(0);
+
+  killed({"start-recovery", "type D", "expect-dirty 1"});
+  k.run("not deleted without a second question", {"answer no", "start-recovery", "expect-message 永久删除"});
+  count(1);
+  k.run("deleted when asked twice", {"answer no-yes", "start-recovery", "expect-dirty 0"});
+  count(0);
+
+  killed({"start-recovery", "type 猫🙂猫🙂", "replace-all 猫🙂|海🌊", "expect-text 海🌊海🌊", "expect-dirty 1"});
+  k.run("all replacements are in the draft", {"answer yes", "start-recovery", "expect-text 海🌊海🌊", "expect-title *恢复副本 - markdow", "answer no", "new"});
+  count(0);
+  k.run("closing without saving leaves no draft", {"start-recovery", "type draft", "answer cancel", "expect-close 0", "expect-dirty 1", "answer no", "expect-close 1"});
+  count(0);
+
+  fs::rename(local, k.root() / L"data");
+  write(local, "blocked");
+  k.run("no place for drafts", {"start-recovery", "expect-message 无法访问", "type rescue", "expect-message 草稿写入失败", "expect-dirty 1", "expect-text rescue", "saveas " + file("rescue.md"), "expect-dirty 0"});
+  same(k.root() / L"rescue.md", "rescue");
+  fs::remove(local);
+  fs::rename(k.root() / L"data", local);
+  write(folder / L"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.mkdr", "damaged");
+  k.run("a damaged draft", {"start-recovery", "expect-message 无法恢复", "expect-dirty 0"});
+  count(1);
+}
+
+// A real unhandled exception. The record names the build and the exception, and nothing of the document.
+void crash_records(Desk& k) {
+  constexpr DWORD kRaised = 0xE042BDA7;
+  const auto app = k.root() / L"test-local" / L"markdow", logs = app / L"crash";
+  fs::create_directories(app);
+  const auto records = [&](size_t n) {
+    std::vector<std::string> all;
+    for (const auto& f : fs::directory_iterator(logs)) all.push_back(read(f.path()));
+    if (all.size() != n) fail("there are " + std::to_string(all.size()) + " records, not " + std::to_string(n));
+    return all;
+  };
+  const auto raised = [&](const std::string& name, const Steps& steps) {
+    k.run(name, steps, kRaised);
+    if (count_lines(k.log(), "raising 0xE042BDA7") != 1 || count_lines(k.log(), "FAIL")) fail(name + ": it did not come to the exception");
+  };
+  const auto now = [] {  // as the record has it
+    SYSTEMTIME t;
+    ::GetSystemTime(&t);
+    char s[32];
+    std::snprintf(s, sizeof s, "%04d-%02d-%02dT%02d:%02d:%02dZ", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    return std::string(s);
+  };
+
+  k.run("no record without a crash", {"new", "quit"});
+  records(0);
+  const auto start = now();
+  raised("a crash", {"start-recovery", "type private-content-测试", "expect-dirty 1", "raise-exception"});
+  const auto prior = records(1)[0];
+  raised("a second crash", {"raise-exception"});
+  const auto both = records(2);
+  const auto end = now();
+  if (both[0] != prior && both[1] != prior) fail("the first record has changed");
+  const std::string build = "version=" MARKDOW_VERSION_STR "\r\ncommit=" MARKDOW_COMMIT_STR "\r\nutc=";
+  static const std::regex rest(R"((\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\r\nexception=0xE042BDA7\r\n)");
+  for (const auto& record : both) {
+    std::smatch m;
+    const auto tail = record.starts_with(build) ? record.substr(build.size()) : "";
+    if (!std::regex_match(tail, m, rest)) fail("unexpected record: " + record);
+    if (m[1] < start || m[1] > end) fail("wrong time: " + record);
+  }
+  k.run("the draft of that crash", {"answer yes", "start-recovery", "expect-text private-content-测试", "expect-dirty 1", "answer no", "new", "quit"});
+  records(2);
+  fs::rename(logs, k.root() / L"reports");
+  write(logs, "blocked");
+  raised("no place for a record", {"raise-exception"});
+  same(logs, "blocked");
+}
