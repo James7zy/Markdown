@@ -902,8 +902,11 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       switch (LOWORD(w)) {
         case SB_LINEUP: view_.scroll_rows(-1); break;
         case SB_LINEDOWN: view_.scroll_rows(1); break;
-        case SB_PAGEUP: view_.scroll_rows(-view_.page_rows()); break;
-        case SB_PAGEDOWN: view_.scroll_rows(view_.page_rows()); break;
+        case SB_PAGEUP:  // the row above becomes the last one
+          view_.scroll_rows(-1);
+          view_.scroll_rows(1 - view_.rows_that_fit(true));
+          break;
+        case SB_PAGEDOWN: view_.scroll_rows(view_.rows_that_fit(false)); break;
         case SB_TOP: view_.scroll_to_line(0); break;
         case SB_BOTTOM: view_.scroll_to_line(displayed().buffer().line_count() - 1); break;
         case SB_THUMBTRACK:
@@ -1049,27 +1052,21 @@ void MainWindow::update_scrollbar() {
   ::SetScrollInfo(hwnd_, SB_VERT, &si, TRUE);
 }
 
-POINT MainWindow::ime_point() {
-  POINT p = view_.caret_point_px();
-  p.y += static_cast<LONG>((view_.line_height_px() - view_.natural_height_px()) / 2);  // half the spacing is above the text
-  return p;
-}
-
 void MainWindow::update_ime() {
   if (::GetFocus() != hwnd_) return;
-  const POINT p = view_.caret_point_px(), text = ime_point();
-  if (const int height = static_cast<int>(view_.line_height_px()); height != caret_height_)
+  const POINT p = view_.caret_point_px();
+  if (const int height = static_cast<int>(view_.natural_height_px()); height != caret_height_)
     ::CreateCaret(hwnd_, nullptr, 2, caret_height_ = height);  // system caret for IME/a11y
   ::SetCaretPos(p.x, p.y);
   HIMC imc = ::ImmGetContext(hwnd_);
   if (!imc) return;
   COMPOSITIONFORM cf{};
   cf.dwStyle = CFS_POINT;
-  cf.ptCurrentPos = text;
+  cf.ptCurrentPos = p;
   ::ImmSetCompositionWindow(imc, &cf);
   CANDIDATEFORM cand{};
   cand.dwStyle = CFS_CANDIDATEPOS;
-  cand.ptCurrentPos = {p.x, p.y + static_cast<LONG>(view_.line_height_px())};
+  cand.ptCurrentPos = {p.x, p.y + static_cast<LONG>(view_.natural_height_px())};
   ::ImmSetCandidateWindow(imc, &cand);
   LOGFONTW lf{};
   lf.lfHeight = -static_cast<LONG>(view_.font_size() * static_cast<float>(::GetDpiForWindow(hwnd_)) / 96.0f);
@@ -1111,7 +1108,7 @@ void MainWindow::on_key(WPARAM vk) {
       break;
     case VK_PRIOR:
     case VK_NEXT: {
-      const int rows = view_.page_rows() - 1;
+      const int rows = view_.rows_that_fit(vk == VK_PRIOR) - 1;
       e.set_caret(view_.offset_rows_away(e.caret(), vk == VK_PRIOR ? -rows : rows), shift);
       view_.scroll_rows(vk == VK_PRIOR ? -rows : rows);
       vertical = true;
@@ -3733,12 +3730,12 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       ::SetForegroundWindow(hwnd_);
       ::SetFocus(hwnd_);
       if (::GetFocus() != hwnd_) fail("no keyboard focus");
-    } else if (cmd == "expect-system-caret") {  // as high as a row
+    } else if (cmd == "expect-system-caret") {  // as high as the text
       GUITHREADINFO info{};
       info.cbSize = sizeof info;
       ::GetGUIThreadInfo(::GetCurrentThreadId(), &info);
       const LONG high = info.rcCaret.bottom - info.rcCaret.top;
-      if (std::abs(static_cast<float>(high) - view_.line_height_px()) > 1.5f) fail("system caret is " + std::to_string(high) + " px high");
+      if (std::abs(static_cast<float>(high) - view_.natural_height_px()) > 1.5f) fail("system caret is " + std::to_string(high) + " px high");
       COMPOSITIONFORM form{};
       if (HIMC imc = ::ImmGetContext(hwnd_)) ::ImmGetCompositionWindow(imc, &form), ::ImmReleaseContext(hwnd_, imc);
       // Half of the added height is above the text, on the first line as on any other.

@@ -256,7 +256,6 @@ class MainWindow {
   std::wstring quiet_save_;  // self-test: the path chosen in the next save dialog; empty: cancelled
   std::wstring quiet_font_;  // self-test: the face chosen in the font dialog; empty: cancelled
   int caret_height_ = 0;  // of the system caret
-  POINT ime_point();  // where a composition starts
   void choose_spacing(UINT index);  // of kSpacings
   void choose_reading_width(UINT index);  // of kReadingWidths
   void zoom(int steps);

@@ -353,15 +353,18 @@ float TextView::layout_width() const {
 }
 
 uint64_t TextView::last_whole_line() const {
-  const float area = static_cast<float>(height_px_) * 96.0f / static_cast<float>(dpi_) - kStatusHeight;
+  const float area = area_height();
   size_t i = visible_.size();
   while (i > 1 && visible_y_[i - 1] + visible_[i - 1].height > area) --i;
   return i ? visible_[i - 1].line : top_line_;
 }
 
+float TextView::area_height() const {
+  return static_cast<float>(height_px_) * 96.0f / static_cast<float>(dpi_) - kStatusHeight;
+}
+
 int TextView::page_rows() const {
-  const float h = static_cast<float>(height_px_) * 96.0f / static_cast<float>(dpi_) - kStatusHeight;
-  return std::max(1, static_cast<int>(h / line_height_));
+  return std::max(1, static_cast<int>(area_height() / line_height_));
 }
 
 bool TextView::make_layout(uint64_t line, Layout* out) {
@@ -633,8 +636,8 @@ void TextView::pos_of(const Layout& l, uint32_t unit, float* x, float* y, float*
     return;
   }
   *x = cells_x(l, unit);
-  *y = 0;
-  *h = std::min(line_height_, l.height);
+  *y = (line_height_ - natural_height()) / 2;  // the text's own place in a spaced row, as the hit test gives it
+  *h = std::min(natural_height(), l.height);
 }
 
 uint32_t TextView::unit_at_xy(const Layout& l, float x, float y) const {
@@ -677,7 +680,7 @@ void TextView::draw_code_back(const Layout& l, float ly) {
 void TextView::paint() {
   if (!ed_ || !create_device()) return;
   const TextBuffer& b = ed_->buffer();
-  const float area_h = static_cast<float>(height_px_) * 96.0f / static_cast<float>(dpi_) - kStatusHeight;
+  const float area_h = area_height();
   rt_->BeginDraw();
   rt_->Clear(dark_ ? kDark.back : kLight.back);
   visible_.clear();
@@ -855,7 +858,7 @@ void TextView::fill_page() {
   top_line_ = ed_->buffer().line_count() - 1;
   Layout l;
   top_row_ = make_layout(top_line_, &l) ? static_cast<uint32_t>(row_tops(l).size() - 1) : 0;
-  scroll_rows(-(page_rows() - 1));
+  scroll_rows(1 - rows_that_fit(true));
   if (line < top_line_ || (line == top_line_ && row < top_row_)) top_line_ = line, top_row_ = row;
   visible_.clear();
 }
@@ -875,22 +878,47 @@ void TextView::ensure_caret_visible() {
     visible_.clear();
     return;
   }
-  // Is the caret row above the bottom edge? Count rows from the top of the view.
-  const int page = page_rows();
-  int64_t seen = 0;
-  for (uint64_t line = top_line_; line <= cl && seen <= page; ++line) {
-    if (line == cl) {
-      seen += row - (line == top_line_ ? top_row_ : 0);
-      break;
-    }
+  // Is the whole caret row above the bottom edge? Rows differ in height: a line of Chinese text in a Latin font, a heading.
+  const float area = area_height();
+  float y = 0;
+  for (uint64_t line = top_line_; line <= cl && y < area; ++line) {
     Layout t;
     if (!make_layout(line, &t)) break;
-    seen += static_cast<int64_t>(row_tops(t).size()) - (line == top_line_ ? top_row_ : 0);
+    const auto edges = row_edges(t);
+    if (line == top_line_) y -= edges[std::min<size_t>(top_row_, edges.size() - 2)];
+    if (line == cl && y + edges[row + 1] <= area + 0.01f) return;
+    y += edges.back();
   }
-  if (seen < page) return;
   top_line_ = cl;
   top_row_ = row;
-  scroll_rows(-(page - 1));
+  scroll_rows(1 - rows_that_fit(true));
+}
+
+std::vector<float> TextView::row_edges(Layout& l) {
+  auto edges = row_tops(l);
+  edges.push_back(l.height);
+  return edges;
+}
+
+int TextView::rows_that_fit(bool up) {
+  const float area = area_height() + 0.01f;
+  const uint64_t lines = ed_->buffer().line_count();
+  float y = 0;
+  int rows = 0;
+  for (uint64_t line = top_line_; line < lines; up ? --line : ++line) {  // below 0 it wraps round, which ends it too
+    Layout l;
+    if (!make_layout(line, &l)) break;
+    const auto edges = row_edges(l);
+    const size_t count = edges.size() - 1, top = std::min<size_t>(top_row_, count - 1);
+    const size_t skip = line != top_line_ ? 0 : up ? count - 1 - top : top;
+    for (size_t i = skip; i < count; ++i) {
+      const size_t at = up ? count - 1 - i : i;
+      y += edges[at + 1] - edges[at];
+      if (y > area) return std::max(rows, 1);
+      ++rows;
+    }
+  }
+  return std::max(1, rows + static_cast<int>((area - y) / line_height_));  // as if the document went on
 }
 
 uint64_t TextView::offset_at_point(int x_px, int y_px) {

@@ -75,7 +75,9 @@ class TextView {
   uint32_t top_row() const { return top_row_; }
   void ensure_caret_visible();
   uint64_t top_line() const { return top_line_; }
-  int page_rows() const;
+  int page_rows() const;  // an estimate, for the scroll bar's proportions
+  // Rows that fit whole into the text area at their real heights: from the top row on, or upwards with it as the last.
+  int rows_that_fit(bool up);
   uint64_t last_whole_line() const;  // self-test: as painted
 
   // Pointer mapping. x, y are client pixels.
@@ -199,6 +201,7 @@ class TextView {
   float first_baseline(const Layout& l) const;
   std::vector<uint32_t> row_starts(const Layout& l);  // first unit of each visual row
   std::vector<float> row_tops(Layout& l);  // y of each visual row inside the layout
+  std::vector<float> row_edges(Layout& l);  // ... and the bottom of the last
   uint32_t unit_at(const Layout& l, uint64_t offset) const;
   // Hit testing with the monospace fallback (see precise()). x, y are inside the layout, in DIPs.
   void pos_of(const Layout& l, uint32_t unit, float* x, float* y, float* h) const;
@@ -207,6 +210,7 @@ class TextView {
   void fill_units(const Layout& l, float ly, uint32_t us, uint32_t ue, ID2D1Brush* brush);
   bool wraps() const { return wrap_ && (hit_ok_ || wrap_anyway_); }
   bool narrowed() const { return reading_ && reading_columns_ && wraps(); }  // unwrapped, it would only hide text
+  float area_height() const;  // of the text, above the status bar, in DIPs
   float natural_height() const { return line_height_ / (spaced_ ? static_cast<float>(spacing_) / 100.0f : 1.0f); }
   struct Place {
     size_t index;  // of the figure
