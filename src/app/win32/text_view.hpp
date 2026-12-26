@@ -121,6 +121,7 @@ class TextView {
   int reading_width() const { return reading_columns_; }
   float row_pitch() const { return visible_y_.size() > 1 ? visible_y_[1] - visible_y_[0] : 0; }  // self-test: as painted
   std::optional<float> top_of(uint64_t line) const;  // self-test: as painted
+  std::vector<std::vector<float>> bars() const;  // self-test: x of every '|' and '+', for each painted line that has one
   float wrapped_pitch();  // self-test: the distance of the first two rows of the first painted line, 0 for one row
   float painted_left() const { return painted_left_; }  // self-test
   float text_width() const { return layout_width(); }  // self-test

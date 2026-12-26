@@ -3714,6 +3714,17 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       pump(50);
       const float got = view_.wrapped_pitch(), want = kept_pitch * std::stof(arg) / 100.0f;
       if (std::abs(got - want) > 0.1f) fail("wrapped rows are " + std::to_string(got) + " apart");
+    } else if (cmd == "expect-bars") {  // so many painted table lines, their column separators below each other
+      ::InvalidateRect(hwnd_, nullptr, FALSE);
+      pump(50);
+      const auto bars = view_.bars();
+      if (bars.size() != std::stoull(arg)) fail("there are " + std::to_string(bars.size()) + " lines");
+      for (size_t i = 1; i < bars.size(); ++i) {
+        if (bars[i].size() != bars[0].size()) fail("line " + std::to_string(i) + " has " + std::to_string(bars[i].size()));
+        for (size_t k = 0; k < std::min(bars[i].size(), bars[0].size()); ++k)
+          if (std::abs(bars[i][k] - bars[0][k]) > 0.5f)
+            fail("line " + std::to_string(i) + ", bar " + std::to_string(k) + ": " + std::to_string(bars[i][k]) + " instead of " + std::to_string(bars[0][k]));
+      }
     } else if (cmd == "expect-text-box") {  // "N" characters wide and centred, or "full"; painted there already
       pump(50);
       if (view_.painted_left() != view_.text_left()) fail("not painted there");

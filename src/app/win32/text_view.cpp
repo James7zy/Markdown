@@ -470,6 +470,27 @@ void TextView::draw_figure(const Layout& l, float ly) {
                     at->w, at->h, top + at->h, at->first + rows});
 }
 
+std::vector<std::vector<float>> TextView::bars() const {
+  std::vector<std::vector<float>> found;
+  for (const auto& l : visible_) {
+    UINT32 count = 0;
+    if (!l.layout) continue;
+    l.layout->GetClusterMetrics(nullptr, 0, &count);
+    std::vector<DWRITE_CLUSTER_METRICS> clusters(count);
+    if (!count || FAILED(l.layout->GetClusterMetrics(clusters.data(), count, &count))) continue;
+    std::vector<float> at;
+    float x = 0;
+    size_t unit = 0;
+    for (const auto& c : clusters) {
+      if (unit < l.text.text.size() && (l.text.text[unit] == u'|' || l.text.text[unit] == u'+')) at.push_back(x);
+      x += c.width;
+      unit += c.length;
+    }
+    if (!at.empty()) found.push_back(std::move(at));
+  }
+  return found;
+}
+
 float TextView::wrapped_pitch() {
   if (visible_.empty()) return 0;
   const auto tops = row_tops(visible_[0]);

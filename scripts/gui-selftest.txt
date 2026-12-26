@@ -2433,4 +2433,32 @@ begin-find close
 find-ready
 expect-close 1
 # End MKD-50 background find
+
+# MKD-88 table columns hold with the characters of other fonts, which are not two Latin ones wide
+answer no
+new
+type | 项目 | 说明 | 数 |\n| --- | --- | ---: |\n| 第一项内容比较长的中文 | 短 | 1 |\n| abc | 另一段**比较长**的`中文`说明 | 22 |\n| 😀 中👍 | English, カナ and 한글 | 333 |
+reading
+expect-bars 5
+cmd zoomin
+expect-bars 5
+cmd zoomreset
+shot table-columns
+reading
+# What an input method composes starts at the caret, also after the view was scrolled away from it
+answer no
+new
+type a\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na
+key ctrl+end
+focus
+scroll-to 0
+expect-top-line 0
+compose
+expect-system-caret
+expect-caret-clear
+key ctrl+home
+compose
+expect-system-caret
+answer no
+# End MKD-88
 quit
