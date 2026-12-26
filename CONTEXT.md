@@ -19,7 +19,7 @@
 
 [同步核对报告](docs/reports/2026-12-14-daily-scope-sync.md) 记录 80 张工单回读、13 个版本和依赖检查。
 
-- 按 [ADR-0007](docs/adr/0007-windows-daily-scope.md) 和 [执行计划](docs/plans/execution-plan-windows-first.md) 推进 0.1.1 至 0.1.9，每版打 Windows 包并记录实机反馈。0.2.0 由 MKD-49 验收，0.3.x 做后续增强，1.0.0 另验公开发布条件。只允许数据安全缺陷、严重性能问题和日用阻断进入冻结范围。
+- 按 [ADR-0007](docs/adr/0007-windows-daily-scope.md) 和 [执行计划](docs/plans/execution-plan-windows-first.md) 推进 0.1.1 至 0.1.10，每版打 Windows 包并记录实机反馈。0.2.0 由 MKD-49 验收，0.3.x 做后续增强，1.0.0 另验公开发布条件。只允许数据安全缺陷、严重性能问题和日用阻断进入冻结范围。
 - MD-054 至 057 分别对应 MKD-70、71、72、69。MD-058 至 065 对应 MKD-73 至 80，涵盖紧凑 UI、源码样式、写作辅助、图片插入、统计、偏好、多窗口、位置记忆。先交付普通替换、基础大纲和语法子集，后续增强的整票依赖不阻塞首版。
 - 当前为 [0.1.6 紧凑窗口内测](docs/reports/mkd-46-beta-016.md)。本地 dist 提供安装版、便携版和校验清单，详见[试用与回退](docs/devlog/mkd-46-beta-016.md)，保留 0.1.5 供回退。菜单栏默认收起，提供状态栏入口、右键菜单、Ctrl+Shift+O 大纲和跟随系统的明暗主题。Ctrl+/ 切换只读阅读模式，支持排版、链接、相对文档和本地图片。支持普通单行查找与替换、取消、一次撤销、手动保存原件、冲突提示、本地草稿恢复和诊断。Windows 11 实机和五秒恢复目标待验。
 
@@ -106,6 +106,7 @@
 | 69 | 0.1.8 内测包 | MKD-46 | [验收报告](docs/reports/mkd-46-beta-018.md)，实机待验 |
 | 70 | Windows 11 虚拟机门禁，首批原生缺陷：中文行高与翻页、损坏的 PNG | MKD-86、87、85 | [验收报告](docs/reports/mkd-86-vm-acceptance.md)，虚拟机已验 |
 | 71 | 虚拟机逐项试用，修复表格列对齐、输入法位置、字体对话框、深色启动闪白 | MKD-88、89 | [验收报告](docs/reports/mkd-88-native-trial.md)，虚拟机已验 |
+| 72 | 0.1.9 内测包：带上虚拟机中发现的全部修复 | MKD-46 | [验收报告](docs/reports/mkd-46-beta-019.md)，虚拟机已验 |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包验收 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 基线与原生构建待开始，打包已实现、待实机 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
@@ -115,10 +116,10 @@
 
 已完成切片的提交与证据见上表各行的报告，此处只记现状与下一步。
 
-- **现状**：0.1.8（38c1e70）已打包到本地 `dist/`，在 0.1.7 之上加入 MKD-79 多窗口去重、MKD-80 位置与阅读模式记忆、MKD-77 文档统计。保留 0.1.7、0.1.6 与 0.1.5 供回退。
-- **虚拟机验收**：SSH 主机 `D` 上的 Windows 11 虚拟机是合入代码的必需门禁（[规则](docs/loop/README.md#必需门禁)）。试用说明第 13–31 项已在其中逐项试过（[记录](docs/reports/mkd-88-native-trial.md#试用记录)）。0.1.8 安装包带有第 70、71 项修复的缺陷，日常试用请等 0.1.9。
+- **现状**：0.1.9（9b917e2）已打包到本地 `dist/`，在 0.1.8 之上带有 Windows 11 虚拟机中发现的全部修复，没有新功能；已在虚拟机中从 0.1.8 升级、使用并卸载。0.1.8 带有这些缺陷，只供回退。
+- **虚拟机验收**：SSH 主机 `D` 上的 Windows 11 虚拟机是合入代码的必需门禁（[规则](docs/loop/README.md#必需门禁)）。试用说明第 13–31 项已在其中逐项试过（[记录](docs/reports/mkd-88-native-trial.md#试用记录)）。
 - **等待**：虚拟机做不到、须在实机确认的只剩：150% 与 200% 缩放、不同缩放比例的多显示器、微软拼音、浏览器与 Office 图片。
-- **下一步**：0.1.9 带上第 70、71 项的修复；再把 `scripts/check-gui-*.sh` 的启动路径检查移到虚拟机。随后按[路线图](docs/plans/execution-plan-windows-first.md)做原生构建（MKD-71）、性能基线（MKD-70，物理机）与可靠性复验（MKD-27、52）。
+- **下一步**：把 `scripts/check-gui-*.sh` 的启动路径检查移到虚拟机（MKD-91）。随后按[路线图](docs/plans/execution-plan-windows-first.md)做原生构建（MKD-71）、性能基线（MKD-70，物理机）与可靠性复验（MKD-27、52）。
 - **未结跟进**：MKD-83 首字节密集样本的查找耗时；MKD-47 远端 Windows CI；MKD-70 / MKD-71 实机基线与原生构建。
 - **门禁**：按 [Loop 必需门禁](docs/loop/README.md#必需门禁)。
 - **环境**：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
