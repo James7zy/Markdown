@@ -1651,6 +1651,32 @@ expect-system-caret
 key ctrl+end
 expect-last-number
 expect-caret-clear
+# ... and from a caret near the bottom, where the next page has fewer rows (gate-2 finding)
+answer no
+new
+type a\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\nb\na\na\na\na\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中
+key ctrl+home
+click b
+remember-last-line
+key pgdn
+expect-paged
+expect-caret-clear
+key pgup
+expect-caret-clear
+remember-last-line
+key pgdn
+expect-paged
+answer no
+new
+type 文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\nb\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标
+reading
+key ctrl+home
+click b
+remember-last-line
+key pgdn
+expect-paged
+expect-caret-clear
+reading
 source-font =
 cmd defaults
 answer no
