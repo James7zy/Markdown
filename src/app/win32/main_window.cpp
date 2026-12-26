@@ -580,7 +580,7 @@ void MainWindow::save_place() const {
   const uint32_t row = reading_ ? source_row_ : view_.top_row();
   Place place = place_of(*editor_, line, row, saved_disk_);
   // A minimized window has no page to fill: not the place to return to exactly.
-  if (::IsIconic(hwnd_) && filled_ == filled_now()) place.volume = place.file = place.size = place.modified = 0;
+  if ((::IsIconic(hwnd_) && filled_ == filled_now()) || (reading_ && source_unfilled_)) place.volume = place.file = place.size = place.modified = 0;
   if (reading_) place.in_reading = 1, place.reading = spot_of(*reading_, view_.top_line(), view_.top_row());
   else if (still_returning()) place.in_reading = 1, place.reading = returning_->reading;
   store_place(places_key_, plain_path(path_), place);
@@ -599,6 +599,10 @@ void MainWindow::fill_page() {
 bool MainWindow::still_returning() const {
   return returning_ && !reading_ && !find_dlg_ && editor_->revision() == returning_->revision && !editor_->has_selection() &&
          spot_of(*editor_, view_.top_line(), view_.top_row()) == returning_->source;
+}
+
+void MainWindow::stay_in_source() {
+  if (returning_) cancel_reading();
 }
 
 void MainWindow::show_spot(Editor& editor, const Spot& spot, bool same) {
@@ -804,6 +808,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
     case WM_IME_STARTCOMPOSITION:
       if (opening_) return 0;
       cancel_find();
+      stay_in_source();  // what is composed goes in there
       update_ime();
       break;  // default composition window, positioned at the caret
     case WM_SETCURSOR:
@@ -955,6 +960,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       }
       break;
     case WM_ENTERMENULOOP:
+      stay_in_source();  // the menu is about what shows now
       if (!w) menu_loop_ = ::GetMenu(hwnd_) ? 1 : 0;  // w: TrackPopupMenu
       break;
     case WM_INITMENUPOPUP:
@@ -1323,7 +1329,7 @@ void MainWindow::sync_draft() {
 }
 
 void MainWindow::check_drafts(bool startup) try {
-  leave_reading();
+  if (!startup) leave_reading();  // at the start a file may be on its way back to it
   if (!journal_) return;
   auto ids = platform::DraftFile::list(draft_root_);
   if (!ids) {
@@ -1385,6 +1391,7 @@ void MainWindow::check_drafts(bool startup) try {
     if (answer == IDNO) discard();
     if (answer != IDYES) continue;
     if (!confirm_discard()) return;
+    leave_reading();
     if (!editor_->restore(*draft)) {
       message(L"无法载入草稿。原文档和草稿均已保留。");
       return;
@@ -2012,6 +2019,7 @@ UINT_PTR CALLBACK MainWindow::search_hook(HWND dialog, UINT m, WPARAM w, LPARAM 
 }
 
 void MainWindow::cmd_find_dialog(bool replace) {
+  stay_in_source();
   if (find_dlg_ && replace_dialog_ != replace)
     ::SendDlgItemMessageW(find_dlg_, IDCANCEL, BM_CLICK, 0, 0);
   if (find_dlg_) {
@@ -2643,6 +2651,7 @@ void MainWindow::enter_reading() {
   }
   source_line_ = view_.top_line();
   source_row_ = view_.top_row();
+  source_unfilled_ = ::IsIconic(hwnd_) && filled_ && filled_->shown == editor_.get() && filled_->revision == editor_->revision();
   view_.set_editor(reading_.get());
   view_.set_reading(reading_runs_);
   view_.set_figures(reading_info_->figures, reading_pictures_);
@@ -2660,6 +2669,7 @@ void MainWindow::leave_reading() {
   view_.set_editor(editor_.get());
   view_.set_source_runs(style_runs_);
   view_.scroll_to_line(source_line_, source_row_);
+  if (std::exchange(source_unfilled_, false)) view_.fill_page();
   view_.reset_preferred_x();
   reading_.reset();
   reading_runs_.clear();

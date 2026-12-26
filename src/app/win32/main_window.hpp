@@ -174,6 +174,7 @@ class MainWindow {
   bool style_timer_ = false, styling_ = false;
   uint64_t source_line_ = 0;
   uint32_t source_row_ = 0;
+  bool source_unfilled_ = false;  // that was in a minimized window, which had no page to fill
   struct Returning {  // to the reading view that the file was left in; the source shows meanwhile, and can be edited
     Spot reading;     // where to go in it
     bool same = false;
@@ -228,6 +229,7 @@ class MainWindow {
   Filled filled_now() const;
   void fill_page();
   bool still_returning() const;
+  void stay_in_source();  // the user has begun something there: do not go back to reading mode any more
   void show_spot(Editor& editor, const Spot& spot, bool same);
   bool go_to_saved_place();   // false: none is stored
   struct Evaded { RECT from, to; };
