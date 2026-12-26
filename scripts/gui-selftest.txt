@@ -1652,6 +1652,59 @@ reading
 answer no
 # End MKD-88
 
+# MKD-90: the caret where a very long line is not drawn, or right of the window
+open @DIR@/long.md
+focus
+wrap-anyway 1
+goto 1
+key end
+compose
+expect-system-caret
+goto 2
+key end
+compose
+expect-system-caret
+goto 2
+key end
+key left
+compose
+expect-system-caret
+goto 3
+key end
+compose
+expect-system-caret
+wrap-anyway 0
+cmd wrap
+goto 1
+key end
+compose
+expect-system-caret
+goto 2
+key end
+compose
+expect-system-caret
+goto 2
+key end
+key left
+compose
+expect-system-caret
+goto 3
+key end
+compose
+expect-system-caret
+new
+type-words 180
+key home
+compose
+expect-system-caret
+key end
+compose
+expect-system-caret
+answer no
+cmd wrap
+new
+# End MKD-90
+
 # MKD-87 rows higher than the font's own: headings on Windows, Chinese text in a Latin font everywhere
 answer no
 new

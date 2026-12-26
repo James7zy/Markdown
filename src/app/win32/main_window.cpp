@@ -3821,6 +3821,14 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       const float text = view_.top_of(displayed().caret_line()).value_or(-1.0e6f) * k + above;
       if (std::abs(static_cast<float>(form.ptCurrentPos.y) - text) > 1.5f)
         fail("the composition is at " + std::to_string(form.ptCurrentPos.y) + " px, the text at " + std::to_string(text));
+      RECT rc;
+      ::GetClientRect(hwnd_, &rc);
+      if (static_cast<float>(form.ptCurrentPos.x) < std::floor(view_.text_left() * k) || form.ptCurrentPos.x >= rc.right)
+        fail("the composition is at " + std::to_string(form.ptCurrentPos.x) + " px of " + std::to_string(rc.right));
+      CANDIDATEFORM list{};
+      if (HIMC imc = ::ImmGetContext(hwnd_)) ::ImmGetCandidateWindow(imc, 0, &list), ::ImmReleaseContext(hwnd_, imc);
+      if (list.ptCurrentPos.x != form.ptCurrentPos.x || std::abs(static_cast<float>(list.ptCurrentPos.y - form.ptCurrentPos.y) - view_.natural_height_px()) > 1.5f)
+        fail("the candidates are at " + std::to_string(list.ptCurrentPos.x) + " " + std::to_string(list.ptCurrentPos.y) + " px");
     } else if (cmd == "click-at") {  // "X Y" in DIPs, whatever the view thinks is there
       std::istringstream in(arg);
       float x = 0, y = 0;
