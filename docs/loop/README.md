@@ -11,7 +11,7 @@
 1. 遵守 CLAUDE.md 的项目治理规则：ponytail 最小完整改动、Benchmark First、正确性门禁、中文文档与 Mermaid 架构图、`.claude/` 不入库。
 2. 已接受 ADR 与架构边界优先，不能以精简为由削弱；尤其是 [ADR-0002](../adr/0002-platform-arch-layering.md) 的核心中立、[ADR-0001](../adr/0001-core-cpp23-zero-deps.md) 的核心与测试零第三方依赖、[ADR-0003](../adr/0003-byte-source-and-absolute-memory-budget.md) 的 64 MiB 绝对内存预算。
 3. 架构师按授权裁定 issue 关闭、范围与优先级，并负责**新增需求**：新需求先写入 Jira（动机、验收行为、所属里程碑），再进入切片。范围变更须在执行前写入 ADR、spec 或报告，并遵守范围锁。
-4. 正确性门禁不可为性能让步；候选目标不是实测结果；Wine 中的通过不等于 Windows 实机通过。
+4. 正确性门禁不可为性能让步；候选目标不是实测结果；Wine 中的通过不等于 Windows 通过，验收以 Windows 11 虚拟机为准。
 
 ## 协议入口
 
@@ -52,19 +52,30 @@ flowchart TD
 
 - **Agentic coding loop**：高级研发工程师在切片内按 RED → GREEN → 门禁迭代，直到满足 spec。
 - **Developer feedback loop**：主会话通过切片报告与 devlog 向用户交接用法、原理、取舍与证据，不只报告“已完成”；架构师依据证据裁定下一步。
-- **External feedback loop**：测试专家用 host 单测、Wine 门禁、GUI 自检、差分正确性门禁与基准独立验证。Windows 11 实机的试用与性能验收按里程碑由用户执行，结果按 [实机验收矩阵](../specs/mkd-13-product-acceptance.md) 记录。
+- **External feedback loop**：测试专家用 host 单测、Wine 门禁、GUI 自检、Windows 11 虚拟机门禁、差分正确性门禁与基准独立验证。真实文档试用、物理机性能与虚拟机不能覆盖的项按里程碑由用户执行，结果按 [实机验收矩阵](../specs/mkd-13-product-acceptance.md) 记录。
 
 ## 必需门禁
 
 | 改动范围 | 必需门禁 |
 |---|---|
 | 任何代码改动 | `scripts/test.sh`（host 构建、`ctest`、核心中立检查）与 `scripts/test-windows.sh`（MinGW 交叉构建 + Wine 下同一套单测） |
+| 任何进入 Windows 程序或其测试的代码改动 | 加 `scripts/test-windows-vm.sh`（SSH 主机 `D` 上的 Windows 11 虚拟机，原生运行全部单元测试与 GUI 自检） |
 | `src/app/win32/`、GUI 自检脚本 | 加 `scripts/test-gui.sh`（Wine + Xvfb 下的 `--self-test` 与 `scripts/check-gui-*.sh`） |
 | `packaging/`、版本号、内测包 | 加 `scripts/package-windows.sh`（全新 Wine 前缀中安装 / 试用 / 升级 / 卸载检查） |
 | 性能切片、Experiment issue | 加 `scripts/benchmark.sh` 与 [constraints.md](../../research/constraints.md) 规定的重复与留出复核 |
 | 纯文档 | 不跑门禁；链接与引用路径须存在 |
 
-工具链用 `scripts/bootstrap-toolchain.sh` 解包到 `~/.local/opt/markdow-toolchain`，无需 sudo。Wine 与 Xvfb 只提供功能证据：输入法、DPI、字体渲染、WIC、NTFS、浏览器启动与耗时都需 Windows 实机，缺失时记 `Verification Gap`。
+工具链用 `scripts/bootstrap-toolchain.sh` 解包到 `~/.local/opt/markdow-toolchain`，无需 sudo。
+
+**Windows 11 虚拟机是验收准则**（用户决定，2026-12-26，[MKD-86](../specs/mkd-86-vm-gate.md)）：
+
+- 合入 `develop` 前，待验 commit 必须在虚拟机中得到 `PASS`，并由测试专家在关卡②独立运行。Wine 通过而虚拟机失败，以虚拟机为准，不得合入。
+- `NOT RUN`（虚拟机关机、锁屏、被占用、主机连不上）不是通过：切片停在合入前，报告写“虚拟机未运行”和原因，不得以 Wine 结果代替。
+- 脚本之外的界面行为（真实启动、资源管理器操作、输入法、安装包），切片涉及时在虚拟机中手动操作并留截图；内测包须在虚拟机中安装、启动、升级、卸载各一次。
+- 虚拟机是用户的机器：只在共享目录的 `markdow-gate/` 与自己的临时目录中写入，不动用户的文件、窗口与账号；改过的系统设置须还原；一次只跑一个。
+- 虚拟机不能证明的项记 `Verification Gap`：物理机性能与内存预算、多显示器、真实显卡、未安装的输入法（如微软拼音）。
+
+Wine 与 Xvfb 仍先跑，用于快速反馈和虚拟机尚未覆盖的启动路径检查。
 
 ## 三专家
 
@@ -103,7 +114,7 @@ flowchart TD
 ### 测试专家职责细则
 
 1. **独立取证**：从 spec 的验收条件选择观察方法，检查可能被误判为成功的情形，例如候选悄悄丢弃一次编辑却返回成功、取消后旧结果晚到仍被接管、打包检查用了未提交源码构建的程序。
-2. **执行关卡②的测试**：在待验 commit 的**独立工作树**上运行本片必需门禁；使用空闲的 Xvfb 显示号（`GUI_DISPLAY`、`PKG_DISPLAY`），不与主检出共用 `build-win/` 或 `dist/`。`test-gui.sh` 默认在各自检出的 `build-win/wineprefix-gui` 中运行（`GUI_WINEPREFIX` 可覆盖），`test-windows.sh` 需另设 `WINEPREFIX`。按改动检查边界、并发交错与取消。
+2. **执行关卡②的测试**：在待验 commit 的**独立工作树**上运行本片必需门禁；使用空闲的 Xvfb 显示号（`GUI_DISPLAY`、`PKG_DISPLAY`），不与主检出共用 `build-win/` 或 `dist/`。`test-gui.sh` 默认在各自检出的 `build-win/wineprefix-gui` 中运行（`GUI_WINEPREFIX` 可覆盖），`test-windows.sh` 需另设 `WINEPREFIX`。虚拟机只有一台，`scripts/test-windows-vm.sh` 不与其他运行重叠。按改动检查边界、并发交错与取消。
 3. **证明检查不是空跑**：对新增的门禁或自检做单项变异（改错期望、去掉一步），每一项都必须让检查失败。
 4. **向架构师报告结论**：逐项给出观察、命令、环境与日志位置。失败时列出可复跑的反例，修复后复验。缺少合入所需证据时标出阻塞项；属于上层能力的待验项，交架构师在对应 Jira issue 跟踪。
 5. **编写单元测试与回归用例**：把验收条件和发现的缺陷落成可复跑用例：纯逻辑进 `tests/unit/` 并接入 `ctest`，脚本行为进 `tests/scripts/`，窗口行为进 `scripts/gui-selftest.txt` 与 `scripts/check-gui-*.sh`。不留在一次性脚本里，不引第三方框架（ADR-0001）。写测试同样先 RED 后 GREEN。

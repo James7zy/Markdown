@@ -15,7 +15,7 @@ Delivery 验证本次功能能不能交付；Quality 研究整个系统还有哪
 | 并发缺陷 | 取消后旧结果晚到被接管 | 建立可重复的交错场景 |
 | 架构违规 | `src/editor/` 包含 Windows 头文件 | 修复并强化 `check-neutrality.sh` |
 | 测试假阳性 | 并行单测共用临时目录而偶然通过 | 强化验证方法（见 MKD-81） |
-| 实机缺口 | 输入法、DPI、NTFS 链接只在 Wine 验过 | `Verification Gap`，按实机验收矩阵跟踪 |
+| 实机缺口 | 多显示器、物理机性能，或虚拟机中也未操作过的行为 | `Verification Gap`，按实机验收矩阵跟踪 |
 
 **执行**：
 
@@ -51,7 +51,7 @@ flowchart TD
 - 每轮只改一个变量；同一轮不同时改候选与评分口径（修改 constraints.md 属于评分口径变更）。
 - 正确性全过、收益超过多轮基线噪声、未超 64 MiB 内存预算、留出种子 `9001` 也能复现，才保留候选；否则记录原因并回退。
 - 保存候选 commit、基准程序版本、种子、文件哈希、CPU、OS、编译器与参数，以及每次重复的原始值。
-- Linux host 数字只用于开发期比较；Windows 首发的性能结论须来自 Windows x86-64 实机，缺失时记 `Verification Gap`。
+- Linux host 数字只用于开发期比较；Windows 首发的性能结论须来自 Windows x86-64 物理机，虚拟机数字只作参考，缺失时记 `Verification Gap`。
 
 ## 与其他闭环的交接
 

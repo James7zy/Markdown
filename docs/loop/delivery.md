@@ -23,8 +23,9 @@ superpowers 插件仅在本工程启用（`.claude/settings.json`，不入库）
 
 - **host 单测层（严格 RED → GREEN → REFACTOR）**：`tests/unit/` + `ctest`（`scripts/test.sh`），零依赖断言 runner。被测 L2 / L3 模块必须 OS 与 ISA 中立，host 与 Windows 编译同一份源文件。提交顺序：**RED 提交（仅失败测试与必要的空桩）→ GREEN 提交（最小实现）**，在 git 历史中可见。
 - **差分正确性层**：候选实现与参考实现在同一编辑轨迹上逐步对照；门禁自检必须证明故障注入（悄悄丢一次编辑、错算行索引，见 `markdow-bench check --fault`）会让门禁失败。
-- **Windows 层**：`scripts/test-windows.sh` 交叉构建并在 Wine 下运行同一套单元测试。涉及 `src/platform/win32/` 的行为，Wine 结果只作功能冒烟，最终以 Windows 实机为准。
+- **Windows 层**：`scripts/test-windows.sh` 交叉构建并在 Wine 下运行同一套单元测试。涉及 `src/platform/win32/` 的行为，Wine 结果只作功能冒烟，最终以 Windows 11 虚拟机为准。
 - **GUI 层**：动到 `src/app/win32/` 时，先在 `scripts/gui-selftest.txt` 或 `scripts/check-gui-*.sh` 加入失败步骤（RED 在旧程序上以明确诊断失败），再实现；`scripts/test-gui.sh` 截图存 `build-win/gui-shots/`。
+- **虚拟机层**：`scripts/test-windows-vm.sh` 在 Windows 11 中原生运行同一套单元测试与 GUI 自检，结果在 `build-win/vm/`。只在 Windows 上出现的缺陷，RED 须在虚拟机中失败；能在 Wine 中重现的，两边都要失败。规则见[必需门禁](README.md#必需门禁)。
 - **打包层**：动到 `packaging/` 或打内测包时跑 `scripts/package-windows.sh`，规则见下文“内测包切片”。
 - **性能层**：只在性能切片或 Experiment issue 中要求，验收归 [Quality](quality.md)。
 
@@ -59,7 +60,7 @@ sequenceDiagram
 - 每片独立上下文；新切片从 CLAUDE.md、CONTEXT.md、Jira、相关 ADR / spec / plan 与上一份报告恢复，不继承全部聊天历史。
 - 测试专家从待验 commit 独立取证，记录 commit、命令、环境（OS、CPU、GCC / MinGW / Wine / NSIS 版本）、结果、日志位置与未运行项。研发自测不能替代独立验收。
 - 合入前确认验收与 review 对应最终提交；rebase 或代码变化后重新评审差异并复跑必需门禁，不得复用与最终版本不匹配的通过结论。
-- 区分“切片可合入”与“能力可关闭”：Wine 已验证而实机待验的能力，切片可合入，Jira issue 保持进行中；本片必需证据缺失则不得合入。
+- 区分“切片可合入”与“能力可关闭”：Wine 与虚拟机门禁已通过、虚拟机不能证明的项待验时，切片可合入，Jira issue 保持进行中；本片必需证据缺失则不得合入。
 - 当前切片内的失败由 Delivery 修复，遵守约 5 次派发与 2-strike 护栏；不得转入 Quality 以重置预算或绕开阻塞。
 
 ## 内测包切片
@@ -90,7 +91,7 @@ sequenceDiagram
 4. **取消与过期结果**：取消、切换文档或版本变化后，旧的后台结果不会晚到被接管（MKD-56）。
 5. **检查不是空跑**：新增的门禁或自检步骤经单项变异验证会失败。
 
-目前没有远端 CI（Windows CI 归 MKD-47）；即使以后接入，CI 也不替代本协议的独立门禁与实机验收。
+目前没有远端 CI（Windows CI 归 MKD-47）；即使以后接入，CI 也不替代本协议的独立门禁与虚拟机验收。
 
 ## 与其他闭环的交接
 
