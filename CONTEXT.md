@@ -101,6 +101,7 @@
 | 64 | 新建、打开与链接不替换当前文档 | MKD-79 | [验收报告](docs/reports/mkd-79-new-windows.md)，实机待验 |
 | 65 | 一次打开多份文档，另存为不覆盖别的窗口 | MKD-79 | [验收报告](docs/reports/mkd-79-many-files.md)，实机待验 |
 | 66 | 回到上次的光标与滚动位置 | MKD-80 | [验收报告](docs/reports/mkd-80-places.md)，实机待验 |
+| 67 | 回到上次的阅读模式与其中的位置 | MKD-80 | [验收报告](docs/reports/mkd-80-reading.md)，实机待验 |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包验收 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 基线与原生构建待开始，打包已实现、待实机 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
@@ -112,7 +113,7 @@
 
 - **现状**：0.1.7（762bc14）已打包到本地 `dist/`，含 MKD-74 源码着色与行号、MKD-75 写作辅助、MKD-76 图片粘贴与拖放、MKD-78 本地偏好与窗口位置。保留 0.1.6 与 0.1.5 供回退。
 - **等待**：Windows 11 实机按 0.1.7 [试用说明](docs/devlog/mkd-46-beta-017.md)反馈。第 13、14 项关闭 MKD-23，第 15–19 项关闭 MKD-73，第 20–26 项关闭 MKD-74、75、76、78。
-- **下一步**：按[路线图](docs/plans/execution-plan-windows-first.md)进入 0.1.8：MKD-79 多窗口去重（[产品验收](docs/specs/mkd-79-windows.md)，三个切片都已合入，尚未打包，实机待验）、MKD-80 位置记忆（[产品验收](docs/specs/mkd-80-view-memory.md)，80a 已合入，接着做 80b 阅读模式）、MKD-77 统计。
+- **下一步**：按[路线图](docs/plans/execution-plan-windows-first.md)进入 0.1.8：MKD-79 多窗口去重（[产品验收](docs/specs/mkd-79-windows.md)，三个切片都已合入，尚未打包，实机待验）、MKD-80 位置记忆（[产品验收](docs/specs/mkd-80-view-memory.md)，两个切片都已合入，尚未打包，实机待验）、MKD-77 统计（[规格](docs/specs/mkd-77-statistics.md)，进行中）。
 - **未结跟进**：0.1.7 在阅读模式中按回车打开链接会给目标文档加入空行，已在 79b 修复，随 0.1.8 交付；恢复草稿后窗口标题未更新（0.1.6 起，原因未查明）；从命令行打开后滚动条滑块占满轨道，直到下一次操作（原因未查明，待实机看）；MKD-83 首字节密集样本的查找耗时；MKD-47 远端 Windows CI；MKD-70 / MKD-71 实机基线与原生构建。
 - **门禁**：按 [Loop 必需门禁](docs/loop/README.md#必需门禁)。
 - **环境**：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
