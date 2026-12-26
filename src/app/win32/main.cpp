@@ -1,6 +1,6 @@
 // markdow Win32 entry point (ADR-0005). Usage:
 //   markdow.exe [file]                     open file (if given)
-//   markdow.exe --self-test SCRIPT LOG     run a scripted GUI smoke test and exit (0 = pass)
+//   markdow.exe --self-test SCRIPT LOG     run a scripted GUI smoke test and exit (0 = pass); one more argument: show as a user would see it
 #include "app/win32/crash_log.hpp"
 #include "app/win32/instances.hpp"
 #include "app/win32/main_window.hpp"
@@ -54,7 +54,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     win.expect_file(args[0]);
   }
   if (self_test) win.use_test_settings();
-  const bool created = win.create(inst, self_test ? SW_SHOWNOACTIVATE : show);
+  const bool created = win.create(inst, self_test && args.size() == 3 ? SW_SHOWNOACTIVATE : show);
   lock.reset();
   if (!created) {
     ::MessageBoxW(nullptr, L"无法创建窗口（Direct2D 初始化失败）。", L"markdow", MB_ICONERROR);
