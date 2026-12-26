@@ -1109,8 +1109,15 @@ void MainWindow::on_key(WPARAM vk) {
     case VK_PRIOR:
     case VK_NEXT: {
       const int rows = view_.rows_that_fit(vk == VK_PRIOR) - 1;
+      const bool shown = view_.side_of(e.caret()) == 0;
       e.set_caret(view_.offset_rows_away(e.caret(), vk == VK_PRIOR ? -rows : rows), shift);
       view_.scroll_rows(vk == VK_PRIOR ? -rows : rows);
+      // Higher rows on the new page leave room for fewer: then the caret gives way, not the page.
+      while (shown && view_.side_of(e.caret()) > 0) {
+        const auto up = view_.offset_rows_away(e.caret(), -1);
+        if (up == e.caret()) break;
+        e.set_caret(up, shift);
+      }
       vertical = true;
       break;
     }

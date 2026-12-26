@@ -31,8 +31,9 @@ bool intact(View body, uint32_t expected) {
   return ~crc == expected;
 }
 
-// Decoders differ in what they say to damaged pixels: Windows' own reports success (MKD-85). So the damage is found
-// here, by the checksums and the head of the compressed data. Damage in an ancillary chunk leaves the picture whole.
+// Decoders differ in what they say to damaged pixels: Windows' own reports success (MKD-85). So damage is
+// found here, by the checksums and the head of the compressed data; a file written wrong, with sums that fit, is not.
+// Damage in an ancillary chunk leaves the picture whole.
 Size png_size(View s) {
   if (s.size() < 33 || !s.starts_with("\x89PNG\r\n\x1a\n") || be32(s, 8) != 13 || s.substr(12, 4) != "IHDR")
     return corrupt;

@@ -714,7 +714,8 @@ void TextView::paint() {
       if (sel_e > l.shown_end && !l.truncated) {  // the line break is selected
         float x = 0, cy = 0, hh = 0;
         pos_of(l, static_cast<uint32_t>(l.text.text.size()), &x, &cy, &hh);
-        rt_->FillRectangle(D2D1::RectF(text_left() + x, ly + cy, text_left() + x + char_width_ / 2, ly + cy + hh), sel_brush_.p);
+        const auto edges = row_edges(l);  // the whole row, so that spaced rows show no gaps
+        rt_->FillRectangle(D2D1::RectF(text_left() + x, ly + edges[edges.size() - 2], text_left() + x + char_width_ / 2, ly + edges.back()), sel_brush_.p);
       }
     }
     rt_->DrawTextLayout(D2D1::Point2F(text_left(), ly), l.layout.p, text_brush_.p);
@@ -863,35 +864,39 @@ void TextView::fill_page() {
   visible_.clear();
 }
 
-void TextView::ensure_caret_visible() {
-  const uint64_t cl = ed_->caret_line();
+int TextView::side_of(uint64_t offset, uint32_t* at_row) {
+  const uint64_t at = *ed_->buffer().line_of(offset);
   Layout l;
-  if (!make_layout(cl, &l)) return;
+  if (!make_layout(at, &l)) return 0;
   float x = 0, cy = 0, hh = 0;
-  pos_of(l, unit_at(l, ed_->caret()), &x, &cy, &hh);
-  const auto tops = row_tops(l);
+  pos_of(l, unit_at(l, offset), &x, &cy, &hh);
+  const auto own = row_edges(l);
   uint32_t row = 0;
-  while (row + 1 < tops.size() && tops[row + 1] <= cy + 0.5f) ++row;
-  if (cl < top_line_ || (cl == top_line_ && row < top_row_)) {
-    top_line_ = cl;
-    top_row_ = row;
-    visible_.clear();
-    return;
-  }
-  // Is the whole caret row above the bottom edge? Rows differ in height: a line of Chinese text in a Latin font, a heading.
+  while (row + 2 < own.size() && own[row + 1] <= cy + 0.5f) ++row;
+  if (at_row) *at_row = row;
+  if (at < top_line_ || (at == top_line_ && row < top_row_)) return -1;
+  // Rows differ in height: a line of Chinese text in a Latin font, a heading.
   const float area = area_height();
   float y = 0;
-  for (uint64_t line = top_line_; line <= cl && y < area; ++line) {
+  for (uint64_t line = top_line_; line <= at && y < area; ++line) {
     Layout t;
-    if (!make_layout(line, &t)) break;
-    const auto edges = row_edges(t);
+    if (line != at && !make_layout(line, &t)) return 0;
+    const auto edges = line == at ? own : row_edges(t);
     if (line == top_line_) y -= edges[std::min<size_t>(top_row_, edges.size() - 2)];
-    if (line == cl && y + edges[row + 1] <= area + 0.01f) return;
+    if (line == at && y + edges[row + 1] <= area + 0.01f) return 0;
     y += edges.back();
   }
-  top_line_ = cl;
+  return 1;
+}
+
+void TextView::ensure_caret_visible() {
+  uint32_t row = 0;
+  const int side = side_of(ed_->caret(), &row);
+  if (!side) return;
+  top_line_ = ed_->caret_line();
   top_row_ = row;
-  scroll_rows(1 - rows_that_fit(true));
+  visible_.clear();
+  if (side > 0) scroll_rows(1 - rows_that_fit(true));
 }
 
 std::vector<float> TextView::row_edges(Layout& l) {

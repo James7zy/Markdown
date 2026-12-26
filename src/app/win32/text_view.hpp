@@ -74,6 +74,8 @@ class TextView {
   void fill_page();  // scrolls back if there is less than a page below the top
   uint32_t top_row() const { return top_row_; }
   void ensure_caret_visible();
+  // Where the row of that offset is: 0 all on screen, -1 above, 1 below, if only in part.
+  int side_of(uint64_t offset, uint32_t* row = nullptr);
   uint64_t top_line() const { return top_line_; }
   int page_rows() const;  // an estimate, for the scroll bar's proportions
   // Rows that fit whole into the text area at their real heights: from the top row on, or upwards with it as the last.
