@@ -173,6 +173,9 @@ class MainWindow {
   bool style_timer_ = false, styling_ = false;
   uint64_t source_line_ = 0;
   uint32_t source_row_ = 0;
+  // Where the view was put to show a full page of a changed file. A window that grows, or was minimized, shows less than
+  // that until it is done again; not once the user has scrolled.
+  std::optional<std::pair<uint64_t, uint32_t>> filled_;
   // Find (ADR-0004 §5: byte-exact, optional ASCII case-insensitive).
   bool find_timer_ = false;  // a search or replacement is outstanding
   bool find_cancelled_ = false;
@@ -208,6 +211,7 @@ class MainWindow {
   int place_window(int show);  // before it is shown; how to show it
   void save_window() const;
   void save_place() const;    // of the document, before the window shows another one or closes
+  void fill_page();
   bool go_to_saved_place();   // false: none is stored
   struct Evaded { RECT from, to; };
   std::optional<Evaded> evaded_;  // place_window() found another window at the stored place

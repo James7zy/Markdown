@@ -581,12 +581,18 @@ void MainWindow::save_place() const {
   store_place(places_key_, plain_path(path_), place_of(*editor_, line, row, saved_disk_));
 }
 
+void MainWindow::fill_page() {
+  view_.fill_page();
+  filled_.emplace(view_.top_line(), view_.top_row());
+}
+
 bool MainWindow::go_to_saved_place() {
+  filled_.reset();
   const auto place = places_key_ ? stored_place(places_key_, plain_path(path_)) : std::nullopt;
   if (!place) return false;
   const ViewTop top = go_to_place(*editor_, *place, saved_disk_);
   view_.scroll_to_line(top.line, top.row);
-  if (!top.same) view_.fill_page();
+  if (!top.same) fill_page();
   view_.reset_preferred_x();
   return true;
 }
@@ -690,6 +696,10 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       return 0;
     case WM_SIZE:
       view_.resize(LOWORD(l), HIWORD(l));
+      if (filled_ && !reading_ && w != SIZE_MINIMIZED) {
+        if (filled_ == std::pair(view_.top_line(), view_.top_row())) fill_page();
+        else filled_.reset();
+      }
       update_scrollbar();
       ::InvalidateRect(hwnd_, nullptr, FALSE);  // shrinking alone uncovers nothing, so Windows would not ask for a paint
       return 0;
@@ -1645,7 +1655,7 @@ bool MainWindow::save_to(const std::wstring& path) {
     message(L"文件已写入，但无法确认磁盘内容与当前文档一致。已保留编辑状态，请核对文件或另存为。\n" + path);
     return false;
   }
-  if (!bound) save_place();  // of the file that this window leaves
+  if (!same_path(path, path_)) save_place();  // of the file that this window leaves, also for a hard link to it
   path_ = path;
   saved_disk_ = written;
   notified_disk_.reset();
