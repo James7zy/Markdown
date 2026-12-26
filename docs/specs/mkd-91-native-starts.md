@@ -39,7 +39,7 @@
 把 `check-gui-places.sh`、`check-gui-stats.sh`、`check-gui-recovery.sh`、`check-gui-crash.sh` 也并入驱动程序，删除这四个脚本与 `gui-windows.sh`。规则与第一片相同，另有：
 
 - 代码分为 `tests/gui/desk.hpp`（共用）、`starts.cpp`（主程序与多窗口三组）、`restarts.cpp`（新四组）。第三个参数可只运行一组，供开发用；门禁不使用。
-- 普通窗口会写真实的设置键 `HKCU\Software\markdow`。用户原有的设置先复制到 `HKCU\Software\markdow-kept`，结束后原样恢复；若中途被停止，由门禁脚本或下一次运行恢复。
+- 普通窗口会写真实的设置键 `HKCU\Software\markdow`。用户原有的设置先复制到 `HKCU\Software\markdow-kept`，结束后原样恢复；恢复失败即为检查失败。副本以最后写入、最先删除的值 `complete` 标明完整，不完整的副本不会覆盖用户的设置。若中途被停止，门禁脚本调用 `markdow-starts.exe --restore` 恢复，下一次运行开始时也会先恢复，并清掉检查自己放的假草稿。
 - 自检步骤 `expect-page-filled` 改为按真实行高判断：上移一行后全文末尾仍完整可见，即为没有填满。原来按拉丁行高估算，中文行在 Windows 上更高时会误报。产品行为不变。
 
 验收：

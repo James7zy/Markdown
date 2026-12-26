@@ -1,9 +1,13 @@
 // The real program next to its other windows, started again and ended by force: under Wine and in Windows alike (MKD-91).
 //   markdow-starts.exe MARKDOW.EXE FOLDER ["GROUP"]
+//   markdow-starts.exe --restore    after a run that was stopped: the user's settings are put back
 // FOLDER is for the sample files, in a new folder that is removed again. Exit code: 0 passed, 1 failed, 2 not run.
 #include "desk.hpp"
 
 namespace {
+
+constexpr char kNoDraft[] = "no draft";
+fs::path own_draft() { return drafts() / L"0123456789abcdef0123456789abcdef.mkdr"; }
 
 void forget_signals(const Desk& k) {
   for (const auto* n : {L"done", L"done1", L"done2"}) fs::remove(k.root() / n);
@@ -165,8 +169,8 @@ void new_windows(Desk& k) {
     ~Draft() { std::error_code ec; fs::remove(file, ec); fs::remove(file.replace_extension(L".lock"), ec); }
   };
   {
-    const Draft draft{folder / L"0123456789abcdef0123456789abcdef.mkdr"};
-    write(draft.file, "no draft");
+    const Draft draft{own_draft()};
+    write(draft.file, kNoDraft);
     k.first({"type x", "cmd new", "expect-windows 2", "open-dialog " + b, "open-dialog " + a, "expect-windows 3", "expect-dialogs 0", "pause 1",
              "expect-windows 4", "expect-dialogs 1", k.done()});
     k.stays({});
@@ -317,14 +321,18 @@ void many_files(Desk& k) {
 }
 
 // Ordinary windows use the user's own settings and drafts. What was not there before is removed; settings that were there
-// are kept in a second key meanwhile, where the next run finds them if this one is stopped.
-constexpr wchar_t kUser[] = L"Software\\markdow", kKept[] = L"Software\\markdow-kept";
+// are kept in a second key meanwhile, where --restore and the next run find them if this one is stopped. Its value
+// "complete" is written last and removed first: without it the user's key is the whole one.
+constexpr wchar_t kUser[] = L"Software\\markdow", kKept[] = L"Software\\markdow-kept", kComplete[] = L"complete";
+void done(const char* what, LSTATUS rc) {
+  if (rc && rc != ERROR_FILE_NOT_FOUND) fail(std::string("registry: cannot ") + what + ": " + std::to_string(rc));
+}
 void copy_key(const wchar_t* from, const wchar_t* to) {
   HKEY key;
-  if (::RegCreateKeyExW(HKEY_CURRENT_USER, to, 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &key, nullptr)) fail("cannot write to the registry");
+  done("write", ::RegCreateKeyExW(HKEY_CURRENT_USER, to, 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &key, nullptr));
   const auto rc = ::RegCopyTreeW(HKEY_CURRENT_USER, from, key);
   ::RegCloseKey(key);
-  if (rc) fail("cannot copy a registry key: " + std::to_string(rc));
+  if (rc) fail("registry: cannot copy: " + std::to_string(rc));
 }
 bool has_key(const wchar_t* path) {
   HKEY key;
@@ -332,45 +340,70 @@ bool has_key(const wchar_t* path) {
   if (!rc) ::RegCloseKey(key);
   return rc != ERROR_FILE_NOT_FOUND;
 }
-struct AsBefore {
-  fs::path data = drafts().parent_path();
-  bool had_data = fs::exists(data);
+bool kept_whole() { return !::RegGetValueW(HKEY_CURRENT_USER, kKept, kComplete, RRF_RT_REG_DWORD, nullptr, nullptr, nullptr); }
+void restore_settings() {
+  if (kept_whole()) {
+    done("delete", ::RegDeleteTreeW(HKEY_CURRENT_USER, kUser));
+    copy_key(kKept, kUser);
+    done("delete a value", ::RegDeleteKeyValueW(HKEY_CURRENT_USER, kUser, kComplete));
+    done("delete a value", ::RegDeleteKeyValueW(HKEY_CURRENT_USER, kKept, kComplete));
+  }
+  done("delete", ::RegDeleteTreeW(HKEY_CURRENT_USER, kKept));
+}
+// What a run that was stopped has left.
+void restore() {
+  auto draft = own_draft();
+  std::error_code ec;
+  if (fs::exists(draft, ec) && read(draft) == kNoDraft) fs::remove(draft), fs::remove(draft.replace_extension(L".lock"));
+  restore_settings();
+}
+class AsBefore {
+ public:
   AsBefore() {
-    if (has_key(kKept)) restore();  // the last run was stopped
-    if (has_key(kUser)) copy_key(kUser, kKept);
+    if (!had_key_) return;
+    copy_key(kUser, kKept);
+    const DWORD one = 1;
+    done("write", ::RegSetKeyValueW(HKEY_CURRENT_USER, kKept, kComplete, REG_DWORD, &one, sizeof one));
   }
   ~AsBefore() {
-    std::error_code ec;
-    if (!had_data) fs::remove_all(data, ec);
     try {
-      restore();
+      finish();
     } catch (const Failure& f) {
-      std::printf("the settings are still in %s: %s\n", utf8(kKept).c_str(), f.what.c_str());
+      std::printf("not as before: %s\n", f.what.c_str());
+    } catch (const std::exception& e) {
+      std::printf("not as before: %s\n", e.what());
     }
   }
-  static void restore() {
-    ::RegDeleteTreeW(HKEY_CURRENT_USER, kUser);
-    if (!has_key(kKept)) return;
-    copy_key(kKept, kUser);
-    ::RegDeleteTreeW(HKEY_CURRENT_USER, kKept);
+  void finish() {
+    if (std::exchange(finished_, true)) return;
+    if (!had_key_) done("delete", ::RegDeleteTreeW(HKEY_CURRENT_USER, kUser));
+    restore_settings();
+    if (!had_data_) fs::remove_all(data_);
   }
+
+ private:
+  fs::path data_ = drafts().parent_path();
+  bool had_data_ = fs::exists(data_), had_key_ = has_key(kUser), finished_ = false;
 };
 
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
-  if (argc != 3 && argc != 4) return std::fputs("usage: markdow-starts MARKDOW.EXE FOLDER [\"GROUP\"]\n", stderr), 1;
+  const bool only_restore = argc == 2 && !std::wcscmp(argv[1], L"--restore");
+  if (argc != 3 && argc != 4 && !only_restore) return std::fputs("usage: markdow-starts MARKDOW.EXE FOLDER [\"GROUP\"]\n", stderr), 1;
   const std::string only = argc == 4 ? utf8(argv[3]) : "";
   std::setvbuf(stdout, nullptr, _IONBF, 0);  // in Windows the last line was lost at the exit of a process with a window
   try {
+    if (only_restore) return restore(), 0;
     // They would take files from us, or be asked about.
     if (::FindWindowW(L"markdow.main", nullptr)) return std::puts("NOT RUN: a markdow window is open"), 2;
+    restore();
     std::error_code ec;
     for (const auto& f : fs::directory_iterator(drafts(), ec)) {
       if (f.path().extension() != L".lock") return std::puts("NOT RUN: there are drafts of the user"), 2;
     }
     if (ec && ec != std::errc::no_such_file_or_directory) return std::puts("NOT RUN: the folder for drafts cannot be read"), 2;
-    const AsBefore before;
+    AsBefore before;
     const auto start = ::GetTickCount64();
     const struct { const char* name; void (*run)(Desk&); } groups[] = {{"open once", open_once}, {"new windows", new_windows}, {"many files", many_files},
                                                                      {"places", places}, {"statistics", statistics}, {"recovery", recovery}, {"crash records", crash_records}};
@@ -398,6 +431,7 @@ int wmain(int argc, wchar_t** argv) {
       return 1;
     }
     if (!ran) fail("no group " + only);
+    before.finish();
     std::printf("PASS: %s, in %llu s\n", only.empty() ? "starts, restarts and crashes" : only.c_str(), (::GetTickCount64() - start) / 1000);
     return 0;
   } catch (const Failure& f) {
