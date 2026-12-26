@@ -158,6 +158,7 @@ TEST(raster_windows_real_document_and_pixels) {
   CHECK(platform::write_file(root + "/bad.png", corrupt));
   auto huge = png;
   huge[18] = 0x30;
+  huge.replace(29, 4, "\x5a\xdc\x46\x38");  // its checksum
   CHECK(platform::write_file(root + "/large.png", huge));
   const std::string raw =
       "![图](图%20片.PNG) ![红](红.jpg) ![缺](missing.png) ![损](bad.png) "
