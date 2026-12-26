@@ -540,7 +540,7 @@ void TextView::align_columns(Layout& l, DWRITE_TEXT_RANGE table) {
       uint32_t point = l.text.text[i];
       if (point >= 0xD800 && point <= 0xDBFF && i + 1 < at) point = 0x10000 + ((point - 0xD800) << 10) + (l.text.text[++i] - 0xDC00u);
       const bool two = md::wide(point);
-      any = any || two;
+      any = any || two || point == 0xFE0F;  // which makes an emoji of a sign, and counts as its second column
       own += two ? 2.0f : 1.0f;
     }
     if (!any) continue;
