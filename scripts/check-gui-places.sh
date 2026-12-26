@@ -56,7 +56,7 @@ run "changes thrown away" "open $d/a.md" "goto 100" "key right" "type xyz" "scro
 run "only the line then" "open $d/a.md" "expect-top-line 90" "expect-line-column 100 0" "key right" "type xyz" "scroll-to 80" "cmd save" "scroll-to 80" "expect-close 1"
 run "changes saved" "open $d/a.md" "expect-top-line 80" "expect-line-column 100 4" "goto 5" "scroll-to 2" "type q" "answer cancel" "expect-close 0"
 run "a cancelled close stores nothing" "open $d/a.md" "expect-top-line 80" "expect-line-column 100 4" "reading" "goto 110" "scroll-to 1" "expect-close 1"
-run "closed in reading mode: the source place" "open $d/a.md" "expect-top-line 80" "expect-line-column 110 0"
+run "closed in reading mode: the source place" "open $d/a.md" "await-reading" "expect-mode reading" "expect-top-line 1" "reading" "expect-top-line 80" "expect-line-column 110 0" "expect-close 1"
 
 run "logging off, but somebody refused" "open $d/a.md" "goto 120" "scroll-to 70" "expect-endsession 1" "end-session 0"
 run "logging off" "open $d/a.md" "expect-top-line 80" "expect-line-column 110 0" "goto 130" "scroll-to 60" "expect-endsession 1" "end-session 1"
@@ -66,7 +66,29 @@ lines 300 > "$work/文档/a.md"
 
 printf '[a](a.md)\n' > "$work/文档/link.md"
 run "a link starts at the top, and the page left is remembered" "open $d/link.md" "key right" "reading" "enter" "await-reading" "expect-title a.md - 阅读模式 - markdow" "reading" \
-  "expect-top-line 0" "expect-caret 0" "open $d/link.md" "expect-caret 1"
+  "expect-top-line 0" "expect-caret 0" "open $d/link.md" "expect-caret 1" "await-reading" "expect-mode reading" "reading" "expect-caret 1"
+
+# MKD-80b: back to reading mode. Its text has other lines than the source.
+{ printf '# 标题\n\n[b](a.md)\n\n'; for i in $(seq 200); do printf '第 %s 段 😀\n\n' "$i"; done; } > "$work/文档/r.md"
+cp "$work/文档/r.md" "$work/r.md"
+run "leaving in reading mode" "open $d/r.md" "expect-mode source" "goto 90" "scroll-to 70" "reading" "scroll-to 150" "reading-caret 40" "expect-close 1"
+run "back to reading, and to the source under it" "open $d/r.md" "await-reading" "expect-mode reading" "expect-top-line 150" "expect-reading-caret 40" "expect-dirty 0" \
+  "expect-no-message" "reading" "expect-mode source" "expect-top-line 70" "expect-line-column 90 0" "reading" "scroll-to 120" "open $d/link.md" "open $d/r.md" "await-reading" "expect-mode reading" "expect-top-line 120" "expect-close 1"
+cmp "$work/r.md" "$work/文档/r.md" || fail "the file changed"
+for act in "type x" "key down" "scroll-to 3" "key escape" "open-find"; do
+  run "at once $act: the source stays" "begin-return $d/r.md" "$act" "await-reading" "expect-mode source" "answer no"
+done
+run "typed text is kept" "begin-return $d/r.md" "type x" "await-reading" "expect-mode source" "expect-dirty 1" "expect-line-column 90 1"
+run "closed before the view is there" "begin-return $d/r.md" "expect-close 1"
+run "still reading" "open $d/r.md" "await-reading" "expect-mode reading" "expect-top-line 120" "expect-close 1"
+run "a changed file, loaded again while reading" "open $d/r.md" "await-reading" "expect-mode reading" "answer yes" "external-replace $(printf 'x\\n\\n%.0s' {1..60})" "activate" "expect-message 是否重新加载" \
+  "await-reading" "expect-mode reading" "expect-page-filled" "expect-dirty 0" "expect-close 1"
+{ printf '# 标题\n\n'; head -c 9000000 /dev/zero | tr '\0' 'w'; } > "$work/文档/r.md"
+run "too large to read now" "open $d/r.md" "await-reading" "expect-mode source" "expect-message 上限" "expect-dirty 0"
+{ for i in $(seq 60000); do printf '第 %s 段 😀 text\n\n' "$i"; done; } > "$work/文档/big.md"
+run "a large file" "open $d/big.md" "await-reading" "goto 100" "reading" "scroll-to 50000" "expect-close 1"
+run "a large file in reading mode" "open $d/big.md" "await-reading" "expect-mode reading" "expect-top-line 50000" "reading" "expect-line-column 100 0" "expect-close 1"
+run "source mode is remembered too" "open $d/big.md" "await-reading" "expect-mode source"
 
 run "damaged records" "damage-places" "open $d/a.md" "expect-top-line 0" "expect-caret 0" "open $d/link.md" "expect-caret 0"
 run "two hundred files" "cmd forget-places" "expect-places 0" "fill-places 200" "expect-places 200" "expect-place-used 1 1" "open $d/a.md" "goto 9" "expect-close 1"
@@ -91,4 +113,4 @@ run "an ordinary window" "await-title link.md - markdow" "close-window link.md -
 [[ $("$WINE" reg query "$key" 2>/dev/null | grep -c REG_BINARY) == 1 ]] || fail "an ordinary window stored nothing"
 "$WINE" reg delete "$key" /f >/dev/null 2>&1 || true
 "$WINE" reg delete 'HKCU\Software\markdow-self-test' /f >/dev/null 2>&1 || true
-echo 'PASS: places over a restart: caret, scroll, rows, large, changed and same-named files, links, limits, forgetting'
+echo 'PASS: places over a restart: caret, scroll, rows, reading mode, large, changed and same-named files, links, limits, forgetting'
