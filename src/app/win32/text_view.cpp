@@ -510,8 +510,53 @@ void TextView::set_source() {
   visible_.clear();
 }
 
+// Tables are padded for wide characters of two columns, but another font draws them, with a width of its own.
+void TextView::align_columns(Layout& l, DWRITE_TEXT_RANGE table) {
+  const std::u16string_view text = std::u16string_view(l.text.text).substr(table.startPosition, table.length);
+  if (std::ranges::none_of(text, [](char16_t c) { return c >= 0x1100; })) return;  // no wide one, nor half of one
+  Com<IDWriteTextLayout1> layout;
+  UINT32 count = 0;
+  l.layout->GetClusterMetrics(nullptr, 0, &count);
+  std::vector<DWRITE_CLUSTER_METRICS> clusters(count);
+  if (!count || FAILED(l.layout->GetClusterMetrics(clusters.data(), count, &count)) ||
+      FAILED(l.layout->QueryInterface(__uuidof(IDWriteTextLayout1), reinterpret_cast<void**>(layout.put()))))
+    return;
+  DWRITE_TEXT_RANGE same{0, 0};  // neighbours of the same width are set together
+  float width = 0, columns = 0;
+  const auto set = [&] {
+    const float want = columns * char_width_;
+    if (!same.length || width <= 0) return;
+    if (width > want) layout->SetFontSize(font_size_ * want / width, same);
+    else layout->SetCharacterSpacing(0, want - width, 0, same);
+  };
+  uint32_t at = 0;
+  for (const auto& c : clusters) {
+    const DWRITE_TEXT_RANGE here{at, c.length};
+    at += c.length;
+    if (here.startPosition < table.startPosition || at > table.startPosition + table.length) continue;
+    float own = 0;
+    bool any = false;
+    for (uint32_t i = here.startPosition; i < at; ++i) {
+      uint32_t point = l.text.text[i];
+      if (point >= 0xD800 && point <= 0xDBFF && i + 1 < at) point = 0x10000 + ((point - 0xD800) << 10) + (l.text.text[++i] - 0xDC00u);
+      const bool two = md::wide(point);
+      any = any || two;
+      own += two ? 2.0f : 1.0f;
+    }
+    if (!any) continue;
+    if (same.length && same.startPosition + same.length == here.startPosition && own == columns && c.width == width) {
+      same.length += here.length;
+      continue;
+    }
+    set();
+    same = here, width = c.width, columns = own;
+  }
+  set();
+}
+
 void TextView::apply_styles(Layout& l) {
   using K = md::Kind;
+  DWRITE_TEXT_RANGE table{0, 0};
   for (const auto& run : md::runs_in(runs_, static_cast<uint32_t>(l.start), static_cast<uint32_t>(l.shown_end))) {
     const uint32_t us = unit_at(l, run.begin), ue = unit_at(l, std::min<uint64_t>(run.end, l.shown_end));
     if (ue <= us) continue;
@@ -541,7 +586,10 @@ void TextView::apply_styles(Layout& l) {
         if (reading_) t->SetUnderline(TRUE, range);
         effect(link_brush_);
         break;
-      case K::Table: t->SetFontFamilyName(font_family_.c_str(), range); break;  // padded columns need a fixed pitch
+      case K::Table:  // padded columns need a fixed pitch
+        t->SetFontFamilyName(font_family_.c_str(), range);
+        table = range;
+        break;
       case K::Header: t->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, range); break;
       case K::Image: effect(reading_ ? dim_brush_ : link_brush_); break;
       case K::Quote: effect(reading_ ? dim_brush_ : quote_brush_); break;
@@ -550,6 +598,7 @@ void TextView::apply_styles(Layout& l) {
       default: break;
     }
   }
+  if (table.length) align_columns(l, table);  // once the fonts are known
 }
 
 TextView::Format TextView::format_at(uint64_t offset) const {

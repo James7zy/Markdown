@@ -810,6 +810,12 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       if (opening_) return 0;
       cancel_find();
       stay_in_source();  // what is composed goes in there
+      if (!reading_) {  // painted first: only then the caret has a place
+        view_.ensure_caret_visible();
+        update_scrollbar();
+        ::InvalidateRect(hwnd_, nullptr, FALSE);
+        ::UpdateWindow(hwnd_);
+      }
       update_ime();
       break;  // default composition window, positioned at the caret
     case WM_SETCURSOR:

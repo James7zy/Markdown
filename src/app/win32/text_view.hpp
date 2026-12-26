@@ -227,6 +227,7 @@ class TextView {
   float cells_x(const Layout& l, uint32_t unit) const;
   uint64_t offset_at(const Layout& l, uint32_t unit) const;
   void apply_styles(Layout& l);
+  void align_columns(Layout& l, DWRITE_TEXT_RANGE table);
   void draw_status();
 
   HWND hwnd_ = nullptr;

@@ -27,6 +27,8 @@ struct Reading {
   std::vector<Span> visible;
   std::vector<Figure> figures;
 };
+// Whether table columns count the code point as two: East Asian wide characters and pictographs.
+bool wide(uint32_t c);
 // Called on the generating thread for each picture outside a table; returns the rows to reserve, 0 for none.
 using FigureRows = std::function<uint32_t(const Document&, uint32_t node)>;
 

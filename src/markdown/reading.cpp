@@ -33,11 +33,6 @@ constexpr std::pair<uint32_t, uint32_t> kWide[] = {
     {0x1F7F0, 0x1F7F0}, {0x1F90C, 0x1F93A}, {0x1F93C, 0x1F945}, {0x1F947, 0x1F9FF}, {0x1FA70, 0x1FAFF},
     {0x20000, 0x3FFFD}};
 
-bool wide(uint32_t c) {
-  const auto it = std::ranges::upper_bound(kWide, c, {}, &std::pair<uint32_t, uint32_t>::first);
-  return it != std::begin(kWide) && c <= std::prev(it)->second;
-}
-
 // Display columns of valid UTF-8: East Asian wide characters and pictographs take two.
 uint32_t columns(std::string_view s) {
   uint32_t width = 0;
@@ -259,6 +254,11 @@ struct Writer {
   }
 };
 }  // namespace
+
+bool wide(uint32_t c) {
+  const auto it = std::ranges::upper_bound(kWide, c, {}, &std::pair<uint32_t, uint32_t>::first);
+  return it != std::begin(kWide) && c <= std::prev(it)->second;
+}
 
 uint32_t figure_rows(Extent size) {
   if (size.width == 0 || size.height == 0) return 1;
