@@ -177,7 +177,6 @@ class Desk {
     if (::WaitForSingleObject(first_.h, 90000) != WAIT_OBJECT_0) fail(name + ": no end");
     if (count_lines(log(), "PASS: ") != 1) fail(name);
     std::printf("ok   %s\n", name.c_str());
-    std::fflush(stdout);
   }
   // A second start that ends by itself, with success, from a program that the user has just clicked.
   void returns(const std::wstring& file, const fs::path& cwd = {}) {
@@ -555,6 +554,7 @@ struct AsBefore {
 
 int wmain(int argc, wchar_t** argv) {
   if (argc != 3) return std::fputs("usage: markdow-starts MARKDOW.EXE FOLDER\n", stderr), 1;
+  std::setvbuf(stdout, nullptr, _IONBF, 0);  // in Windows the last line was lost at the exit of a process with a window
   try {
     // They would take files from us, or be asked about.
     if (::FindWindowW(L"markdow.main", nullptr)) return std::puts("NOT RUN: a markdow window is open"), 2;
