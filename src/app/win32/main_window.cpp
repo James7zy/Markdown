@@ -3026,6 +3026,11 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       }
       pump(30);
       test_mods_ = 0;
+    } else if (cmd == "compose") {  // an input method starts; "ime" is what it commits
+      ::SendMessageW(hwnd_, WM_IME_STARTCOMPOSITION, 0, 0);
+    } else if (cmd == "menu-opens") {
+      ::SendMessageW(hwnd_, WM_ENTERMENULOOP, TRUE, 0);
+      ::SendMessageW(hwnd_, WM_EXITMENULOOP, TRUE, 0);
     } else if (cmd == "ime") {  // text that an input method commits
       for (wchar_t c : to_wide(arg)) ::SendMessageW(hwnd_, WM_IME_CHAR, c, 1);
       if (!hold_messages) pump(30);

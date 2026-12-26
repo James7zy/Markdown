@@ -82,9 +82,13 @@ run "leaving in reading mode" "open $d/r.md" "expect-mode source" "goto 90" "scr
 run "back to reading, and to the source under it" "open $d/r.md" "await-reading" "expect-mode reading" "expect-top-line 150" "expect-reading-caret 37" "expect-dirty 0" \
   "expect-no-message" "reading" "expect-mode source" "expect-top-line 70" "expect-line-column 90 0" "reading" "scroll-to 120" "open $d/link.md" "open $d/r.md" "await-reading" "expect-mode reading" "expect-top-line 120" "expect-close 1"
 cmp "$work/r.md" "$work/文档/r.md" || fail "the file changed"
-for act in "type x" "key delete" "key down" "scroll-to 3" "key escape" "open-find"; do
+for act in "type x" "key delete" "key down" "scroll-to 3" "key escape" "open-find" "compose" "menu-opens" "cmd selectall" "outline"; do
   run "at once $act: the source stays" "begin-return $d/r.md" "$act" "await-reading" "expect-mode source" "answer no"
 done
+run "what an input method commits later is kept" "begin-return $d/r.md" "compose" "await-reading" "ime 中文" "expect-mode source" "expect-dirty 1" "expect-line-column 90 2" "answer no"
+run "searched, and closed the dialog at once" "begin-return $d/r.md" "open-find" "close-find" "await-reading" "expect-mode source"
+run "given up, then closed" "begin-return $d/r.md" "key escape" "expect-close 1"
+run "is source mode" "open $d/r.md" "await-reading" "expect-mode source" "reading" "scroll-to 120" "expect-close 1"
 run "typed text is kept" "begin-return $d/r.md" "type x" "await-reading" "expect-mode source" "expect-dirty 1" "expect-line-column 90 1"
 run "closed before the view is there" "begin-return $d/r.md" "expect-close 1"
 run "still reading" "open $d/r.md" "await-reading" "expect-mode reading" "expect-top-line 120" "expect-close 1"
@@ -93,6 +97,12 @@ run "a changed file, loaded again while reading" "open $d/r.md" "await-reading" 
 run "again, now with room for more" "open $d/r.md" "await-reading" "expect-mode reading" "scroll-to 110" "expect-close 1"
 printf 'x\n\n%.0s' {1..50} > "$work/文档/r.md"
 run "minimized, changed, and in reading mode" "show-window min" "open $d/r.md" "await-reading" "show-window normal" "expect-mode reading" "expect-page-filled" "expect-close 1"
+printf 'x\n\n%.0s' {1..40} > "$work/文档/r.md"
+printf 'x\n\n%.0s' {1..150} > "$work/文档/r.md"
+run "far down in both" "open $d/r.md" "await-reading" "expect-mode reading" "reading" "goto 290" "scroll-to 280" "reading" "scroll-to 280" "expect-close 1"
+printf 'x\n\n%.0s' {1..45} > "$work/文档/r.md"
+run "minimized with both" "show-window min" "open $d/r.md" "await-reading" "show-window normal" "expect-mode reading" "expect-page-filled" "expect-close 1"
+run "and the source when shown" "open $d/r.md" "await-reading" "expect-mode reading" "expect-page-filled" "reading" "expect-page-filled" "reading" "expect-close 1"
 printf 'x\n\n%.0s' {1..40} > "$work/文档/r.md"
 run "restored before the reading view is there" "show-window min" "begin-return $d/r.md" "show-window normal" "await-reading" "expect-mode reading" "expect-page-filled" "expect-close 1"
 { printf '# 标题\n\n'; head -c 9000000 /dev/zero | tr '\0' 'w'; } > "$work/文档/r.md"
@@ -123,6 +133,18 @@ key='HKCU\Software\markdow\Places'
 stays "$win\\文档\\link.md"
 run "an ordinary window" "await-title link.md - markdow" "close-window link.md - markdow" "expect-windows 1" "expect-places 0"
 [[ $("$WINE" reg query "$key" 2>/dev/null | grep -c REG_BINARY) == 1 ]] || fail "an ordinary window stored nothing"
+# Its start also looks for drafts, which the self-test does not.
+own='HKCU\Software\markdow-self-test\Places'
+for file in r.md big.md; do
+  { for i in $(seq $([[ $file == r.md ]] && echo 200 || echo 60000)); do printf '第 %s 段 😀 text\n\n' "$i"; done; } > "$work/文档/$file"
+  run "$file left in reading mode" "cmd forget-places" "open $d/$file" "reading" "scroll-to 150" "expect-close 1"
+  "$WINE" reg delete "$key" /f >/dev/null 2>&1 || true
+  "$WINE" reg copy "$own" "$key" /f >/dev/null 2>&1
+  stays "$win\\文档\\$file"
+  run "$file started as users do" "await-title $file - 阅读模式 - markdow" "close-window $file - 阅读模式 - markdow" "expect-windows 1"
+  "$WINE" reg copy "$key" "$own" /f >/dev/null 2>&1
+  run "$file is still where it was" "open $d/$file" "await-reading" "expect-mode reading" "expect-top-line 150"
+done
 "$WINE" reg delete "$key" /f >/dev/null 2>&1 || true
 "$WINE" reg delete 'HKCU\Software\markdow-self-test' /f >/dev/null 2>&1 || true
 echo 'PASS: places over a restart: caret, scroll, rows, reading mode, large, changed and same-named files, links, limits, forgetting'
