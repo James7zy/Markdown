@@ -578,7 +578,10 @@ void MainWindow::save_place() const {
   // Also under a reading view: the place in the source.
   const uint64_t line = reading_ ? source_line_ : view_.top_line();
   const uint32_t row = reading_ ? source_row_ : view_.top_row();
-  store_place(places_key_, plain_path(path_), place_of(*editor_, line, row, saved_disk_));
+  Place place = place_of(*editor_, line, row, saved_disk_);
+  if (reading_) place.in_reading = 1, place.reading = spot_of(*reading_, view_.top_line(), view_.top_row());
+  else if (still_returning()) place.in_reading = 1, place.reading = returning_->reading;
+  store_place(places_key_, plain_path(path_), place);
 }
 
 void MainWindow::fill_page() {
@@ -586,14 +589,29 @@ void MainWindow::fill_page() {
   filled_.emplace(view_.top_line(), view_.top_row());
 }
 
+bool MainWindow::still_returning() const {
+  return returning_ && !reading_ && !find_dlg_ && editor_->revision() == returning_->revision && !editor_->has_selection() &&
+         spot_of(*editor_, view_.top_line(), view_.top_row()) == returning_->source;
+}
+
+void MainWindow::show_spot(Editor& editor, const Spot& spot, bool same) {
+  const ViewTop top = go_to_spot(editor, spot, same);
+  view_.scroll_to_line(top.line, top.row);
+  if (!top.same) fill_page();
+  view_.reset_preferred_x();
+}
+
 bool MainWindow::go_to_saved_place() {
   filled_.reset();
   const auto place = places_key_ ? stored_place(places_key_, plain_path(path_)) : std::nullopt;
   if (!place) return false;
-  const ViewTop top = go_to_place(*editor_, *place, saved_disk_);
-  view_.scroll_to_line(top.line, top.row);
-  if (!top.same) fill_page();
-  view_.reset_preferred_x();
+  const bool same = same_content(*place, saved_disk_);
+  show_spot(*editor_, place->source, same);
+  if (place->in_reading) {
+    request_reading();
+    if (reading_pending_)
+      returning_ = Returning{place->reading, same, editor_->revision(), spot_of(*editor_, view_.top_line(), view_.top_row())};
+  }
   return true;
 }
 
@@ -696,7 +714,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       return 0;
     case WM_SIZE:
       view_.resize(LOWORD(l), HIWORD(l));
-      if (filled_ && !reading_ && w != SIZE_MINIMIZED) {
+      if (filled_ && w != SIZE_MINIMIZED) {
         if (filled_ == std::pair(view_.top_line(), view_.top_row())) fill_page();
         else filled_.reset();
       }
@@ -894,8 +912,8 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
     case WM_CLOSE:
       cancel_open();
       cancel_find();
-      cancel_reading();
-      if (confirm_discard()) {
+      if (const auto returning = returning_; cancel_reading(), confirm_discard()) {
+        returning_ = returning;  // closed before the view was there: it is still wanted
         clear_drafts();
         save_window();
         save_place();
@@ -1517,11 +1535,11 @@ void MainWindow::pump_open() {
 bool MainWindow::load(const std::wstring& path) {
   if (opening_) return false;
   cancel_find();
+  save_place();
   leave_reading();
   high_surrogate_ = 0;
   if (dragging_) ::ReleaseCapture();
   dragging_ = false;
-  save_place();
   const auto name = to_utf8(path);
   if (platform::file_version(name).size > (1u << 20)) {
     if (!::SetTimer(hwnd_, kOpenTimer, 15, nullptr)) {
@@ -2347,6 +2365,7 @@ void MainWindow::request_reading() {
     if (!tasks_) tasks_.emplace(*editor_, kFindSnapshotBytes);
     const DocumentTasks::Disk saved = path_.empty() ? std::nullopt : DocumentTasks::Disk(saved_disk_);
     reading_result_.reset();
+    returning_.reset();
     reading_revision_ = editor_->revision();
     const bool queued = tasks_->request(
         TaskKind::Parse, saved,
@@ -2408,6 +2427,7 @@ void MainWindow::cmd_outline() {
     return;
   }
   pending_anchor_.clear();
+  returning_.reset();
   bool queued = false;
   try {
     if (!tasks_) tasks_.emplace(*editor_, kFindSnapshotBytes);
@@ -2518,6 +2538,7 @@ void MainWindow::show_outline(const std::vector<md::OutlineItem>& items) {
 
 void MainWindow::cancel_reading() {
   pending_anchor_.clear();  // a later view, even of this document, must not inherit it
+  returning_.reset();
   arriving_ = false;
   if (!reading_pending_ || reading_cancelled_) return;
   reading_cancelled_ = true;  // Keep polling until the worker has returned the snapshot.
@@ -2537,9 +2558,19 @@ void MainWindow::finish_reading(const TaskEvent& event) {
     return;
   }
   if (outline_wanted_) return finish_outline(event);
+  if (returning_ && !still_returning()) {
+    returning_.reset();
+    reading_result_.reset();
+    return;
+  }
+  const auto returning = std::exchange(returning_, std::nullopt);
   switch (event.state) {
     case TaskState::Published:
       enter_reading();
+      if (reading_ && returning) {
+        show_spot(*reading_, returning->reading, returning->same);
+        after_edit(false);
+      }
       if (reading_ && !anchor.empty()) {
         if (const auto heading = md::heading_for_anchor(*reading_info_, anchor)) {
           reading_->set_caret(reading_info_->visible[*heading].begin, false);
@@ -2734,11 +2765,11 @@ void MainWindow::open_linked(const std::string& relative, const std::string& anc
   }
   if (!after.matches(before)) return changed();
   cancel_find();
+  save_place();
   leave_reading();
   high_surrogate_ = 0;
   if (dragging_) ::ReleaseCapture();
   dragging_ = false;
-  save_place();
   // A refused text leaves the old document untouched (Editor::open is transactional): show it again.
   if (adopt(full, {std::move(stable), before}, false)) pending_anchor_ = anchor;
   request_reading();
@@ -3293,6 +3324,12 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       wchar_t text[64]{};
       ::GetMenuStringW(menu_, ID_VIEW_OUTLINE, text, 64, MF_BYCOMMAND);
       if (to_utf8(text) != arg) fail("menu item is '" + to_utf8(text) + "'");
+    } else if (cmd == "begin-return") {  // open a file that was left in reading mode, and stop before its view is there
+      hold_messages = true;
+      if (!open_path(to_wide(arg)) || !reading_pending_) fail("not on the way to the reading view");
+    } else if (cmd == "reading-caret") {
+      if (reading_) reading_->set_caret(std::stoull(arg), false);
+      else fail("not reading");
     } else if (cmd == "expect-reading-caret") {
       if (!reading_ || std::to_string(reading_->caret()) != arg)
         fail("reading caret is " + (reading_ ? std::to_string(reading_->caret()) : std::string("absent")));

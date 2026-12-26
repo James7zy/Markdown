@@ -2,6 +2,7 @@
 #pragma once
 #include "app/win32/instances.hpp"
 #include "app/win32/text_view.hpp"
+#include "editor/place.hpp"
 
 #include <commdlg.h>
 #include <shellapi.h>
@@ -173,6 +174,13 @@ class MainWindow {
   bool style_timer_ = false, styling_ = false;
   uint64_t source_line_ = 0;
   uint32_t source_row_ = 0;
+  struct Returning {  // to the reading view that the file was left in; the source shows meanwhile, and can be edited
+    Spot reading;     // where to go in it
+    bool same = false;
+    uint64_t revision = 0;
+    Spot source;  // any change from here on: the user goes on in the source
+  };
+  std::optional<Returning> returning_;
   // Where the view was put to show a full page of a changed file. A window that grows, or was minimized, shows less than
   // that until it is done again; not once the user has scrolled.
   std::optional<std::pair<uint64_t, uint32_t>> filled_;
@@ -212,6 +220,8 @@ class MainWindow {
   void save_window() const;
   void save_place() const;    // of the document, before the window shows another one or closes
   void fill_page();
+  bool still_returning() const;
+  void show_spot(Editor& editor, const Spot& spot, bool same);
   bool go_to_saved_place();   // false: none is stored
   struct Evaded { RECT from, to; };
   std::optional<Evaded> evaded_;  // place_window() found another window at the stored place

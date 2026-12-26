@@ -56,7 +56,7 @@ run "changes thrown away" "open $d/a.md" "goto 100" "key right" "type xyz" "scro
 run "only the line then" "open $d/a.md" "expect-top-line 90" "expect-line-column 100 0" "key right" "type xyz" "scroll-to 80" "cmd save" "scroll-to 80" "expect-close 1"
 run "changes saved" "open $d/a.md" "expect-top-line 80" "expect-line-column 100 4" "goto 5" "scroll-to 2" "type q" "answer cancel" "expect-close 0"
 run "a cancelled close stores nothing" "open $d/a.md" "expect-top-line 80" "expect-line-column 100 4" "reading" "goto 110" "scroll-to 1" "expect-close 1"
-run "closed in reading mode: the source place" "open $d/a.md" "await-reading" "expect-mode reading" "expect-top-line 1" "reading" "expect-top-line 80" "expect-line-column 110 0" "expect-close 1"
+run "closed in reading mode: the source place" "open $d/a.md" "await-reading" "expect-mode reading" "expect-top-line 0" "reading" "expect-top-line 80" "expect-line-column 110 0" "expect-close 1"
 
 run "logging off, but somebody refused" "open $d/a.md" "goto 120" "scroll-to 70" "expect-endsession 1" "end-session 0"
 run "logging off" "open $d/a.md" "expect-top-line 80" "expect-line-column 110 0" "goto 130" "scroll-to 60" "expect-endsession 1" "end-session 1"
@@ -71,8 +71,8 @@ run "a link starts at the top, and the page left is remembered" "open $d/link.md
 # MKD-80b: back to reading mode. Its text has other lines than the source.
 { printf '# 标题\n\n[b](a.md)\n\n'; for i in $(seq 200); do printf '第 %s 段 😀\n\n' "$i"; done; } > "$work/文档/r.md"
 cp "$work/文档/r.md" "$work/r.md"
-run "leaving in reading mode" "open $d/r.md" "expect-mode source" "goto 90" "scroll-to 70" "reading" "scroll-to 150" "reading-caret 40" "expect-close 1"
-run "back to reading, and to the source under it" "open $d/r.md" "await-reading" "expect-mode reading" "expect-top-line 150" "expect-reading-caret 40" "expect-dirty 0" \
+run "leaving in reading mode" "open $d/r.md" "expect-mode source" "goto 90" "scroll-to 70" "reading" "scroll-to 150" "reading-caret 37" "expect-close 1"
+run "back to reading, and to the source under it" "open $d/r.md" "await-reading" "expect-mode reading" "expect-top-line 150" "expect-reading-caret 37" "expect-dirty 0" \
   "expect-no-message" "reading" "expect-mode source" "expect-top-line 70" "expect-line-column 90 0" "reading" "scroll-to 120" "open $d/link.md" "open $d/r.md" "await-reading" "expect-mode reading" "expect-top-line 120" "expect-close 1"
 cmp "$work/r.md" "$work/文档/r.md" || fail "the file changed"
 for act in "type x" "key down" "scroll-to 3" "key escape" "open-find"; do
@@ -83,6 +83,9 @@ run "closed before the view is there" "begin-return $d/r.md" "expect-close 1"
 run "still reading" "open $d/r.md" "await-reading" "expect-mode reading" "expect-top-line 120" "expect-close 1"
 run "a changed file, loaded again while reading" "open $d/r.md" "await-reading" "expect-mode reading" "answer yes" "external-replace $(printf 'x\\n\\n%.0s' {1..60})" "activate" "expect-message 是否重新加载" \
   "await-reading" "expect-mode reading" "expect-page-filled" "expect-dirty 0" "expect-close 1"
+run "again, now with room for more" "open $d/r.md" "await-reading" "expect-mode reading" "scroll-to 110" "expect-close 1"
+printf 'x\n\n%.0s' {1..50} > "$work/文档/r.md"
+run "minimized, changed, and in reading mode" "show-window min" "open $d/r.md" "await-reading" "show-window normal" "expect-mode reading" "expect-page-filled" "expect-close 1"
 { printf '# 标题\n\n'; head -c 9000000 /dev/zero | tr '\0' 'w'; } > "$work/文档/r.md"
 run "too large to read now" "open $d/r.md" "await-reading" "expect-mode source" "expect-message 上限" "expect-dirty 0"
 { for i in $(seq 60000); do printf '第 %s 段 😀 text\n\n' "$i"; done; } > "$work/文档/big.md"
