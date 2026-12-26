@@ -182,8 +182,14 @@ class MainWindow {
   };
   std::optional<Returning> returning_;
   // Where the view was put to show a full page of a changed file. A window that grows, or was minimized, shows less than
-  // that until it is done again; not once the user has scrolled.
-  std::optional<std::pair<uint64_t, uint32_t>> filled_;
+  // that until it is done again; not once the user has scrolled, moved or typed.
+  struct Filled {
+    const Editor* shown = nullptr;
+    uint64_t revision = 0;
+    Spot at;
+    bool operator==(const Filled&) const = default;
+  };
+  std::optional<Filled> filled_;
   // Find (ADR-0004 §5: byte-exact, optional ASCII case-insensitive).
   bool find_timer_ = false;  // a search or replacement is outstanding
   bool find_cancelled_ = false;
@@ -219,6 +225,7 @@ class MainWindow {
   int place_window(int show);  // before it is shown; how to show it
   void save_window() const;
   void save_place() const;    // of the document, before the window shows another one or closes
+  Filled filled_now() const;
   void fill_page();
   bool still_returning() const;
   void show_spot(Editor& editor, const Spot& spot, bool same);

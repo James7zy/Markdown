@@ -579,14 +579,21 @@ void MainWindow::save_place() const {
   const uint64_t line = reading_ ? source_line_ : view_.top_line();
   const uint32_t row = reading_ ? source_row_ : view_.top_row();
   Place place = place_of(*editor_, line, row, saved_disk_);
+  // A minimized window has no page to fill: not the place to return to exactly.
+  if (::IsIconic(hwnd_) && filled_ == filled_now()) place.volume = place.file = place.size = place.modified = 0;
   if (reading_) place.in_reading = 1, place.reading = spot_of(*reading_, view_.top_line(), view_.top_row());
   else if (still_returning()) place.in_reading = 1, place.reading = returning_->reading;
   store_place(places_key_, plain_path(path_), place);
 }
 
+MainWindow::Filled MainWindow::filled_now() const {
+  const Editor* shown = reading_ ? reading_.get() : editor_.get();
+  return {shown, shown->revision(), spot_of(*shown, view_.top_line(), view_.top_row())};
+}
+
 void MainWindow::fill_page() {
   view_.fill_page();
-  filled_.emplace(view_.top_line(), view_.top_row());
+  filled_ = filled_now();
 }
 
 bool MainWindow::still_returning() const {
@@ -715,8 +722,13 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
     case WM_SIZE:
       view_.resize(LOWORD(l), HIWORD(l));
       if (filled_ && w != SIZE_MINIMIZED) {
-        if (filled_ == std::pair(view_.top_line(), view_.top_row())) fill_page();
-        else filled_.reset();
+        if (filled_ == filled_now()) {
+          const bool returning = still_returning();
+          fill_page();
+          if (returning) returning_->source = filled_->at;  // it was not the user who moved
+        } else {
+          filled_.reset();
+        }
       }
       update_scrollbar();
       ::InvalidateRect(hwnd_, nullptr, FALSE);  // shrinking alone uncovers nothing, so Windows would not ask for a paint
