@@ -37,7 +37,8 @@ run "the user moved the preview" "begin-open $d/big.md" "expect-preview 第" "sc
 
 run "the caret moved in the preview" "begin-open $d/big.md" "expect-preview 第" "key down" "await-open 1" "expect-top-line 0" "expect-line-column 2 0"
 run "a new name: the old file keeps its place too" "open $d/另一处/a.md" "goto 9" "scroll-to 4" "saveas $d/copy.md" "goto 20" "scroll-to 15" "expect-close 1"
-run "both of them" "open $d/另一处/a.md" "expect-top-line 4" "expect-line-column 9 0" "open $d/copy.md" "expect-top-line 15" "expect-line-column 20 0"
+run "both of them" "open $d/另一处/a.md" "expect-top-line 4" "expect-line-column 9 0" "scroll-to 195" "open $d/copy.md" "expect-top-line 15" "expect-line-column 20 0"
+run "the end of the same text stays where it was" "open $d/另一处/a.md" "expect-top-line 195"
 lines 30 > "$work/文档/a.md"
 run "a shorter file" "open $d/a.md" "expect-page-filled" "expect-line-column 31 0" "expect-dirty 0" "goto 25" "key right" "scroll-to 10" "expect-close 1"
 { lines 130; echo end; } > "$work/文档/a.md"
