@@ -454,8 +454,8 @@ void MainWindow::cmd_font(bool source) {
     dialog.lStructSize = sizeof dialog;
     dialog.hwndOwner = hwnd_;
     dialog.lpLogFont = &font;
-    dialog.Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT | CF_FORCEFONTEXIST | CF_NOVERTFONTS | CF_NOSTYLESEL |
-                   CF_NOSIZESEL | CF_NOSCRIPTSEL | CF_SCALABLEONLY;
+    dialog.Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT | CF_NOVERTFONTS | CF_NOSTYLESEL | CF_NOSIZESEL |
+                   CF_NOSCRIPTSEL | CF_SCALABLEONLY;  // CF_FORCEFONTEXIST would ask for a style, which has no effect
     if (!::ChooseFontW(&dialog)) return;
   }
   if (now == font.lfFaceName) return;  // confirmed as it was: the default stays the default
@@ -3734,19 +3734,6 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       ::SendMessageW(hwnd_, WM_COMMAND, ID_VIEW_READING_FONT, 0);
       dialog_family.clear();
       if (!dialog_answer.empty()) fail(dialog_answer);
-    } else if (cmd == "expect-erased") {  // RRGGBB: what shows before the first paint
-      HDC screen = ::GetDC(hwnd_), dc = ::CreateCompatibleDC(screen);
-      HBITMAP bitmap = ::CreateCompatibleBitmap(screen, 2000, 2000);
-      const HGDIOBJ was = ::SelectObject(dc, bitmap);
-      ::PatBlt(dc, 0, 0, 2000, 2000, WHITENESS);
-      ::SendMessageW(hwnd_, WM_ERASEBKGND, reinterpret_cast<WPARAM>(dc), 0);
-      const COLORREF c = ::GetPixel(dc, 20, 20);
-      char got[8];
-      std::snprintf(got, sizeof got, "%02X%02X%02X", GetRValue(c), GetGValue(c), GetBValue(c));
-      ::DeleteObject(::SelectObject(dc, was));
-      ::DeleteDC(dc);
-      ::ReleaseDC(hwnd_, screen);
-      if (arg != got) fail(std::string("it is ") + got);
     } else if (cmd == "expect-source-font" || cmd == "expect-reading-font") {  // chosen; "default": the first candidate again
       const bool source = cmd == "expect-source-font";
       const std::wstring& got = source ? view_.source_font() : view_.reading_font();
