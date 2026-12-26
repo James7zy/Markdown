@@ -116,8 +116,9 @@ with zipfile.ZipFile(archive) as z:
         sys.exit("FAIL: portable instructions version, BOM or line endings")
     for term in ("Ctrl+H ", "后台", "Esc", "一次撤销", "手动保存", "回退", "Ctrl+/", "阅读模式（只读）", "本地 PNG",
                  "先确认", "同一目录", "8 MiB", "远程图片", "按 Alt 或 F10", "右键", "Ctrl+Shift+O",
-                 "大纲", "深色", "再安装保留的 0.1.6",
-                 "行号", "Ctrl+Shift+K", "Shift+Enter", "assets", "一次最多 20 个", "恢复默认设置", "HKCU\\Software\\markdow"):
+                 "大纲", "深色", "再安装保留的 0.1.7",
+                 "行号", "Ctrl+Shift+K", "Shift+Enter", "assets", "一次最多 20 个", "恢复默认设置", "HKCU\\Software\\markdow",
+                 "一个文件只开一个窗口", "一次最多 20 份", "清除位置记录", "文档统计"):
         if term.encode() not in notes:
             sys.exit(f"FAIL: portable instructions missing {term}")
     z.extractall(work)
@@ -161,6 +162,10 @@ for exe in "$inst/markdow.exe" "$work/markdow/markdow.exe"; do
   EXE="$exe" bash scripts/check-gui-compact.sh
   EXE="$exe" bash scripts/check-gui-writing.sh
 done
+
+# The same program in both packages (compared above): each of the longer checks once, some here and some there.
+for check in open-once new-windows places; do EXE="$inst/markdow.exe" bash scripts/check-gui-$check.sh; done
+for check in many-files stats; do EXE="$work/markdow/markdow.exe" bash scripts/check-gui-$check.sh; done
 
 EXE="$inst/markdow.exe" bash scripts/check-gui-crash.sh "$work" "$wdir"
 EXE="$work/markdow/markdow.exe" bash scripts/check-gui-recovery.sh "$work" "$wdir"
