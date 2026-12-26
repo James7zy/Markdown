@@ -3869,8 +3869,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         if (w != hwnd_) ::PostMessageW(w, WM_CLOSE, 0, 0);
     } else if (cmd == "places") {  // from now on places are stored, where the next process finds them
       places_key_ = L"Software\\markdow-self-test\\Places";
-    } else if (cmd == "expect-places" || cmd == "damage-places" || cmd == "expect-place-used") {
-      // How many; or make all unreadable; or "<used> <0|1>": is there one with that time?
+    } else if (cmd == "expect-places" || cmd == "damage-places" || cmd == "damage-place" || cmd == "expect-place-used") {
+      // How many; or make all unreadable, or the one with that time; or "<used> <0|1>": is there one with that time?
       std::vector<std::wstring> names;
       bool used = false;
       wchar_t name[64];
@@ -3882,7 +3882,9 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
              length = 64, size = sizeof data) {
           names.emplace_back(name);
           const auto place = decode_place({data, size});
-          used |= place && place->used == std::strtoull(arg.c_str(), nullptr, 10);
+          const bool that = place && place->used == std::strtoull(arg.c_str(), nullptr, 10);
+          used |= that;
+          if (that && cmd == "damage-place") ::RegSetKeyValueW(HKEY_CURRENT_USER, places_key_, name, REG_BINARY, "bad", 3);
         }
         ::RegCloseKey(key);
       }
@@ -3901,6 +3903,9 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "expect-line-column") {  // "<line, from 1> <characters before the caret>"
       const std::string got = std::to_string(editor_->caret_line() + 1) + " " + std::to_string(editor_->caret_column());
       if (got != arg) fail("caret is at " + got);
+    } else if (cmd == "expect-page-filled") {  // text down to the bottom, or all of it
+      const uint64_t shown = displayed().buffer().line_count() - view_.top_line();
+      if (view_.top_line() && shown + 1 < static_cast<uint64_t>(view_.page_rows())) fail("only " + std::to_string(shown) + " lines are left");
     } else if (cmd == "expect-top-row") {
       if (view_.top_row() != std::stoul(arg)) fail("top row is " + std::to_string(view_.top_row()));
     } else if (cmd == "no-message") {

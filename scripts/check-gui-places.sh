@@ -35,8 +35,11 @@ run "large file" "open $d/big.md" "goto 50000" "scroll-to 41000" "expect-close 1
 run "large file again" "open $d/big.md" "expect-top-line 41000" "expect-line-column 50000 0"
 run "the user moved the preview" "begin-open $d/big.md" "expect-preview 第" "scroll-to 5" "await-open 1" "expect-top-line 5" "expect-caret 0"
 
+run "the caret moved in the preview" "begin-open $d/big.md" "expect-preview 第" "key down" "await-open 1" "expect-top-line 0" "expect-line-column 2 0"
+run "a new name: the old file keeps its place too" "open $d/另一处/a.md" "goto 9" "scroll-to 4" "saveas $d/copy.md" "goto 20" "scroll-to 15" "expect-close 1"
+run "both of them" "open $d/另一处/a.md" "expect-top-line 4" "expect-line-column 9 0" "open $d/copy.md" "expect-top-line 15" "expect-line-column 20 0"
 lines 30 > "$work/文档/a.md"
-run "a shorter file" "open $d/a.md" "expect-top-line 20" "expect-line-column 31 0" "expect-dirty 0" "goto 25" "key right" "scroll-to 10" "expect-close 1"
+run "a shorter file" "open $d/a.md" "expect-page-filled" "expect-line-column 31 0" "expect-dirty 0" "goto 25" "key right" "scroll-to 10" "expect-close 1"
 { lines 30; echo end; } > "$work/文档/a.md"
 run "a longer file" "open $d/a.md" "expect-top-line 10" "expect-line-column 25 0" "expect-close 1"
 : > "$work/文档/a.md"
@@ -63,6 +66,8 @@ run "damaged records" "damage-places" "open $d/a.md" "expect-top-line 0" "expect
 run "two hundred files" "cmd forget-places" "expect-places 0" "fill-places 200" "expect-places 200" "expect-place-used 1 1" "open $d/a.md" "goto 9" "expect-close 1"
 run "the oldest one is forgotten" "expect-places 200" "expect-place-used 1 0" "expect-place-used 2 1" "expect-place-used 200 1" "open $d/a.md" "expect-line-column 9 0" \
   "expect-close 1"
+run "damaged ones go first" "damage-place 3" "expect-place-used 3 0" "open $d/copy.md" "expect-close 1"
+run "not the oldest" "expect-places 200" "expect-place-used 2 1" "expect-place-used 4 1"
 run "used again" "expect-places 200" "expect-place-used 2 1"
 
 stored=$("$WINE" reg query 'HKCU\Software\markdow-self-test\Places' 2>/dev/null | tr -d '\r')
