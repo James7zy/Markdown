@@ -103,6 +103,7 @@ HMENU build_menu() {
   HMENU view = ::CreatePopupMenu();
   ::AppendMenuW(view, MF_STRING, ID_VIEW_READING, L"阅读模式(&M)\tCtrl+/");
   ::AppendMenuW(view, MF_STRING, ID_VIEW_OUTLINE, L"大纲(&L)…\tCtrl+Shift+O");
+  ::AppendMenuW(view, MF_STRING, ID_VIEW_STATS, L"文档统计(&U)…");
   ::AppendMenuW(view, MF_SEPARATOR, 0, nullptr);
   ::AppendMenuW(view, MF_STRING | MF_CHECKED, ID_VIEW_WRAP, L"自动换行(&W)");
   ::AppendMenuW(view, MF_STRING | MF_CHECKED, ID_VIEW_NUMBERS, L"行号(&N)");
@@ -988,7 +989,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       opening_.reset();
       if (task_timer_) ::KillTimer(hwnd_, kTaskTimer);
       ::KillTimer(hwnd_, kStyleTimer);
-      task_timer_ = find_timer_ = reading_pending_ = style_timer_ = styling_ = false;
+      task_timer_ = find_timer_ = reading_pending_ = style_timer_ = styling_ = counting_ = false;
       tasks_.reset();
       ::PostQuitMessage(exit_code_);
       return 0;
@@ -999,6 +1000,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
 void MainWindow::after_edit(bool scroll) {
   cancel_find();  // Including caret moves that may be reversed before the next timer tick.
   if (!opening_) sync_draft(), sync_styles();
+  check_stats();
   if (scroll && (!opening_ || preview_)) view_.ensure_caret_visible();
   update_title();
   update_scrollbar();
@@ -1258,6 +1260,7 @@ void MainWindow::on_command(int id) {
     case ID_VIEW_ZOOM_RESET: zoom(0); break;
     case ID_VIEW_READING: cmd_reading(); return;
     case ID_VIEW_OUTLINE: cmd_outline(); return;
+    case ID_VIEW_STATS: cmd_stats(); return;
     case ID_HELP_ABOUT: {
       message(L"markdow " MARKDOW_VERSION_W L"（" MARKDOW_COMMIT_W L"）\n\n面向超大文档的原生 Markdown 编辑器。\n首版内测：源码编辑与只读阅读模式。\n\n本地草稿以明文保存在 %LOCALAPPDATA%\\markdow\\recovery。\n原文件仍需手动保存。",
               MB_ICONINFORMATION);
@@ -1701,6 +1704,7 @@ bool MainWindow::save_to(const std::wstring& path) {
   editor_->mark_saved();
   if (reading_current) reading_revision_ = editor_->revision();
   if (styled_revision_ + 1 == editor_->revision()) styled_revision_ = editor_->revision();
+  if (stats_revision_ + 1 == editor_->revision()) stats_revision_ = editor_->revision();
   clear_drafts();
   update_title();
   ::InvalidateRect(hwnd_, nullptr, FALSE);
@@ -2136,11 +2140,14 @@ void MainWindow::pump_tasks() {
   if (find_done) find_timer_ = false;
   const bool styles_done = styling_ && !tasks_->busy(TaskKind::Style);
   if (styles_done) styling_ = false;
+  const bool stats_done = counting_ && !tasks_->busy(TaskKind::Count);
+  if (stats_done) counting_ = false;
   // Stop polling before a handler can show a message box and run a nested message loop.
-  if (!find_timer_ && !reading_pending_ && !styling_) {
+  if (!find_timer_ && !reading_pending_ && !styling_ && !counting_) {
     ::KillTimer(hwnd_, kTaskTimer);
     task_timer_ = false;
   }
+  if (stats_done) finish_stats(terminal && *event.kind == TaskKind::Count ? event : TaskEvent{TaskState::Cancelled});
   if (styles_done) finish_styles(terminal && *event.kind == TaskKind::Style ? event : TaskEvent{TaskState::Cancelled});
   if (reading_done)
     finish_reading(terminal && *event.kind == TaskKind::Parse ? event : TaskEvent{TaskState::Cancelled});
@@ -2334,6 +2341,134 @@ void MainWindow::show_context_menu(LPARAM at) {
   if (id) ::SendMessageW(hwnd_, WM_COMMAND, id, 0);
 }
 
+namespace {
+constexpr WORD kStatsNote = 200, kStatsLabels = 201, kStatsValues = 202;
+std::wstring grouped(uint64_t n) {
+  std::wstring s = std::to_wstring(n);
+  for (size_t i = s.size(); i > 3;) s.insert(i -= 3, 1, L',');
+  return s;
+}
+}  // namespace
+
+INT_PTR CALLBACK MainWindow::stats_proc(HWND panel, UINT m, WPARAM w, LPARAM l) {
+  if (m == WM_INITDIALOG) {
+    ::SetWindowLongPtrW(panel, DWLP_USER, l);
+    return TRUE;
+  }
+  if (m != WM_COMMAND) return FALSE;
+  auto* self = reinterpret_cast<MainWindow*>(::GetWindowLongPtrW(panel, DWLP_USER));
+  if (LOWORD(w) == IDOK) {
+    self->count_stats();
+  } else if (LOWORD(w) == IDCANCEL) {
+    self->stats_dlg_ = nullptr;
+    self->stats_current_ = false;
+    if (self->counting_) self->tasks_->cancel(TaskKind::Count);
+    ::DestroyWindow(panel);
+  } else {
+    return FALSE;
+  }
+  return TRUE;
+}
+
+void MainWindow::cmd_stats() {
+  if (stats_dlg_) {
+    ::SetFocus(::GetDlgItem(stats_dlg_, IDOK));
+    if (!stats_current_) count_stats();
+    return;
+  }
+  DlgBuilder d;
+  d.dword(DS_MODALFRAME | DS_SETFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU);
+  d.dword(0);
+  d.v.push_back(5);  // items
+  d.v.insert(d.v.end(), {0, 0, 210, 122});
+  d.v.push_back(0);  // menu
+  d.v.push_back(0);  // class
+  d.str(L"文档统计");
+  d.v.push_back(9);
+  d.str(L"Microsoft YaHei UI");
+  d.item(SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS, 7, 7, 196, 10, kStatsNote, 0x0082, L"");
+  d.item(SS_LEFT, 7, 22, 50, 74, kStatsLabels, 0x0082, L"中文字符\n英文单词\n总字符\n行数\n字节\n编码\n换行符");
+  d.item(SS_RIGHT, 57, 22, 146, 74, kStatsValues, 0x0082, L"");
+  d.item(BS_DEFPUSHBUTTON | WS_TABSTOP, 93, 100, 56, 15, IDOK, 0x0080, L"重新统计");
+  d.item(BS_PUSHBUTTON | WS_TABSTOP, 153, 100, 50, 15, IDCANCEL, 0x0080, L"关闭");
+  stats_dlg_ = ::CreateDialogIndirectParamW(reinterpret_cast<HINSTANCE>(::GetWindowLongPtrW(hwnd_, GWLP_HINSTANCE)),
+                                            reinterpret_cast<LPCDLGTEMPLATEW>(d.v.data()), hwnd_, stats_proc,
+                                            reinterpret_cast<LPARAM>(this));
+  if (!stats_dlg_) {
+    message(L"无法打开统计窗口。");
+    return;
+  }
+  // Over the lower right corner of the text, away from where a line starts.
+  RECT text, size;
+  ::GetClientRect(hwnd_, &text);
+  ::MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT*>(&text), 2);
+  ::GetWindowRect(stats_dlg_, &size);
+  const LONG gap = ::MulDiv(32, static_cast<int>(::GetDpiForWindow(hwnd_)), 96);
+  ::SetWindowPos(stats_dlg_, nullptr, std::max(text.left, text.right - gap - (size.right - size.left)),
+                 std::max(text.top, text.bottom - gap - (size.bottom - size.top)), 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+  count_stats();
+  ::ShowWindow(stats_dlg_, SW_SHOW);
+}
+
+void MainWindow::set_stats(const std::wstring& note, const std::wstring& values) {
+  if (!stats_dlg_) return;
+  ::SetDlgItemTextW(stats_dlg_, kStatsNote, note.c_str());
+  ::SetDlgItemTextW(stats_dlg_, kStatsValues, values.empty() ? L"—\n—\n—\n—\n—\n—\n—" : values.c_str());
+}
+
+void MainWindow::count_stats() {
+  stats_current_ = false;
+  bool queued = false;
+  try {
+    if (!tasks_) tasks_.emplace(*editor_, kFindSnapshotBytes);
+    queued = tasks_->request(TaskKind::Count, {},
+                             [this, start = editor_->content_start()](const ByteSource& source, const std::atomic_bool& stop)
+                                 -> DocumentTasks::Publish {
+                               const auto result = count_text(source, start, stop);
+                               return [this, result]() noexcept { stats_result_ = result; };
+                             }) &&
+             start_task_timer();
+  } catch (const std::exception&) {
+  }
+  if (!queued) {
+    if (tasks_) tasks_->cancel(TaskKind::Count);
+    set_stats(L"无法统计，请稍后重试");
+    return;
+  }
+  counting_ = stats_current_ = true;
+  stats_revision_ = editor_->revision();
+  set_stats(L"正在统计…");
+}
+
+void MainWindow::finish_stats(const TaskEvent& event) {
+  if (!stats_dlg_ || !stats_current_) return;
+  // It gave way to other work, or the text was only saved: still wanted.
+  if ((event.state == TaskState::Cancelled || event.state == TaskState::Stale) && stats_revision_ == editor_->revision())
+    return count_stats();
+  if (event.state == TaskState::Stale) return check_stats();
+  if (event.state != TaskState::Published || !stats_result_) {
+    stats_current_ = false;
+    set_stats(event.error == SnapshotError::BudgetExceeded ? L"超过内存预算，无法统计"
+              : event.state == TaskState::Published       ? L"读取文档失败，无法统计"
+                                                          : L"无法统计，请稍后重试");
+    return;
+  }
+  const TextStats& n = *stats_result_;
+  const Editor& e = *editor_;
+  set_stats(L"统计完成", grouped(n.han) + L"\n" + grouped(n.words) + L"\n" + grouped(n.chars) + L"\n" +
+                             grouped(e.buffer().line_count()) + L"\n" + grouped(e.buffer().size()) + L"\n" +
+                             (e.content_start() > 0 ? L"UTF-8（有 BOM）" : L"UTF-8") + L"\n" +
+                             (n.crlf && n.lf ? L"混合：CRLF " + grouped(n.crlf) + L"，LF " + grouped(n.lf)
+                              : e.line_ending() == LineEnding::CrLf ? std::wstring(L"CRLF") : std::wstring(L"LF")));
+}
+
+void MainWindow::check_stats() {
+  if (!stats_dlg_ || !stats_current_ || stats_revision_ == editor_->revision()) return;
+  stats_current_ = false;
+  if (counting_) tasks_->cancel(TaskKind::Count);
+  set_stats(L"内容已变化，请重新统计");
+}
+
 void MainWindow::show_stats() {
   if (opening_) return (void)::MessageBeep(MB_ICONWARNING);
   struct Item {
@@ -2353,6 +2488,7 @@ void MainWindow::show_stats() {
   } else {
     items.push_back({L"转到行…\tCtrl+G", ID_EDIT_GOTO});
   }
+  items.push_back({L"文档统计…", ID_VIEW_STATS});
   if (quiet_) {
     last_stats_.clear();
     for (const auto& it : items) last_stats_ += (last_stats_.empty() ? "" : "|") + std::string(it.id ? "" : "-") + to_utf8(it.text);
@@ -3078,7 +3214,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
           {"spacing-100", ID_VIEW_SPACING}, {"spacing-125", ID_VIEW_SPACING + 1}, {"spacing-150", ID_VIEW_SPACING + 2},
           {"spacing-200", ID_VIEW_SPACING + 3}, {"width-0", ID_VIEW_WIDTH}, {"width-60", ID_VIEW_WIDTH + 1},
           {"width-80", ID_VIEW_WIDTH + 2}, {"width-100", ID_VIEW_WIDTH + 3},
-          {"new", ID_FILE_NEW}, {"recover", ID_FILE_RECOVER}, {"forget-places", ID_FILE_FORGET}};
+          {"new", ID_FILE_NEW}, {"recover", ID_FILE_RECOVER}, {"forget-places", ID_FILE_FORGET}, {"stats", ID_VIEW_STATS}};
       bool found = false;
       for (const auto& [name, id] : cmds)
         if (arg == name) ::SendMessageW(hwnd_, WM_COMMAND, id, 0), found = true;
@@ -3754,6 +3890,43 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (got != arg) fail("painted badge is '" + got + "'");
     } else if (cmd == "expect-stats") {
       if (last_stats_ != arg) fail("stats are '" + last_stats_ + "'");
+    } else if (cmd == "begin-stats" || cmd == "await-stats") {  // stop before the count is collected; wait for it
+      hold_messages = cmd == "begin-stats";
+      if (hold_messages) ::SendMessageW(hwnd_, WM_COMMAND, ID_VIEW_STATS, 0);
+      const auto start = ::GetTickCount64();
+      while (!hold_messages && counting_ && ::GetTickCount64() - start < 30000) pump(10);
+      if (counting_ != hold_messages) fail(counting_ ? "still counting" : "not counting");
+    } else if (cmd == "stats-button") {  // "recount" or "close"
+      if (!stats_dlg_) fail("no panel");
+      else ::SendDlgItemMessageW(stats_dlg_, arg == "close" ? IDCANCEL : IDOK, BM_CLICK, 0, 0);
+    } else if (cmd == "expect-panels") {
+      size_t panels = 0;
+      for (HWND p = nullptr; (p = ::FindWindowExW(nullptr, p, L"#32770", L"文档统计")) != nullptr;) panels += ::IsWindowVisible(p) != 0;
+      if (panels != std::stoull(arg)) fail("there are " + std::to_string(panels));
+    } else if (cmd == "expect-stats-panel" || cmd == "expect-stats-note") {  // the values with '|', "—" for none at all
+      wchar_t text[512] = {};
+      ::GetDlgItemTextW(stats_dlg_, cmd == "expect-stats-note" ? kStatsNote : kStatsValues, text, 512);
+      std::string got = to_utf8(text);
+      std::ranges::replace(got, '\n', '|');
+      if (got == "—|—|—|—|—|—|—") got = "—";
+      if (cmd == "expect-stats-note" ? got.find(arg) == std::string::npos : got != arg) fail("the panel shows '" + got + "'");
+    } else if (cmd == "expect-stats-fit") {  // "[<value>]": also with that as the last value, no text is wider or higher than its place
+      if (!arg.empty()) set_stats(L"内容已变化，请重新统计", L"1\n2\n3\n4\n5\n6\n" + to_wide(arg));
+      for (const int id : {int{kStatsNote}, int{kStatsLabels}, int{kStatsValues}}) {
+        const HWND item = ::GetDlgItem(stats_dlg_, id);
+        wchar_t text[512] = {};
+        ::GetWindowTextW(item, text, 512);
+        RECT place, need{};
+        ::GetClientRect(item, &place);
+        const HDC dc = ::GetDC(item);
+        const HGDIOBJ old = ::SelectObject(dc, reinterpret_cast<HGDIOBJ>(::SendMessageW(item, WM_GETFONT, 0, 0)));
+        ::DrawTextW(dc, text, -1, &need, DT_CALCRECT | DT_NOPREFIX);
+        ::SelectObject(dc, old);
+        ::ReleaseDC(item, dc);
+        if (need.right > place.right || need.bottom > place.bottom)
+          fail(std::to_string(id) + " needs " + std::to_string(need.right) + " x " + std::to_string(need.bottom) + " of " +
+               std::to_string(place.right) + " x " + std::to_string(place.bottom));
+      }
     } else if (cmd == "expect-stats-has") {
       bool found = false;
       for (size_t at = 0; at <= last_stats_.size();) {

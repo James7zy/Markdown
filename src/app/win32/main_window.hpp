@@ -3,6 +3,7 @@
 #include "app/win32/instances.hpp"
 #include "app/win32/text_view.hpp"
 #include "editor/place.hpp"
+#include "editor/text_stats.hpp"
 
 #include <commdlg.h>
 #include <shellapi.h>
@@ -26,6 +27,7 @@ class MainWindow {
   HWND hwnd() const { return hwnd_; }
   HACCEL accelerators() const { return accel_; }
   HWND find_dialog() const { return find_dlg_; }
+  HWND stats_panel() const { return stats_dlg_; }
   bool open_path(const std::wstring& path);     // asks to save unsaved changes first
   void expect_file(const std::wstring& path) { expected_path_ = path; }  // this window has it from now on
   void open_expected();
@@ -74,6 +76,14 @@ class MainWindow {
   // Status bar entries (MKD-73a): the badge switches like Ctrl+/, the position entry shows the source figures.
   void on_status_click(TextView::StatusPart part);
   void show_stats();
+  // The statistics panel (MKD-77): the numbers of one revision of the source. After an edit it shows none until the
+  // user asks again.
+  static INT_PTR CALLBACK stats_proc(HWND panel, UINT m, WPARAM w, LPARAM l);
+  void cmd_stats();
+  void count_stats();
+  void finish_stats(const TaskEvent& event);
+  void set_stats(const std::wstring& note, const std::wstring& values = {});
+  void check_stats();  // after anything that may have changed the text
   // Context menu (MKD-73b): the common commands at the pointer, or at the caret for Shift+F10 (at == -1).
   void show_context_menu(LPARAM at);
   bool start_task_timer();
@@ -212,6 +222,11 @@ class MainWindow {
   int quiet_answer_ = IDNO;  // self-test: the reply to a save prompt ("answer yes|no|cancel")
   int wheel_rest_ = 0;  // wheel delta not yet turned into rows (precision touchpads send small steps)
   std::wstring last_message_;
+  HWND stats_dlg_ = nullptr;
+  bool counting_ = false;  // until the task's end was collected, also after the panel closed
+  bool stats_current_ = false;  // the numbers, or the running count, are those of stats_revision_
+  uint64_t stats_revision_ = 0;
+  std::expected<TextStats, StatsError> stats_result_;
   std::string last_stats_;  // self-test: the stats menu items, '|'-separated, '-' before a disabled one
   std::string last_context_;  // self-test: the context menu items, as last_stats_; "none" when refused
   std::wstring quiet_pick_;   // self-test: the context menu item to choose

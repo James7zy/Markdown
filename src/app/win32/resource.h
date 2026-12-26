@@ -37,4 +37,5 @@
 #define ID_VIEW_WIDTH 1216  // to 1219, in the order of kReadingWidths
 #define ID_VIEW_SOURCE_FONT 1220
 #define ID_VIEW_READING_FONT 1221
+#define ID_VIEW_STATS 1222
 #define ID_HELP_ABOUT 1301
