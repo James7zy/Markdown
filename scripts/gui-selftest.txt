@@ -1875,15 +1875,10 @@ expect-top-kept
 wrap-anyway 0
 # End MKD-78c
 
-# MKD-89 the system's own font dialog takes a font without a style; the background of the theme shows before the first paint
+# MKD-89 the system's own font dialog takes a font without a style
 new
 dialog-font DejaVu Sans Mono
 expect-reading-font DejaVu Sans Mono
-cmd defaults
-theme dark
-expect-erased 1E1E1E
-theme light
-expect-erased FFFFFF
 cmd defaults
 # End MKD-89
 

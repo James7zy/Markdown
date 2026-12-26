@@ -105,6 +105,9 @@ for exe in markdow-unit markdow-replace-allocation markdow-source-runs-allocatio
 done
 [[ $(grep -c '^bytes .* same' "$OUT/result.txt") == 2 ]] || { echo "a saved file has other bytes than expected"; bad=1; }
 [[ $(ls "$OUT/shots" | wc -l) == $(grep -c '^shot ' scripts/gui-selftest.txt) ]] || { echo "screenshots are missing"; bad=1; }
+dark=$(tr -d '\r' < "$OUT/result.txt" | sed -n 's/^dark start rc 0, brightest \([0-9]*\), pictures [0-9]*, of the window \([0-9]*\)$/\1 \2/p')
+read -r brightest window <<< "${dark:-255 0}"
+[[ $window -gt 5 && $brightest -le 60 ]] || { echo "a light window shows when it starts with the dark theme"; bad=1; }
 grep -q '^clean' "$OUT/result.txt" || { echo "files are left in the VM"; bad=1; }
 python3 - "$OUT/shots/line-spacing.png" <<'PY' || { echo "the selection has gaps between spaced rows"; bad=1; }  # everything is selected
 import sys

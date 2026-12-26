@@ -5,13 +5,13 @@ $host.UI.RawUI.WindowTitle = 'markdow gate'
 $enc = New-Object Text.UTF8Encoding $false
 $work = Join-Path $env:LOCALAPPDATA "Temp\markdow-gate-$PID"
 function Say($text) { [IO.File]::AppendAllText("$share\out\result.txt", "$text`n", $enc); Write-Host $text }
-function Run($exe, $arguments, $seconds, $log, $tick) {  # its exit code, or "timeout"
+function Run($exe, $arguments, $seconds, $log, $tick, $pause = 200) {  # its exit code, or "timeout"
   $o = @{ FilePath = $exe; PassThru = $true; WorkingDirectory = $work }
   if ($arguments) { $o.ArgumentList = $arguments }
   if ($log) { $o.RedirectStandardOutput = $log; $o.RedirectStandardError = "$log.err"; $o.NoNewWindow = $true }
   $p = Start-Process @o; $null = $p.Handle; $clock = [Diagnostics.Stopwatch]::StartNew()
   try {
-    while (-not $p.HasExited -and $clock.Elapsed.TotalSeconds -lt $seconds) { if ($tick) { & $tick }; Start-Sleep -Milliseconds 200 }
+    while (-not $p.HasExited -and $clock.Elapsed.TotalSeconds -lt $seconds) { if ($tick) { & $tick }; Start-Sleep -Milliseconds $pause }
     if ($p.HasExited) { return $p.ExitCode }
     return 'timeout'
   } finally { if (-not $p.HasExited) { Stop-Process -Id $p.Id } }
@@ -43,6 +43,18 @@ try {
     }
   }
   Copy-Item "$work\gui.log" "$share\out"
+  # A start with the dark theme in front of black: the brightest of some points on the screen, from the start on (MKD-89).
+  $null = New-Item -Force "$key\Settings"; Set-ItemProperty "$key\Settings" Theme 2 -Type DWord
+  [IO.File]::WriteAllText("$work\dark.txt", "pause 1500`nquit`n"); [IO.File]::WriteAllText("$work\dark.log", '')
+  $black = New-Object Windows.Forms.Form -Property @{ BackColor = 'Black'; FormBorderStyle = 'None'; WindowState = 'Maximized' }
+  $black.Show(); $black.Activate(); foreach ($i in 1..10) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
+  $b = New-Object Drawing.Bitmap 600, 300; $g = [Drawing.Graphics]::FromImage($b); $light = @()
+  $rc = Run "$work\bin\markdow.exe" @('--self-test', "`"$work\dark.txt`"", "`"$work\dark.log`"") 20 $null {
+    $g.CopyFromScreen(400, 300, 0, 0, $b.Size)
+    $script:light += (@(50, 300, 550) | ForEach-Object { $x = $_; 20, 150, 280 | ForEach-Object { $b.GetPixel($x, $_).G } } | Measure-Object -Maximum).Maximum
+  } 5
+  $black.Close(); $g.Dispose(); $b.Dispose()
+  Say "dark start rc $rc, brightest $(($light | Measure-Object -Maximum).Maximum), pictures $($light.Count), of the window $(@($light | Where-Object { $_ -eq 30 }).Count)"
   Say "rc markdow $rc"
   foreach ($pair in @('preview.md', 'out\complete.md'), @('expected.md', 'out\recovered.md')) {  # as test-gui.sh compares them
     $a, $b = $pair | ForEach-Object { (Get-FileHash "$work\fx\$_" -ErrorAction SilentlyContinue).Hash }
