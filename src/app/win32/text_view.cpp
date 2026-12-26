@@ -1036,11 +1036,12 @@ std::optional<uint64_t> TextView::char_at_point(int x_px, int y_px) {
 POINT TextView::caret_point_px() {
   for (size_t i = 0; i < visible_.size(); ++i) {
     Layout& l = visible_[i];
-    if (ed_->caret() < l.start || ed_->caret() > l.shown_end || ed_->caret_line() != l.line) continue;
+    if (ed_->caret() < l.start || ed_->caret_line() != l.line) continue;  // past shown_end: where the drawn part ends
     float x = 0, cy = 0, hh = 0;
     pos_of(l, unit_at(l, ed_->caret()), &x, &cy, &hh);
     const float k = static_cast<float>(dpi_) / 96.0f;
-    return POINT{static_cast<LONG>((text_left() + x) * k), static_cast<LONG>((visible_y_[i] + cy) * k)};
+    x = std::max(text_left(), std::min(text_left() + x, window_width() - kMargin));  // it may be right of the window
+    return POINT{static_cast<LONG>(x * k), static_cast<LONG>((visible_y_[i] + cy) * k)};
   }
   return POINT{0, 0};
 }
