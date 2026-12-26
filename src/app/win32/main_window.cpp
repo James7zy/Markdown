@@ -575,9 +575,9 @@ void MainWindow::save_window() const {
 
 void MainWindow::save_place() const {
   if (path_.empty() || !places_key_) return;
-  // Also under a reading view or a preview: the place in the source.
-  const uint64_t line = reading_ ? source_line_ : preview_ ? previous_line_ : view_.top_line();
-  const uint32_t row = reading_ ? source_row_ : preview_ ? previous_row_ : view_.top_row();
+  // Also under a reading view: the place in the source.
+  const uint64_t line = reading_ ? source_line_ : view_.top_line();
+  const uint32_t row = reading_ ? source_row_ : view_.top_row();
   store_place(places_key_, plain_path(path_), place_of(*editor_, line, row, saved_disk_));
 }
 
@@ -586,6 +586,7 @@ bool MainWindow::go_to_saved_place() {
   if (!place) return false;
   const ViewTop top = go_to_place(*editor_, *place, saved_disk_);
   view_.scroll_to_line(top.line, top.row);
+  if (!top.same) view_.fill_page();
   view_.reset_preferred_x();
   return true;
 }
@@ -1152,7 +1153,7 @@ void MainWindow::on_command(int id) {
     case ID_FILE_OPEN: return cmd_open();
     case ID_FILE_RECOVER: check_drafts(false); return;
     case ID_FILE_FORGET:
-      if (!places_key_ || forget_places(places_key_)) message(L"已清除所有文件的位置记录。", MB_ICONINFORMATION);
+      if (!places_key_ || forget_places(places_key_)) message(L"已清除所有文件的位置记录。\n以后关闭文件时会重新记录。", MB_ICONINFORMATION);
       else message(L"无法清除位置记录，请稍后重试。");
       return;
     case ID_FILE_SAVE: save(); break;
@@ -1644,6 +1645,7 @@ bool MainWindow::save_to(const std::wstring& path) {
     message(L"文件已写入，但无法确认磁盘内容与当前文档一致。已保留编辑状态，请核对文件或另存为。\n" + path);
     return false;
   }
+  if (!bound) save_place();  // of the file that this window leaves
   path_ = path;
   saved_disk_ = written;
   notified_disk_.reset();

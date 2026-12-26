@@ -40,7 +40,7 @@ run "a new name: the old file keeps its place too" "open $d/另一处/a.md" "got
 run "both of them" "open $d/另一处/a.md" "expect-top-line 4" "expect-line-column 9 0" "open $d/copy.md" "expect-top-line 15" "expect-line-column 20 0"
 lines 30 > "$work/文档/a.md"
 run "a shorter file" "open $d/a.md" "expect-page-filled" "expect-line-column 31 0" "expect-dirty 0" "goto 25" "key right" "scroll-to 10" "expect-close 1"
-{ lines 30; echo end; } > "$work/文档/a.md"
+{ lines 130; echo end; } > "$work/文档/a.md"
 run "a longer file" "open $d/a.md" "expect-top-line 10" "expect-line-column 25 0" "expect-close 1"
 : > "$work/文档/a.md"
 run "an empty file" "open $d/a.md" "expect-caret 0" "expect-top-line 0" "expect-dirty 0"

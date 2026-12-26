@@ -25,9 +25,9 @@ ViewTop go_to_place(Editor& editor, const Place& place, const platform::FileVers
   const uint64_t last = b.line_count() - 1;
   const bool same = disk == platform::FileVersion{platform::FileState::Present, place.volume, place.file, place.size, place.modified};
   editor.set_caret(same ? place.caret : b.line_start(std::min(place.line, last)).value_or(0), false);
-  if (!same) return {std::min(place.top_line, last), 0};
+  if (!same) return {std::min(place.top_line, last), 0, false};
   return {std::min(place.top_line, last),
-          static_cast<uint32_t>(std::min<uint64_t>(place.top_row, std::numeric_limits<uint32_t>::max()))};
+          static_cast<uint32_t>(std::min<uint64_t>(place.top_row, std::numeric_limits<uint32_t>::max())), true};
 }
 
 std::string encode_place(const Place& place) {

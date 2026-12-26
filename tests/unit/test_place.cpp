@@ -25,6 +25,7 @@ TEST(place_is_exact_for_the_same_content) {
   CHECK(!again.has_selection());
   CHECK_EQ(top.line, 1u);
   CHECK_EQ(top.row, 3u);
+  CHECK(top.same);
   CHECK(!again.dirty());
 }
 
@@ -44,6 +45,7 @@ TEST(place_keeps_only_the_line_when_the_file_changed) {
     CHECK_EQ(other.caret(), 7u);
     CHECK_EQ(top.line, 2u);
     CHECK_EQ(top.row, 0u);
+    CHECK(!top.same);
   }
 }
 

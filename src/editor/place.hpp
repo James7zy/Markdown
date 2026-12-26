@@ -20,7 +20,8 @@ struct Place {
 
 struct ViewTop {
   uint64_t line = 0;
-  uint32_t row = 0;  // of a wrapped line; the view limits it to those there are
+  uint32_t row = 0;   // of a wrapped line; the view limits it to those there are
+  bool same = false;  // the content is what it was; else there may be little text left below that line
 };
 
 // disk: the version that the document was read from or saved as.

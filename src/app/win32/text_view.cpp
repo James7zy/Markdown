@@ -842,6 +842,17 @@ void TextView::scroll_to_line(uint64_t line, uint32_t row) {
   visible_.clear();
 }
 
+void TextView::fill_page() {
+  const uint64_t line = top_line_;
+  const uint32_t row = top_row_;
+  top_line_ = ed_->buffer().line_count() - 1;
+  Layout l;
+  top_row_ = make_layout(top_line_, &l) ? static_cast<uint32_t>(row_tops(l).size() - 1) : 0;
+  scroll_rows(-(page_rows() - 1));
+  if (line < top_line_ || (line == top_line_ && row < top_row_)) top_line_ = line, top_row_ = row;
+  visible_.clear();
+}
+
 void TextView::ensure_caret_visible() {
   const uint64_t cl = ed_->caret_line();
   Layout l;
