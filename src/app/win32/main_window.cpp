@@ -47,8 +47,8 @@ std::wstring dialog_family;
 std::string dialog_answer;  // empty: it closed at once
 void use_font_dialog_soon() {
   dialog_answer = "never opened";
-  static int step;
-  step = 0;
+  static int step, waited;
+  step = waited = 0;
   ::SetTimer(nullptr, 0, 300, [](HWND, UINT, UINT_PTR id, DWORD) {
     struct { HWND dialog = nullptr, other = nullptr; } open;
     ::EnumThreadWindows(::GetCurrentThreadId(), [](HWND h, LPARAM found) -> BOOL {
@@ -59,6 +59,7 @@ void use_font_dialog_soon() {
       return TRUE;
     }, reinterpret_cast<LPARAM>(&open));
     const auto [dialog, other] = open;
+    if (!dialog && step == 0 && ++waited < 50) return;  // it may take its time to open, up to 15 s
     if (!dialog || step == 2) {
       ::KillTimer(nullptr, id);
     } else if (step == 0) {

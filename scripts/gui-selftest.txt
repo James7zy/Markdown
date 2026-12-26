@@ -1879,6 +1879,10 @@ wrap-anyway 0
 new
 dialog-font DejaVu Sans Mono
 expect-reading-font DejaVu Sans Mono
+# ... and leaves a name that is not installed to the program
+reading-font No Such Font
+expect-message 无法使用这个字体
+expect-reading-font DejaVu Sans Mono
 cmd defaults
 # End MKD-89
 

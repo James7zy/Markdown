@@ -43,23 +43,24 @@ try {
     }
   }
   Copy-Item "$work\gui.log" "$share\out"
-  # A start with the dark theme in front of black: the brightest of some points on the screen, from the start on (MKD-89).
-  $null = New-Item -Force "$key\Settings"; Set-ItemProperty "$key\Settings" Theme 2 -Type DWord
-  [IO.File]::WriteAllText("$work\dark.txt", "pause 1500`nquit`n"); [IO.File]::WriteAllText("$work\dark.log", '')
-  $black = New-Object Windows.Forms.Form -Property @{ BackColor = 'Black'; FormBorderStyle = 'None'; WindowState = 'Maximized' }
-  $black.Show(); $black.Activate(); foreach ($i in 1..10) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
-  $b = New-Object Drawing.Bitmap 600, 300; $g = [Drawing.Graphics]::FromImage($b); $light = @()
-  $ended = Run "$work\bin\markdow.exe" @('--self-test', "`"$work\dark.txt`"", "`"$work\dark.log`"", 'shown') 20 $null {
-    $g.CopyFromScreen(400, 300, 0, 0, $b.Size)
-    $script:light += (@(50, 300, 550) | ForEach-Object { $x = $_; 20, 150, 280 | ForEach-Object { $b.GetPixel($x, $_).G } } | Measure-Object -Maximum).Maximum
-  } 5
-  $black.Close(); $g.Dispose(); $b.Dispose()
-  Say "dark start rc $ended, brightest $(($light | Measure-Object -Maximum).Maximum), pictures $($light.Count), of the window $(@($light | Where-Object { $_ -eq 30 }).Count)"
   Say "rc markdow $rc"
   foreach ($pair in @('preview.md', 'out\complete.md'), @('expected.md', 'out\recovered.md')) {  # as test-gui.sh compares them
     $a, $b = $pair | ForEach-Object { (Get-FileHash "$work\fx\$_" -ErrorAction SilentlyContinue).Hash }
     Say "bytes $($pair[1]) $(if ($a -and $a -eq $b) { 'same' } else { 'DIFFERENT' })"
   }
+  # A start with the dark theme in front of black: the brightest of some points on the screen, from the start on (MKD-89).
+  try {
+    $null = New-Item -Force "$key\Settings"; Set-ItemProperty "$key\Settings" Theme 2 -Type DWord
+    [IO.File]::WriteAllText("$work\dark.txt", "pause 1500`nquit`n"); [IO.File]::WriteAllText("$work\dark.log", '')
+    $black = New-Object Windows.Forms.Form -Property @{ BackColor = 'Black'; FormBorderStyle = 'None'; WindowState = 'Maximized' }
+    $black.Show(); $black.Activate(); foreach ($i in 1..10) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
+    $b = New-Object Drawing.Bitmap 600, 300; $g = [Drawing.Graphics]::FromImage($b); $light = @()
+    $ended = Run "$work\bin\markdow.exe" @('--self-test', "`"$work\dark.txt`"", "`"$work\dark.log`"", 'shown') 20 $null {
+      $g.CopyFromScreen(400, 300, 0, 0, $b.Size)
+      $script:light += (@(50, 300, 550) | ForEach-Object { $x = $_; 20, 150, 280 | ForEach-Object { $b.GetPixel($x, $_).G } } | Measure-Object -Maximum).Maximum
+    } 5
+    Say "dark start rc $ended, first $($light[0]), brightest $(($light | Measure-Object -Maximum).Maximum), pictures $($light.Count), of the window $(@($light | Where-Object { $_ -eq 30 }).Count)"
+  } catch { Say "dark start $_" } finally { if ($black) { $black.Close() } }
 } catch { Say "error $_" }
 Remove-Item -Recurse $key -ErrorAction SilentlyContinue
 if ($text) { Set-Clipboard $text -ErrorAction SilentlyContinue }
