@@ -35,4 +35,13 @@ run "saving meanwhile" "open $d/big.md" "begin-stats" "saveas $d/copy.md" "await
 run "searching meanwhile" "open $d/big.md" "begin-stats" "find 第 399999 行" "expect-selection 第 399999 行" "await-stats" "expect-stats-panel $large"
 run "closing the panel meanwhile" "open $d/big.md" "begin-stats" "stats-button close" "expect-panels 0" "pause 500" "expect-idle" "cmd stats" "await-stats" "expect-stats-panel $large"
 run "closing the window meanwhile" "open $d/big.md" "begin-stats" "expect-close 1"
+# While another document is opened, the window already shows its beginning: no number may be there.
+run "opening meanwhile" "open $d/bom.md" "cmd stats" "await-stats" "begin-open $d/big.md" "expect-stats-panel —" "expect-preview 第 1 行" "expect-stats-panel —" "expect-stats-note 正在打开" \
+  "stats-button recount" "expect-stats-panel —" "expect-stats-note 正在打开" "await-open 1" "expect-stats-panel —" "expect-stats-note 重新统计" "stats-button recount" "await-stats" "expect-stats-panel $large"
+run "opening while it counts" "open $d/big.md" "begin-stats" "begin-open $d/big.md" "expect-preview 第 1 行" "expect-stats-panel —" "await-open 1" "pause 1500" "expect-stats-panel —" "expect-idle"
+run "opening given up" "open $d/bom.md" "cmd stats" "await-stats" "begin-open $d/big.md" "expect-preview 第 1 行" "key escape" "await-open 0" "expect-stats-panel —" \
+  "expect-stats-note 重新统计" "stats-button recount" "await-stats" "expect-stats-panel 4|3|21|3|41|UTF-8（有 BOM）|CRLF"
+run "from the menu, by keyboard" "type a" "saveas $d/k.md" "type b" "menu-item 文档统计(&U)…" "await-stats" "panel-focus recount" "panel-key tab" "panel-focus close" "panel-key tab" "panel-focus recount" \
+  "panel-key ctrl+s" "expect-dirty 0" "expect-panels 1" "type c" "expect-stats-panel —" "panel-key enter" "await-stats" "expect-stats-panel 0|1|3|1|3|UTF-8|LF" "panel-key esc" "expect-panels 0"
+run "on the screen" "expect-panel-on-screen"
 echo 'PASS: statistics: numbers, edits, saving, search, one panel, large files, cancelling'

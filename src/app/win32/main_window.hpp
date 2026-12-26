@@ -25,9 +25,7 @@ class MainWindow {
  public:
   bool create(HINSTANCE inst, int show);
   HWND hwnd() const { return hwnd_; }
-  HACCEL accelerators() const { return accel_; }
-  HWND find_dialog() const { return find_dlg_; }
-  HWND stats_panel() const { return stats_dlg_; }
+  bool pre_translate(MSG& msg);  // keys for the dialogs beside the window, and shortcuts
   bool open_path(const std::wstring& path);     // asks to save unsaved changes first
   void expect_file(const std::wstring& path) { expected_path_ = path; }  // this window has it from now on
   void open_expected();

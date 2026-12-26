@@ -69,9 +69,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
   }
   MSG msg;
   while (::GetMessageW(&msg, nullptr, 0, 0) > 0) {
-    if (win.find_dialog() && ::IsDialogMessageW(win.find_dialog(), &msg)) continue;
-    if (win.stats_panel() && ::IsDialogMessageW(win.stats_panel(), &msg)) continue;
-    if (::TranslateAcceleratorW(win.hwnd(), win.accelerators(), &msg)) continue;
+    if (win.pre_translate(msg)) continue;
     ::TranslateMessage(&msg);
     ::DispatchMessageW(&msg);
   }

@@ -2350,6 +2350,12 @@ std::wstring grouped(uint64_t n) {
 }
 }  // namespace
 
+bool MainWindow::pre_translate(MSG& msg) {
+  if (find_dlg_ && ::IsDialogMessageW(find_dlg_, &msg)) return true;
+  if (stats_dlg_ && ::IsDialogMessageW(stats_dlg_, &msg)) return true;
+  return ::TranslateAcceleratorW(hwnd_, accel_, &msg) != 0;
+}
+
 INT_PTR CALLBACK MainWindow::stats_proc(HWND panel, UINT m, WPARAM w, LPARAM l) {
   if (m == WM_INITDIALOG) {
     ::SetWindowLongPtrW(panel, DWLP_USER, l);
@@ -3896,6 +3902,31 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       const auto start = ::GetTickCount64();
       while (!hold_messages && counting_ && ::GetTickCount64() - start < 30000) pump(10);
       if (counting_ != hold_messages) fail(counting_ ? "still counting" : "not counting");
+    } else if (cmd == "panel-key") {  // "tab", "enter", "esc" or "ctrl+s", as the message loop gets it with the focus in the panel
+      const HWND focus = ::GetFocus();
+      const bool ctrl = arg == "ctrl+s";
+      BYTE keys[256] = {}, before[256] = {};
+      ::GetKeyboardState(before);
+      if (ctrl) keys[VK_CONTROL] = 0x80;
+      ::SetKeyboardState(keys);
+      MSG key{focus, WM_KEYDOWN, WPARAM(ctrl ? 'S' : arg == "tab" ? VK_TAB : arg == "enter" ? VK_RETURN : VK_ESCAPE), 1, 0, {}};
+      if (!stats_dlg_ || !::IsChild(stats_dlg_, focus)) fail("the focus is not in the panel");
+      else if (!pre_translate(key)) fail("not taken");
+      ::SetKeyboardState(before);
+    } else if (cmd == "panel-focus") {  // "recount" or "close"
+      if (!stats_dlg_ || ::GetFocus() != ::GetDlgItem(stats_dlg_, arg == "close" ? IDCANCEL : IDOK)) fail("elsewhere");
+    } else if (cmd == "expect-panel-on-screen") {  // with the window moved so that its lower right part is not
+      RECT place, old;
+      ::GetWindowRect(hwnd_, &old);
+      MONITORINFO monitor{sizeof monitor, {}, {}, 0};
+      ::GetMonitorInfoW(::MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &monitor);
+      const RECT& work = monitor.rcWork;
+      ::SetWindowPos(hwnd_, nullptr, work.right - 200, work.bottom - 200, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+      ::SendMessageW(hwnd_, WM_COMMAND, ID_VIEW_STATS, 0);
+      ::GetWindowRect(stats_dlg_, &place);
+      if (place.left < work.left || place.top < work.top || place.right > work.right || place.bottom > work.bottom)
+        fail("it is at " + std::to_string(place.left) + ", " + std::to_string(place.top));
+      ::SetWindowPos(hwnd_, nullptr, old.left, old.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     } else if (cmd == "stats-button") {  // "recount" or "close"
       if (!stats_dlg_) fail("no panel");
       else ::SendDlgItemMessageW(stats_dlg_, arg == "close" ? IDCANCEL : IDOK, BM_CLICK, 0, 0);

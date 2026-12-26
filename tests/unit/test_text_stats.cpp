@@ -20,6 +20,9 @@ bool is(std::string_view text, uint64_t han, uint64_t words, uint64_t chars, uin
 }  // namespace
 
 TEST(stats_han_words_and_characters) {
+  // Extensions C and G, and the supplement of compatibility characters.
+  CHECK(is("\xF0\xAA\x9C\x80\xF0\xB0\x80\x80\xF0\xAF\xA0\x80", 3, 0, 3, 0, 0));
+  CHECK(is("e\xEF\xAC\x83" "cient n\xC2\xBA \xC9\x99", 0, 3, 12, 0, 0));  // a ligature as copied from a PDF, an ordinal, a schwa
   CHECK(is("", 0, 0, 0, 0, 0));
   CHECK(is("你好，world!", 2, 1, 9, 0, 0));
   CHECK(is("# 标题 one two\n正文", 4, 2, 14, 0, 1));
