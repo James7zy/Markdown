@@ -104,6 +104,7 @@
 | 67 | 回到上次的阅读模式与其中的位置 | MKD-80 | [验收报告](docs/reports/mkd-80-reading.md)，实机待验 |
 | 68 | 文档统计 | MKD-77 | [验收报告](docs/reports/mkd-77-statistics.md)，实机待验 |
 | 69 | 0.1.8 内测包 | MKD-46 | [验收报告](docs/reports/mkd-46-beta-018.md)，实机待验 |
+| 70 | Windows 11 虚拟机门禁，首批原生缺陷：中文行高与翻页、损坏的 PNG | MKD-86、87、85 | [验收报告](docs/reports/mkd-86-vm-acceptance.md)，虚拟机已验 |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包验收 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 基线与原生构建待开始，打包已实现、待实机 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
@@ -114,9 +115,10 @@
 已完成切片的提交与证据见上表各行的报告，此处只记现状与下一步。
 
 - **现状**：0.1.8（38c1e70）已打包到本地 `dist/`，在 0.1.7 之上加入 MKD-79 多窗口去重、MKD-80 位置与阅读模式记忆、MKD-77 文档统计。保留 0.1.7、0.1.6 与 0.1.5 供回退。
-- **等待**：Windows 11 实机按 0.1.8 [试用说明](docs/devlog/mkd-46-beta-018.md)反馈。第 13、14 项关闭 MKD-23，第 15–19 项关闭 MKD-73，第 20–26 项关闭 MKD-74、75、76、78，第 27、28 项关闭 MKD-79，第 29 项关闭 MKD-80，第 30 项关闭 MKD-77。
-- **下一步**：按[路线图](docs/plans/execution-plan-windows-first.md)进入 0.1.9：Windows 原生构建（MKD-71）、远端 CI（MKD-47）、实机性能（MKD-70）与可靠性复验（MKD-27、52）。多数需要 Windows 机器；开发机上可先做的是可靠性用例、构建文档和下列跟进。
-- **未结跟进**：恢复草稿后窗口标题未更新（0.1.6 起，原因未查明）；从命令行打开后滚动条滑块占满轨道，直到下一次操作（原因未查明，待实机看）；MKD-83 首字节密集样本的查找耗时；MKD-47 远端 Windows CI；MKD-70 / MKD-71 实机基线与原生构建。
+- **虚拟机验收**：SSH 主机 `D` 上的 Windows 11 虚拟机是合入代码的必需门禁（[规则](docs/loop/README.md#必需门禁)）。0.1.8 安装包带有第 70 项修复的缺陷，日常试用请等 0.1.9。
+- **等待**：Windows 11 按 0.1.8 [试用说明](docs/devlog/mkd-46-beta-018.md)反馈。第 13、14 项关闭 MKD-23，第 15–19 项关闭 MKD-73，第 20–26 项关闭 MKD-74、75、76、78，第 27、28 项关闭 MKD-79，第 29 项关闭 MKD-80，第 30 项关闭 MKD-77。
+- **下一步**：0.1.9 先带上第 70 项的修复；再把 `scripts/check-gui-*.sh` 的启动路径检查移到虚拟机，在虚拟机中逐项完成试用说明第 13–31 项，据此关闭 MKD-23、73–80。随后按[路线图](docs/plans/execution-plan-windows-first.md)做原生构建（MKD-71）、性能基线（MKD-70，物理机）与可靠性复验（MKD-27、52）。
+- **未结跟进**：MKD-83 首字节密集样本的查找耗时；MKD-47 远端 Windows CI；MKD-70 / MKD-71 实机基线与原生构建。
 - **门禁**：按 [Loop 必需门禁](docs/loop/README.md#必需门禁)。
 - **环境**：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
 
