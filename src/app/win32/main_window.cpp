@@ -535,8 +535,13 @@ bool MainWindow::create(HINSTANCE inst, int show) {
   show = place_window(show);
   load_settings();
   ::GetWindowRect(hwnd_, &start_rect_);
+  // Painted out of sight first: until then the system shows white, whatever the theme.
+  BOOL cloaked = TRUE;
+  ::DwmSetWindowAttribute(hwnd_, 13 /* DWMWA_CLOAK */, &cloaked, sizeof cloaked);
   ::ShowWindow(hwnd_, show);
   ::UpdateWindow(hwnd_);
+  cloaked = FALSE;
+  ::DwmSetWindowAttribute(hwnd_, 13, &cloaked, sizeof cloaked);
   return true;
 }
 
