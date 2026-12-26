@@ -45,10 +45,10 @@ lines 29 > "$work/文档/a.md"
 run "a shorter file, minimized" "show-window min" "open $d/a.md" "show-window normal" "expect-page-filled" "expect-line-column 25 0" "scroll-to 28" "expect-close 1"
 echo >> "$work/文档/a.md"
 run "closed while still minimized" "show-window min" "open $d/a.md" "expect-close 1"
-run "opened as usual then" "open $d/a.md" "expect-page-filled" "scroll-to 28" "expect-close 1"
+run "opened as usual then" "open $d/a.md" "expect-page-filled" "goto 29" "scroll-to 28" "expect-close 1"
 for act in "type xy" "key up" "key delete"; do
   echo >> "$work/文档/a.md"
-  run "after $act the view stays" "move-window 50 50 900 300" "open $d/a.md" "remember-top" "$act" "move-window 50 50 900 600" "expect-top-remembered" "answer no" "goto 20" "scroll-to 28" "expect-close 1"
+  run "after $act the view stays" "move-window 50 50 900 300" "open $d/a.md" "remember-top" "$act" "move-window 50 50 900 600" "expect-top-remembered" "answer no" "goto 29" "scroll-to 28" "expect-close 1"
 done
 echo >> "$work/文档/a.md"
 run "a small window that grows" "move-window 50 50 400 150" "open $d/a.md" "move-window 50 50 900 600" "expect-page-filled" \
