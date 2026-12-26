@@ -44,6 +44,7 @@ class MainWindow {
   std::wstring document_name() const;
   void update_title();
   void update_scrollbar();
+  void begin_composition();  // or one of its keys: shows the caret, where the input method puts its window
   void update_ime();
 
   void check_drafts(bool startup);

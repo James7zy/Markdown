@@ -788,6 +788,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       if (w == kStyleTimer) request_styles();
       return 0;
     case WM_KEYDOWN: {
+      if (w == VK_PROCESSKEY && !opening_) begin_composition();  // Sogou starts the composition only with the text
       // Enter in reading mode follows a link. Its character is in the queue already and would be typed into the document
       // behind the link; held, the key would go on there, or through the links of that one.
       const bool repeat = (l & (1 << 30)) != 0;
@@ -808,15 +809,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       return 0;
     case WM_IME_STARTCOMPOSITION:
       if (opening_) return 0;
-      cancel_find();
-      stay_in_source();  // what is composed goes in there
-      if (!reading_) {  // painted first: only then the caret has a place
-        view_.ensure_caret_visible();
-        update_scrollbar();
-        ::InvalidateRect(hwnd_, nullptr, FALSE);
-        ::UpdateWindow(hwnd_);
-      }
-      update_ime();
+      begin_composition();
       break;  // default composition window, positioned at the caret
     case WM_SETCURSOR:
       if (LOWORD(l) == HTCLIENT) {
@@ -1056,6 +1049,18 @@ void MainWindow::update_scrollbar() {
   si.nPage = static_cast<UINT>(page * 1000000.0);
   si.nPos = static_cast<int>(frac * (1000000.0 - si.nPage));
   ::SetScrollInfo(hwnd_, SB_VERT, &si, TRUE);
+}
+
+void MainWindow::begin_composition() {
+  cancel_find();
+  stay_in_source();  // what is composed goes in there
+  if (!reading_) {  // painted first: only then the caret has a place
+    view_.ensure_caret_visible();
+    update_scrollbar();
+    ::InvalidateRect(hwnd_, nullptr, FALSE);
+    ::UpdateWindow(hwnd_);
+  }
+  update_ime();
 }
 
 void MainWindow::update_ime() {
