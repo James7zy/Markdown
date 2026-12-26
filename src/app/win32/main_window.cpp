@@ -3037,7 +3037,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
   uint64_t kept_first = 0;
   bool keep_settings = false;
   uint64_t remembered_top = 0;
-  float kept_pitch = 0;
+  float kept_pitch = 0, kept_height = 0;
   RECT started_rect;
   ::GetWindowRect(hwnd_, &started_rect);
   const SIZE started{started_rect.right - started_rect.left, started_rect.bottom - started_rect.top};
@@ -3695,13 +3695,14 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "keep-pitch") {  // the distance of the first two painted lines
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       pump(50);
-      kept_pitch = view_.row_pitch();
+      kept_pitch = view_.row_pitch(), kept_height = view_.line_height_px();
       if (kept_pitch <= 0) fail("fewer than two lines");
     } else if (cmd == "expect-pitch") {  // percent of the kept one, without asking for a paint
       pump(50);
       const float want = kept_pitch * std::stof(arg) / 100.0f;
       if (std::abs(view_.row_pitch() - want) > 0.1f) fail("rows are " + std::to_string(view_.row_pitch()) + " apart");
-      if (std::abs(view_.line_height_px() * 96.0f / view_.dpi() - want) > 0.1f) fail("the row height is not the distance");
+      if (std::abs(view_.line_height_px() - kept_height * std::stof(arg) / 100.0f) > 0.1f * view_.dpi() / 96.0f)  // the font's own row
+        fail("a row is " + std::to_string(view_.line_height_px()) + " px high");
     } else if (cmd == "expect-wrapped-pitch") {  // percent of the kept one, between the rows of one line
       pump(50);
       const float got = view_.wrapped_pitch(), want = kept_pitch * std::stof(arg) / 100.0f;

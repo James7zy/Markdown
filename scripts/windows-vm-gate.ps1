@@ -1,0 +1,49 @@
+# Runs in the Windows VM, started by scripts/test-windows-vm.sh: the unit tests and the GUI self-test, natively.
+# Works in a temporary folder and removes it; installs nothing and stops only the programs it started. ASCII only.
+$share = Split-Path -Parent $MyInvocation.MyCommand.Path
+$host.UI.RawUI.WindowTitle = 'markdow gate'
+$enc = New-Object Text.UTF8Encoding $false
+$work = Join-Path $env:LOCALAPPDATA "Temp\markdow-gate-$PID"
+function Say($text) { [IO.File]::AppendAllText("$share\out\result.txt", "$text`n", $enc); Write-Host $text }
+function Run($exe, $arguments, $seconds, $log, $tick) {  # its exit code, or "timeout"
+  $o = @{ FilePath = $exe; PassThru = $true; WorkingDirectory = $work }
+  if ($arguments) { $o.ArgumentList = $arguments }
+  if ($log) { $o.RedirectStandardOutput = $log; $o.RedirectStandardError = "$log.err"; $o.NoNewWindow = $true }
+  $p = Start-Process @o; $null = $p.Handle; $clock = [Diagnostics.Stopwatch]::StartNew()
+  while (-not $p.HasExited -and $clock.Elapsed.TotalSeconds -lt $seconds) { if ($tick) { & $tick }; Start-Sleep -Milliseconds 200 }
+  if ($p.HasExited) { return $p.ExitCode }
+  Stop-Process -Id $p.Id; return 'timeout'
+}
+try {
+  Say "started $([Environment]::OSVersion.Version)"
+  New-Item -ItemType Directory -Force $work, "$share\out\shots" | Out-Null
+  Copy-Item "$share\gate.zip" $work
+  Add-Type -AssemblyName System.IO.Compression.FileSystem, System.Drawing, System.Windows.Forms
+  [IO.Compression.ZipFile]::ExtractToDirectory("$work\gate.zip", $work)
+  foreach ($exe in 'markdow-unit', 'markdow-replace-allocation', 'markdow-source-runs-allocation') {
+    $rc = Run "$work\bin\$exe.exe" $null 180 "$work\$exe.log"
+    Copy-Item "$work\$exe.log", "$work\$exe.log.err" "$share\out"
+    Say "rc $exe $rc"
+  }
+  $script = [IO.File]::ReadAllText("$work\fx\script.txt", $enc).Replace('@DIR@', ("$work\fx" -replace '\\', '/'))
+  [IO.File]::WriteAllText("$work\fx\script.txt", $script, $enc)
+  [IO.File]::WriteAllText("$work\gui.log", '')
+  $seen = @{}
+  $rc = Run "$work\bin\markdow.exe" @('--self-test', "`"$work\fx\script.txt`"", "`"$work\gui.log`"") 420 $null {
+    $f = [IO.File]::Open("$work\gui.log", 'Open', 'Read', 'ReadWrite'); $r = New-Object IO.StreamReader $f, $enc; $log = $r.ReadToEnd(); $r.Close()
+    foreach ($m in [regex]::Matches($log, '(?m)^shot ([a-z0-9-]+)\r?$')) {
+      $n = $m.Groups[1].Value; if ($seen[$n]) { continue }; $seen[$n] = 1
+      $b = New-Object Drawing.Bitmap ([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width), ([Windows.Forms.Screen]::PrimaryScreen.Bounds.Height)
+      $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$share\out\shots\$n.png"); $g.Dispose(); $b.Dispose()
+    }
+  }
+  Copy-Item "$work\gui.log" "$share\out"
+  Say "rc markdow $rc"
+} catch { Say "error $_" }
+Set-Location $env:TEMP
+for ($i = 0; $i -lt 40 -and (Test-Path $work); ++$i) {  # a program that has just ended may still be looked at
+  Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+  if (Test-Path $work) { Start-Sleep -Milliseconds 500 }
+}
+Say $(if (Test-Path $work) { "left $work" } else { 'clean' })
+Say 'finished'

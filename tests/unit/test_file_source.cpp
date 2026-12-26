@@ -95,11 +95,16 @@ std::string utf8(const std::filesystem::path& p) {
 TEST(file_source_unicode_and_long_path) {
   const auto base = mt::fixtures.root() / std::filesystem::path(u8"markdow-unit-中文目录");
   auto dir = base;
-  for (int i = 0; i < 6; ++i) dir /= std::string(50, static_cast<char>('a' + i));
-  std::filesystem::create_directories(dir);
+#ifdef _WIN32  // the library passes paths on as they are, and Windows itself, unlike Wine, then ends them at MAX_PATH
+  const auto raw = [](const std::filesystem::path& p) { return std::filesystem::path(platform::win32::to_win_path(utf8(p))); };
+#else
+  const auto raw = [](const std::filesystem::path& p) { return p; };
+#endif
+  std::filesystem::create_directory(raw(dir));
+  for (int i = 0; i < 6; ++i) std::filesystem::create_directory(raw(dir /= std::string(50, static_cast<char>('a' + i))));
   const auto file = dir / std::filesystem::path(u8"笔记 📝.md");
   const std::string bytes = "# 标题\nbody\n";
-  std::ofstream(file, std::ios::binary).write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+  std::ofstream(raw(file), std::ios::binary).write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
   const std::string path = utf8(file);
   CHECK(path.size() > 300);
   auto s = platform::open_file_source(path);

@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Acceptance on real Windows (MKD-86): the unit tests and the GUI self-test, natively in the Windows 11 VM.
+# PASS as the last line, exit 0: everything passed. "FAIL: ...", exit 1: something failed.
+# "NOT RUN: ...", exit 2: the VM could not be used, which is no pass (docs/loop/README.md).
+# The host is reached over SSH, the VM through its libvirt keyboard and a folder the two share. Its user must be signed in
+# with the screen unlocked, and leave keyboard and mouse alone for the four minutes or so that this takes.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+HOST=${MARKDOW_VM_HOST:-D}              # SSH alias of the VM's host
+DOMAIN=${MARKDOW_VM_DOMAIN:-Win11}
+SHARE=${MARKDOW_VM_SHARE:-vm/share}     # the shared folder there, from the login folder
+DRIVE=${MARKDOW_VM_DRIVE:-z:}           # the same folder in Windows
+OUT=build-win/vm
+fail() { echo "FAIL: $*"; exit 1; }
+not_run() { echo "NOT RUN: $*"; exit 2; }
+on_host() { timeout "${T:-30}" ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "$@"; }
+box=$SHARE/markdow-gate
+
+[[ $(on_host "virsh -c qemu:///system domstate $DOMAIN" 2>/dev/null | head -n1) == running ]] || not_run "$DOMAIN on $HOST is not reachable or not running"
+scripts/build-windows.sh >/dev/null || fail "cross build"
+scripts/build.sh >/dev/null || fail "host build"
+
+work=$(mktemp -d)
+mine=
+trap 'rm -rf "$work"; [[ -z $mine ]] || on_host "rm -r $box"' EXIT
+mkdir -p "$work/bin" "$work/fx"
+cp build-win/markdow{,-unit,-replace-allocation,-source-runs-allocation}.exe "$work/bin/" || fail "a program is missing"
+bash scripts/gui-fixtures.sh "$work/fx" || fail "fixtures"
+while read -r rule; do  # a rule that no longer finds its line would hide a changed check
+  [[ $(sed -n "$rule;t hit;b;:hit;p" scripts/gui-selftest.txt | wc -l) -gt 0 ]] || fail "gui-selftest-windows.sed: nothing matches $rule"
+done < <(grep '^s/' scripts/gui-selftest-windows.sed)
+sed -f scripts/gui-selftest-windows.sed scripts/gui-selftest.txt > "$work/fx/script.txt"
+python3 - "$work" <<'PY' || fail "packing"  # file names outside ASCII are marked as UTF-8, unlike in tar
+import pathlib, sys, zipfile
+root = pathlib.Path(sys.argv[1])
+with zipfile.ZipFile(root / "gate.zip", "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+    for d in ("bin", "fx"):
+        for p in sorted((root / d).rglob("*")):
+            if p.relative_to(root).parts[:2] != ("fx", "gen"): z.write(p, p.relative_to(root))
+PY
+
+on_host "mkdir $box" || not_run "$box exists on $HOST: another run is using the VM, or one was cut off (then remove it)"
+mine=1
+on_host "mkdir $box/out" && T=300 on_host "cat > $box/gate.zip" < "$work/gate.zip" && on_host "cat > $box/gate.ps1" < scripts/windows-vm-gate.ps1 || not_run "copying to $HOST"
+
+keys() {  # each argument is one key combination, "sleep" or text to type
+  local c="" a i ch
+  for a in "$@"; do
+    case $a in
+      sleep) c+="sleep 1;" ;;
+      text:*) for ((i = 5; i < ${#a}; ++i)); do
+          ch=${a:i:1}
+          case $ch in
+            ' ') ch=KEY_SPACE ;; '\') ch=KEY_BACKSLASH ;; '.') ch=KEY_DOT ;; '-') ch=KEY_MINUS ;; ':') ch="KEY_LEFTSHIFT KEY_SEMICOLON" ;;
+            *) ch=KEY_${ch^^} ;;
+          esac
+          c+="k $ch;"
+        done ;;
+      *) c+="k $a;" ;;
+    esac
+  done
+  T=60 on_host "k() { virsh -c qemu:///system send-key $DOMAIN --codeset linux --holdtime 40 \$* >/dev/null; sleep 0.04; }; $c"
+}
+result() { on_host "cat $box/out/result.txt 2>/dev/null"; }
+started=
+for shift in "" KEY_LEFTSHIFT; do  # an input method in Chinese mode takes the letters; Shift is its way out
+  keys KEY_ESC "KEY_LEFTMETA KEY_R" sleep $shift "KEY_LEFTCTRL KEY_A" "text:powershell -ep bypass -f $DRIVE\\markdow-gate\\gate.ps1" KEY_ENTER
+  T=25 on_host "for i in \$(seq 40); do grep -q started $box/out/result.txt 2>/dev/null && exit 0; sleep 0.5; done; exit 1" && started=1 && break
+  keys KEY_ESC
+done
+[[ -n $started ]] || not_run "Windows did not start the script: is a user signed in, the screen unlocked, $DRIVE connected?"
+T=900 on_host "for i in \$(seq 1700); do grep -q '^finished' $box/out/result.txt && exit 0; sleep 0.5; done; exit 1" || { mine=; fail "no end after 14 minutes; $box is left on $HOST"; }
+
+rm -rf "$OUT" && mkdir -p "$OUT"
+T=120 on_host "tar -C $box/out -cf - ." | tar -xmf - -C "$OUT" || fail "results"
+tr -d '\r' < "$OUT/result.txt" | sed 's/^/windows: /'
+bad=0
+unit=$(tr -d '\r' < "$OUT/markdow-unit.log" | grep -E '^[0-9]+ tests, [0-9]+ failed$' | tail -n1)
+tr -d '\r' < "$OUT/markdow-unit.log" | grep -E '^\[FAIL\]| failed$' | grep -v '^[0-9]* tests' && bad=1
+echo "unit: ${unit:-no summary}"
+[[ "$unit" =~ ^[1-9][0-9]*\ tests,\ 0\ failed$ ]] || bad=1
+tr -d '\r' < "$OUT/gui.log" | grep '^FAIL' | cut -c1-240 && bad=1
+gui=$(tr -d '\r' < "$OUT/gui.log" | tail -n1)
+echo "gui: ${gui:-no log}, $(ls "$OUT/shots" | wc -l) screenshots in $OUT/shots"
+[[ "$gui" == PASS:* ]] || bad=1
+for exe in markdow-unit markdow-replace-allocation markdow-source-runs-allocation markdow; do
+  grep -q "^rc $exe 0" "$OUT/result.txt" || { echo "$exe did not end with 0"; tail -n 3 "$OUT/$exe.log.err" 2>/dev/null; bad=1; }
+done
+grep -q '^clean' "$OUT/result.txt" || { echo "files are left in the VM"; bad=1; }
+dirty=$(git status --porcelain -- src tests scripts CMakeLists.txt)
+echo "program: $(strings -a build-win/markdow.exe | grep -m1 '^commit=')${dirty:+ with changes that are not committed}"
+[[ $bad == 0 ]] || fail "see $OUT"
+echo "PASS: native Windows gate"
