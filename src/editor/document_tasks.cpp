@@ -26,6 +26,7 @@ bool DocumentTasks::request(TaskKind kind, Disk saved_disk, Work work) {
   if (index >= pending_.size() || !work) return false;
   cancel(kind);
   pending_[index].emplace(editor_.revision(), saved_disk, std::move(work));
+  if (kind != TaskKind::Count && active_ && active_->kind == TaskKind::Count) cancelled_ = true;
   return true;
 }
 
@@ -134,7 +135,7 @@ bool DocumentTasks::busy(TaskKind kind) const {
 bool DocumentTasks::ready() const { return phase_.load() == Phase::Ready; }
 
 TaskEvent DocumentTasks::pump(bool input_pending, Disk disk_now) {
-  const auto disk_for = [&](TaskKind kind, const Disk& saved) { return kind == TaskKind::Style ? saved : disk_now; };
+  const auto disk_for = [&](TaskKind kind, const Disk& saved) { return kind == TaskKind::Style || kind == TaskKind::Count ? saved : disk_now; };
   if (active_ && (active_->view.revision() != editor_.revision() ||
                   (!input_pending && !matches(active_->view.disk(), disk_for(active_->kind, active_->view.disk()))))) {
     active_->stale = true;

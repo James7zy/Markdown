@@ -14,8 +14,9 @@ struct ReplaceResult {
   uint64_t count = 0;
 };
 
-// In order of priority. Style work depends on the text alone: its disk versions are ignored.
-enum class TaskKind { Search, Index, Parse, Style };
+// In order of priority. Style and Count depend on the text alone: their disk versions are ignored.
+// A running Count is cancelled as soon as anything else is requested; ask again if it is still wanted.
+enum class TaskKind { Search, Index, Parse, Style, Count };
 enum class TaskState { Idle, Deferred, Started, Working, Published, Cancelled, Stale, Failed, SnapshotFailed };
 
 struct TaskEvent {
@@ -76,7 +77,7 @@ class DocumentTasks {
 
   Editor& editor_;
   uint64_t budget_;
-  std::array<std::optional<Request>, 4> pending_;
+  std::array<std::optional<Request>, 5> pending_;
   std::optional<Active> active_;
   std::atomic_bool cancelled_{false};
   std::atomic<Phase> phase_{Phase::Idle};
