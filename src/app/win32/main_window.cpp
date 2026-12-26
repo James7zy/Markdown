@@ -2352,8 +2352,8 @@ std::wstring grouped(uint64_t n) {
 
 bool MainWindow::pre_translate(MSG& msg) {
   if (find_dlg_ && ::IsDialogMessageW(find_dlg_, &msg)) return true;
-  if (stats_dlg_ && ::IsDialogMessageW(stats_dlg_, &msg)) return true;
-  return ::TranslateAcceleratorW(hwnd_, accel_, &msg) != 0;
+  if (::TranslateAcceleratorW(hwnd_, accel_, &msg)) return true;
+  return stats_dlg_ && ::IsDialogMessageW(stats_dlg_, &msg);  // it has nothing to type in: Ctrl+S there saves the document
 }
 
 INT_PTR CALLBACK MainWindow::stats_proc(HWND panel, UINT m, WPARAM w, LPARAM l) {
@@ -2410,8 +2410,15 @@ void MainWindow::cmd_stats() {
   ::MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT*>(&text), 2);
   ::GetWindowRect(stats_dlg_, &size);
   const LONG gap = ::MulDiv(32, static_cast<int>(::GetDpiForWindow(hwnd_)), 96);
-  ::SetWindowPos(stats_dlg_, nullptr, std::max(text.left, text.right - gap - (size.right - size.left)),
-                 std::max(text.top, text.bottom - gap - (size.bottom - size.top)), 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+  const LONG wide = size.right - size.left, high = size.bottom - size.top;
+  LONG x = std::max(text.left, text.right - gap - wide), y = std::max(text.top, text.bottom - gap - high);
+  MONITORINFO monitor{sizeof monitor, {}, {}, 0};
+  if (::GetMonitorInfoW(::MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &monitor)) {
+    const RECT& work = monitor.rcWork;
+    x = std::max(work.left, std::min(x, work.right - wide));
+    y = std::max(work.top, std::min(y, work.bottom - high));
+  }
+  ::SetWindowPos(stats_dlg_, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
   count_stats();
   ::ShowWindow(stats_dlg_, SW_SHOW);
 }
@@ -2423,6 +2430,7 @@ void MainWindow::set_stats(const std::wstring& note, const std::wstring& values)
 }
 
 void MainWindow::count_stats() {
+  if (opening_) return (void)::MessageBeep(MB_ICONWARNING);
   stats_current_ = false;
   bool queued = false;
   try {
@@ -2469,6 +2477,12 @@ void MainWindow::finish_stats(const TaskEvent& event) {
 }
 
 void MainWindow::check_stats() {
+  if (stats_opening_ != opening_.has_value()) {  // the window shows the other document while the editor has this one
+    stats_opening_ = opening_.has_value();
+    stats_current_ = false;
+    if (counting_) tasks_->cancel(TaskKind::Count);
+    set_stats(stats_opening_ ? L"正在打开文档…" : L"请重新统计");
+  }
   if (!stats_dlg_ || !stats_current_ || stats_revision_ == editor_->revision()) return;
   stats_current_ = false;
   if (counting_) tasks_->cancel(TaskKind::Count);

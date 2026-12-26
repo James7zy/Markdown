@@ -222,6 +222,7 @@ class MainWindow {
   std::wstring last_message_;
   HWND stats_dlg_ = nullptr;
   bool counting_ = false;  // until the task's end was collected, also after the panel closed
+  bool stats_opening_ = false;  // as opening_ was when the panel was last told
   bool stats_current_ = false;  // the numbers, or the running count, are those of stats_revision_
   uint64_t stats_revision_ = 0;
   std::expected<TextStats, StatsError> stats_result_;
