@@ -84,6 +84,7 @@ class Clicked {
     ::GetCursorPos(&was);
     const bool front = until(10, [&] {
       ::SetCursorPos(30, 30);
+      if (::WindowFromPoint({30, 30}) != window_) return wait(nullptr, 200), false;  // never click on another program
       INPUT click[2]{};
       click[0].type = click[1].type = INPUT_MOUSE;
       click[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
@@ -117,8 +118,8 @@ class Clicked {
 class Desk {
  public:
   Desk(fs::path exe, fs::path root) : exe_(std::move(exe)), root_(std::move(root)), docs_(root_ / L"文档") {
-    fs::create_directories(docs_);
     new_job();
+    fs::create_directories(docs_);
   }
   ~Desk() {
     ::TerminateJobObject(job_.h, 1);
@@ -175,7 +176,9 @@ class Desk {
   void first_passes(const std::string& name) {
     signal();
     if (::WaitForSingleObject(first_.h, 90000) != WAIT_OBJECT_0) fail(name + ": no end");
-    if (count_lines(log(), "PASS: ") != 1) fail(name);
+    DWORD rc = 0;
+    ::GetExitCodeProcess(first_.h, &rc);
+    if (count_lines(log(), "PASS: ") != 1) fail(name + ": the first window ended with " + std::to_string(rc));
     std::printf("ok   %s\n", name.c_str());
   }
   // A second start that ends by itself, with success, from a program that the user has just clicked.
@@ -539,7 +542,8 @@ struct AsBefore {
   bool had_data = fs::exists(data), had_key = key();
   static bool key() {
     HKEY k;
-    if (::RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\markdow", 0, KEY_READ, &k)) return false;
+    const auto rc = ::RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\markdow", 0, KEY_READ, &k);
+    if (rc) return rc != ERROR_FILE_NOT_FOUND;
     ::RegCloseKey(k);
     return true;
   }
@@ -562,6 +566,7 @@ int wmain(int argc, wchar_t** argv) {
     for (const auto& f : fs::directory_iterator(drafts(), ec)) {
       if (f.path().extension() != L".lock") return std::puts("NOT RUN: there are drafts of the user"), 2;
     }
+    if (ec && ec != std::errc::no_such_file_or_directory) return std::puts("NOT RUN: the folder for drafts cannot be read"), 2;
     const AsBefore before;
     const auto start = ::GetTickCount64();
     const struct { const char* name; void (*run)(Desk&); } groups[] = {{"open once", open_once}, {"new windows", new_windows}, {"many files", many_files}};

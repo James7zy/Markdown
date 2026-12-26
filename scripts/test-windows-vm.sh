@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Acceptance on real Windows (MKD-86): the unit tests and the GUI self-test, natively in the Windows 11 VM.
+# Acceptance on real Windows (MKD-86): the unit tests, the GUI self-test and the starts next to other windows, natively in the Windows 11 VM.
 # PASS as the last line, exit 0: everything passed. "FAIL: ...", exit 1: something failed.
 # "NOT RUN: ...", exit 2: the VM could not be used, which is no pass (docs/loop/README.md).
 # The host is reached over SSH, the VM through its libvirt keyboard and a folder the two share. Its user must be signed in
