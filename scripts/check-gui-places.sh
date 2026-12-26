@@ -41,6 +41,11 @@ run "both of them" "open $d/另一处/a.md" "expect-top-line 4" "expect-line-col
 run "the end of the same text stays where it was" "open $d/另一处/a.md" "expect-top-line 195"
 lines 30 > "$work/文档/a.md"
 run "a shorter file" "open $d/a.md" "expect-page-filled" "expect-line-column 31 0" "expect-dirty 0" "goto 25" "key right" "scroll-to 10" "expect-close 1"
+lines 29 > "$work/文档/a.md"
+run "a shorter file, minimized" "show-window min" "open $d/a.md" "show-window normal" "expect-page-filled" "expect-line-column 25 0" "scroll-to 28" "expect-close 1"
+echo >> "$work/文档/a.md"
+run "a small window that grows" "move-window 50 50 400 150" "open $d/a.md" "move-window 50 50 900 600" "expect-page-filled" \
+  "scroll-to 28" "move-window 50 50 900 700" "expect-top-line 28" "goto 25" "scroll-to 10" "expect-close 1"
 { lines 130; echo end; } > "$work/文档/a.md"
 run "a longer file" "open $d/a.md" "expect-top-line 10" "expect-line-column 25 0" "expect-close 1"
 : > "$work/文档/a.md"
