@@ -116,9 +116,9 @@ with zipfile.ZipFile(archive) as z:
         sys.exit("FAIL: portable instructions version, BOM or line endings")
     for term in ("Ctrl+H ", "后台", "Esc", "一次撤销", "手动保存", "回退", "Ctrl+/", "阅读模式（只读）", "本地 PNG",
                  "先确认", "同一目录", "8 MiB", "远程图片", "按 Alt 或 F10", "右键", "Ctrl+Shift+O",
-                 "大纲", "深色", "再安装保留的 0.1.7",
+                 "大纲", "深色", "再安装保留的 0.1.8",
                  "行号", "Ctrl+Shift+K", "Shift+Enter", "assets", "一次最多 20 个", "恢复默认设置", "HKCU\\Software\\markdow",
-                 "一个文件只开一个窗口", "一次最多 20 份", "清除位置记录", "文档统计"):
+                 "一个文件只开一个窗口", "一次最多 20 份", "清除位置记录", "文档统计", "0.1.9 修复"):
         if term.encode() not in notes:
             sys.exit(f"FAIL: portable instructions missing {term}")
     z.extractall(work)
