@@ -82,7 +82,7 @@ run "leaving in reading mode" "open $d/r.md" "expect-mode source" "goto 90" "scr
 run "back to reading, and to the source under it" "open $d/r.md" "await-reading" "expect-mode reading" "expect-top-line 150" "expect-reading-caret 37" "expect-dirty 0" \
   "expect-no-message" "reading" "expect-mode source" "expect-top-line 70" "expect-line-column 90 0" "reading" "scroll-to 120" "open $d/link.md" "open $d/r.md" "await-reading" "expect-mode reading" "expect-top-line 120" "expect-close 1"
 cmp "$work/r.md" "$work/文档/r.md" || fail "the file changed"
-for act in "type x" "key down" "scroll-to 3" "key escape" "open-find"; do
+for act in "type x" "key delete" "key down" "scroll-to 3" "key escape" "open-find"; do
   run "at once $act: the source stays" "begin-return $d/r.md" "$act" "await-reading" "expect-mode source" "answer no"
 done
 run "typed text is kept" "begin-return $d/r.md" "type x" "await-reading" "expect-mode source" "expect-dirty 1" "expect-line-column 90 1"
