@@ -1668,7 +1668,7 @@ key pgdn
 expect-paged
 answer no
 new
-type 文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\n文 a\nb\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标\n# 标
+type a\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\nb\n\na\n\na\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a\n\n# 标 a
 reading
 key ctrl+home
 click b
@@ -1677,6 +1677,84 @@ key pgdn
 expect-paged
 expect-caret-clear
 reading
+# ... nor stops at the first high row in a window of two rows (gate-2 finding)
+answer no
+new
+type a\na\na\na\na\n中\n中\n中\n中\n中\n中\n中\n中
+move-window 0 0 600 92
+key ctrl+home
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+expect-last-number
+answer no
+new
+type a\na\na\na\na\n中\n中\n中\n中\n中\n中\n中\n中
+move-window 0 0 600 98
+key ctrl+home
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+expect-last-number
+answer no
+new
+type a\na\na\na\na\n中\n中\n中\n中\n中\n中\n中\n中
+move-window 0 0 600 104
+key ctrl+home
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+expect-last-number
+answer no
+new
+type a\na\na\na\na\n中\n中\n中\n中\n中\n中\n中\n中
+move-window 0 0 600 110
+key ctrl+home
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+key pgdn
+expect-last-number
+move-window 0 0 1000 720
 source-font =
 cmd defaults
 answer no
