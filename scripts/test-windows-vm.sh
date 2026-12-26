@@ -3,7 +3,7 @@
 # PASS as the last line, exit 0: everything passed. "FAIL: ...", exit 1: something failed.
 # "NOT RUN: ...", exit 2: the VM could not be used, which is no pass (docs/loop/README.md).
 # The host is reached over SSH, the VM through its libvirt keyboard and a folder the two share. Its user must be signed in
-# with the screen unlocked, and leave keyboard and mouse alone for the four minutes or so that this takes.
+# with the screen unlocked, and leave keyboard and mouse alone for the nine minutes or so that this takes.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 HOST=${MARKDOW_VM_HOST:-D}              # SSH alias of the VM's host
@@ -24,7 +24,7 @@ work=$(mktemp -d)
 mine=
 trap 'rm -rf "$work"; [[ -z $mine ]] || on_host "rm -r $box"' EXIT
 mkdir -p "$work/bin" "$work/fx"
-cp build-win/markdow{,-unit,-replace-allocation,-source-runs-allocation}.exe "$work/bin/" || fail "a program is missing"
+cp build-win/markdow{,-unit,-replace-allocation,-source-runs-allocation,-starts}.exe "$work/bin/" || fail "a program is missing"
 bash scripts/gui-fixtures.sh "$work/fx" || fail "fixtures"
 while read -r rule; do  # a rule that no longer finds its line would hide a changed check
   [[ $(sed -n "$rule;t hit;b;:hit;p" scripts/gui-selftest.txt | wc -l) -gt 0 ]] || fail "gui-selftest-windows.sed: nothing matches $rule"
@@ -108,6 +108,9 @@ done
 dark=$(tr -d '\r' < "$OUT/result.txt" | sed -n 's/^dark start rc 0, first 0, brightest \([0-9]*\), pictures [0-9]*, of the window \([0-9]*\)$/\1 \2/p')
 read -r brightest window <<< "${dark:-255 0}"
 [[ $window -gt 5 && $brightest -le 60 ]] || { echo "the start with the dark theme was light, or not seen from its beginning"; bad=1; }
+tr -d '\r' < "$OUT/markdow-starts.log" | grep -v '^ok ' | sed 's/^/starts: /'
+unused=$(tr -d '\r' < "$OUT/markdow-starts.log" | sed -n 's/^NOT RUN: //p')
+[[ -n $unused ]] || { grep -q '^rc markdow-starts 0' "$OUT/result.txt" && grep -q '^PASS: ' "$OUT/markdow-starts.log"; } || { echo "the starts next to other windows failed"; bad=1; }
 grep -q '^clean' "$OUT/result.txt" || { echo "files are left in the VM"; bad=1; }
 python3 - "$OUT/shots/line-spacing.png" <<'PY' || { echo "the selection has gaps between spaced rows"; bad=1; }  # everything is selected
 import sys
@@ -122,4 +125,5 @@ PY
 dirty=$(git status --porcelain -- src tests scripts benchmarks cmake CMakeLists.txt)
 echo "program: $(strings -a build-win/markdow.exe | grep -m1 '^commit=')${dirty:+ with changes that are not committed}"
 [[ $bad == 0 ]] || fail "see $OUT"
+[[ -z $unused ]] || not_run "the starts next to other windows: $unused"
 echo "PASS: native Windows gate"

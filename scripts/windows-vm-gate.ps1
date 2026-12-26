@@ -48,6 +48,9 @@ try {
     $a, $b = $pair | ForEach-Object { (Get-FileHash "$work\fx\$_" -ErrorAction SilentlyContinue).Hash }
     Say "bytes $($pair[1]) $(if ($a -and $a -eq $b) { 'same' } else { 'DIFFERENT' })"
   }
+  $rc = Run "$work\bin\markdow-starts.exe" @("`"$work\bin\markdow.exe`"", "`"$work`"") 420 "$work\markdow-starts.log"
+  Copy-Item "$work\markdow-starts.log", "$work\markdow-starts.log.err" "$share\out"
+  Say "rc markdow-starts $rc"
   # A start with the dark theme in front of black: the brightest of some points on the screen, from the start on (MKD-89).
   try {
     $null = New-Item -Force "$key\Settings"; Set-ItemProperty "$key\Settings" Theme 2 -Type DWord

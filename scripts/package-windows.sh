@@ -164,8 +164,9 @@ for exe in "$inst/markdow.exe" "$work/markdow/markdow.exe"; do
 done
 
 # The same program in both packages (compared above): each of the longer checks once, some here and some there.
-for check in open-once new-windows places; do EXE="$inst/markdow.exe" bash scripts/check-gui-$check.sh; done
-for check in many-files stats; do EXE="$work/markdow/markdow.exe" bash scripts/check-gui-$check.sh; done
+"$WINE" build-win/markdow-starts.exe "$(winpath "$inst/markdow.exe")" 'C:\' || fail "starts next to other windows"
+EXE="$inst/markdow.exe" bash scripts/check-gui-places.sh
+EXE="$work/markdow/markdow.exe" bash scripts/check-gui-stats.sh
 
 EXE="$inst/markdow.exe" bash scripts/check-gui-crash.sh "$work" "$wdir"
 EXE="$work/markdow/markdow.exe" bash scripts/check-gui-recovery.sh "$work" "$wdir"

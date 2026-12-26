@@ -77,6 +77,10 @@ if(WIN32)
   target_include_directories(markdow PRIVATE ${CMAKE_BINARY_DIR}/generated)
   target_compile_definitions(markdow PRIVATE UNICODE _UNICODE)
   target_link_options(markdow PRIVATE -municode)
+  # Drives several of them at once, in the Wine and the VM gates (MKD-91).
+  add_executable(markdow-starts tests/gui/starts.cpp)
+  target_link_libraries(markdow-starts PRIVATE shell32 ole32 advapi32 user32)
+  target_link_options(markdow-starts PRIVATE -municode)
 endif()
 
 # Neutral harness library (everything in benchmarks/buffer except main.cpp)
