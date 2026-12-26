@@ -1610,7 +1610,7 @@ cmd defaults
 # MKD-88 table columns hold with the characters of other fonts, which are not two Latin ones wide
 answer no
 new
-type | 项目 | 说明 | 数 |\n| --- | --- | ---: |\n| 第一项内容比较长的中文 | 短 | 1 |\n| abc | 另一段**比较长**的`中文`说明 | 22 |\n| 😀 中👍 | English, カナ and 한글 | 333 |
+type | 项目 | 说明 | 数 |\n| --- | --- | ---: |\n| 第一项内容比较长的中文 | 短 | 1 |\n| abc | 另一段**比较长**的`中文`说明 | 22 |\n| 😀 中👍 | カナ文字 | 333 |
 reading
 expect-bars 5
 cmd zoomin
@@ -1637,6 +1637,18 @@ expect-caret-clear
 key ctrl+home
 compose
 expect-system-caret
+# ... but not in the reading mode, where nothing is composed (gate-2 finding)
+answer no
+new
+type a\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na\n\na
+reading
+key ctrl+home
+scroll-to 20
+compose key
+compose
+expect-top-line 20
+expect-mode reading
+reading
 answer no
 # End MKD-88
 

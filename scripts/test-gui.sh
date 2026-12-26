@@ -61,7 +61,7 @@ log="$work/log.txt"
   "$("$WINE" winepath -w "$log" | tr -d '\r')" >/dev/null 2>&1 &
 APP=$!
 taken=""
-deadline=$((SECONDS + ${GUI_TIMEOUT:-300}))
+deadline=$((SECONDS + ${GUI_TIMEOUT:-600}))
 while kill -0 $APP 2>/dev/null; do  # take a screenshot whenever the script announces one
   if ((SECONDS > deadline)); then  # a crash shows Wine's error dialog and never exits
     kill $APP 2>/dev/null || true

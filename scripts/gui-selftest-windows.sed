@@ -13,3 +13,5 @@ s/^expect-figure-box 695 347$/expect-figure-box 562 281/
 s/^expect-figure-box 450 225$/expect-figure-box 495 247/
 # The text starts at (975 - 60 * 8.247) / 2 = 240, and "a" after three characters of 15 and a space of 4 later
 s/^click-at 317 11$/click-at 291 11/
+# Wine 9 widens only the first of two such characters, and draws a heart in one column
+s/| カナ文字 | 333 |/| English, カナ and 한글 ❤️⚠️ x | 333 |/
