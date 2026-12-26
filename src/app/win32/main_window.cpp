@@ -3159,7 +3159,9 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "expect-preview") {
       while (opening_ && !opening_->preview() && !opening_->ready() && ::GetTickCount64() - requested < 10000)
         ::Sleep(1);
-      const auto queued = HIWORD(::GetQueueStatus(QS_INPUT));  // input waiting to be handled puts the preview off
+      // Input waiting to be handled puts the preview off, also a mere move of the mouse: handle it first, as the message loop does.
+      for (MSG input; ::PeekMessageW(&input, nullptr, 0, 0, PM_REMOVE | PM_QS_INPUT);) ::TranslateMessage(&input), ::DispatchMessageW(&input);
+      const auto queued = HIWORD(::GetQueueStatus(QS_INPUT));
       ::SendMessageW(hwnd_, WM_TIMER, kOpenTimer, 0);
       ::UpdateWindow(hwnd_);
       log << "preview paint ms " << ::GetTickCount64() - requested << "\n";
