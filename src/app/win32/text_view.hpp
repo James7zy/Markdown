@@ -76,6 +76,7 @@ class TextView {
   void ensure_caret_visible();
   uint64_t top_line() const { return top_line_; }
   int page_rows() const;
+  uint64_t last_whole_line() const;  // self-test: as painted
 
   // Pointer mapping. x, y are client pixels.
   uint64_t offset_at_point(int x, int y);

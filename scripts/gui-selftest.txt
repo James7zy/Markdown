@@ -1607,6 +1607,56 @@ wrap-anyway 0
 cmd defaults
 # End MKD-78b
 
+# MKD-87 rows higher than the font's own: headings on Windows, Chinese text in a Latin font everywhere
+answer no
+new
+type # 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a\n# 标 a
+reading
+key ctrl+home
+remember-last-line
+key pgdn
+expect-paged
+expect-caret-clear
+key ctrl+end
+expect-caret-clear
+remember-last-line
+key pgup
+key pgdn
+expect-caret-clear
+key ctrl+home
+key ctrl+end
+key up
+key down
+expect-caret-clear
+reading
+answer no
+new
+source-font DejaVu Sans Mono
+type 中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中\n中
+key ctrl+home
+remember-last-line
+key pgdn
+expect-paged
+expect-caret-clear
+key ctrl+end
+expect-last-number
+expect-caret-clear
+type \n末
+expect-last-number
+expect-caret-clear
+cmd spacing-200
+key ctrl+home
+focus
+expect-system-caret
+key ctrl+end
+expect-last-number
+expect-caret-clear
+source-font =
+cmd defaults
+answer no
+new
+# End MKD-87
+
 # MKD-78c fonts: the names stand for a choice in the system's font dialog
 answer no
 new

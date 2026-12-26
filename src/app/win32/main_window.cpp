@@ -3741,8 +3741,11 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (std::abs(static_cast<float>(high) - view_.line_height_px()) > 1.5f) fail("system caret is " + std::to_string(high) + " px high");
       COMPOSITIONFORM form{};
       if (HIMC imc = ::ImmGetContext(hwnd_)) ::ImmGetCompositionWindow(imc, &form), ::ImmReleaseContext(hwnd_, imc);
-      if (std::abs(form.ptCurrentPos.y - view_.caret_point_px().y - (view_.line_height_px() - view_.natural_height_px()) / 2) > 1.5f)
-        fail("the composition is not level with the text");
+      // Half of the added height is above the text, on the first line as on any other.
+      const float above = (view_.line_height_px() - view_.natural_height_px()) / 2, k = static_cast<float>(view_.dpi()) / 96.0f;
+      const float text = view_.top_of(displayed().caret_line()).value_or(-1.0e6f) * k + above;
+      if (std::abs(static_cast<float>(form.ptCurrentPos.y) - text) > 1.5f)
+        fail("the composition is at " + std::to_string(form.ptCurrentPos.y) + " px, the text at " + std::to_string(text));
     } else if (cmd == "click-at") {  // "X Y" in DIPs, whatever the view thinks is there
       std::istringstream in(arg);
       float x = 0, y = 0;
@@ -4069,7 +4072,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       pump(50);
       const POINT p = view_.caret_point_px();
       const float top = view_.drawn_status().bar.top * static_cast<float>(view_.dpi()) / 96.0f;
-      if (p.y <= 0 || static_cast<float>(p.y) + view_.line_height_px() > top + 1)
+      if (p.x <= 0 || p.y < 0 || static_cast<float>(p.y) + view_.natural_height_px() > top + 1)
         fail("caret at " + std::to_string(p.y) + " px, status bar at " + std::to_string(top));
     } else if (cmd == "expect-initial-size") {  // "<dpi> <work width> <work height> <width> <height>"
       std::istringstream in(arg);
@@ -4198,6 +4201,13 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "expect-line-column") {  // "<line, from 1> <characters before the caret>"
       const std::string got = std::to_string(editor_->caret_line() + 1) + " " + std::to_string(editor_->caret_column());
       if (got != arg) fail("caret is at " + got);
+    } else if (cmd == "remember-last-line") {  // the last one with all of its rows on screen
+      ::InvalidateRect(hwnd_, nullptr, FALSE);
+      pump(50);
+      remembered_top = view_.last_whole_line();
+    } else if (cmd == "expect-paged") {  // on by a page, and the remembered line is still there
+      if (view_.top_line() > remembered_top || view_.top_line() + 2 < remembered_top)
+        fail("line " + std::to_string(remembered_top) + " was the last, the top is now " + std::to_string(view_.top_line()));
     } else if (cmd == "remember-top") {
       remembered_top = view_.top_line();
     } else if (cmd == "expect-top-remembered") {

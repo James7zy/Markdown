@@ -352,6 +352,13 @@ float TextView::layout_width() const {
   return std::max(w, char_width_ * 4);
 }
 
+uint64_t TextView::last_whole_line() const {
+  const float area = static_cast<float>(height_px_) * 96.0f / static_cast<float>(dpi_) - kStatusHeight;
+  size_t i = visible_.size();
+  while (i > 1 && visible_y_[i - 1] + visible_[i - 1].height > area) --i;
+  return i ? visible_[i - 1].line : top_line_;
+}
+
 int TextView::page_rows() const {
   const float h = static_cast<float>(height_px_) * 96.0f / static_cast<float>(dpi_) - kStatusHeight;
   return std::max(1, static_cast<int>(h / line_height_));
