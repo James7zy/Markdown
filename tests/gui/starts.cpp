@@ -354,7 +354,8 @@ void restore_settings() {
 void restore() {
   auto draft = own_draft();
   std::error_code ec;
-  if (fs::exists(draft, ec) && read(draft) == kNoDraft) fs::remove(draft), fs::remove(draft.replace_extension(L".lock"));
+  if (fs::exists(draft, ec) && read(draft) == kNoDraft) fs::remove(draft);
+  if (!fs::exists(draft, ec)) fs::remove(draft.replace_extension(L".lock"), ec);
   restore_settings();
 }
 class AsBefore {
@@ -377,7 +378,7 @@ class AsBefore {
   void finish() {
     if (std::exchange(finished_, true)) return;
     if (!had_key_) done("delete", ::RegDeleteTreeW(HKEY_CURRENT_USER, kUser));
-    restore_settings();
+    restore();
     if (!had_data_) fs::remove_all(data_);
   }
 
@@ -405,6 +406,7 @@ int wmain(int argc, wchar_t** argv) {
     if (ec && ec != std::errc::no_such_file_or_directory) return std::puts("NOT RUN: the folder for drafts cannot be read"), 2;
     AsBefore before;
     const auto start = ::GetTickCount64();
+    const auto began = fs::file_time_type::clock::now();
     const struct { const char* name; void (*run)(Desk&); } groups[] = {{"open once", open_once}, {"new windows", new_windows}, {"many files", many_files},
                                                                      {"places", places}, {"statistics", statistics}, {"recovery", recovery}, {"crash records", crash_records}};
     int ran = 0;
@@ -428,6 +430,11 @@ int wmain(int argc, wchar_t** argv) {
         if (!log.substr(at, end - at).starts_with("ok ")) std::printf("  %s\n", log.substr(at, end - at).c_str());
         at = end + 1;
       }
+      // An ordinary window has no log: did one end by itself?
+      std::printf("  processes left: %d\n", desk.processes());
+      std::error_code none;
+      for (const auto& f : fs::directory_iterator(drafts().parent_path() / L"crash", none))
+        if (f.last_write_time() >= began) std::printf("  crash record:\n%s", read(f.path()).c_str());
       return 1;
     }
     if (!ran) fail("no group " + only);

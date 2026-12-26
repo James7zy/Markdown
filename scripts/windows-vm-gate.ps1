@@ -48,13 +48,14 @@ try {
     $a, $b = $pair | ForEach-Object { (Get-FileHash "$work\fx\$_" -ErrorAction SilentlyContinue).Hash }
     Say "bytes $($pair[1]) $(if ($a -and $a -eq $b) { 'same' } else { 'DIFFERENT' })"
   }
-  # It cleans up after itself, but not when it is stopped here for taking too long.
+  # It cleans up after itself, but not when it is stopped, here for taking too long or earlier.
+  function Restore { $back = Run "$work\bin\markdow-starts.exe" @('--restore') 20 $null; if ("$back" -ne '0') { Say "the settings were not put back: $back" } }
+  Restore
   $mine = @("$env:LOCALAPPDATA\markdow", 'HKCU:\Software\markdow' | Where-Object { -not (Test-Path $_) })
   $rc = Run "$work\bin\markdow-starts.exe" @("`"$work\bin\markdow.exe`"", "`"$work`"") 600 "$work\markdow-starts.log"
   Copy-Item "$work\markdow-starts.log", "$work\markdow-starts.log.err" "$share\out"
-  if ($rc -eq 'timeout') {
-    Start-Sleep 3; $back = Run "$work\bin\markdow-starts.exe" @('--restore') 20 $null
-    if ("$back" -ne '0') { Say "the settings were not put back: $back" }
+  if ("$rc" -notin '0', '1', '2') {
+    Start-Sleep 3; Restore
     $mine | Where-Object { Test-Path $_ } | Remove-Item -Recurse -Force
   }
   Say "rc markdow-starts $rc"

@@ -203,13 +203,14 @@ class Desk {
     if (rc) fail("a second start with " + utf8(file) + " ended with " + std::to_string(rc));
   }
   void stays(const std::vector<std::wstring>& files, const fs::path& cwd = {}) { last_ = start(files, cwd); }
+  int processes() const {  // of the job, still there
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info{};
+    return ::QueryInformationJobObject(job_.h, JobObjectBasicAccountingInformation, &info, sizeof info, nullptr) ? static_cast<int>(info.ActiveProcesses) : -1;
+  }
   void end_last() { ::TerminateProcess(last_.h, 1); ::WaitForSingleObject(last_.h, 10000); }
   void close_others() {
     ::TerminateJobObject(job_.h, 1);
-    const bool gone = until(20, [&] {
-      JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info{};
-      return ::QueryInformationJobObject(job_.h, JobObjectBasicAccountingInformation, &info, sizeof info, nullptr) && info.ActiveProcesses == 0;
-    });
+    const bool gone = until(20, [&] { return processes() == 0; });
     if (!gone || !until(10, [] { return !::FindWindowW(L"markdow.main", nullptr); })) fail("a window is left");
     new_job();
   }
