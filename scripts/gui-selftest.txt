@@ -2456,6 +2456,11 @@ expect-top-line 0
 compose
 expect-system-caret
 expect-caret-clear
+scroll-to 0
+expect-top-line 0
+compose key
+expect-system-caret
+expect-caret-clear
 key ctrl+home
 compose
 expect-system-caret

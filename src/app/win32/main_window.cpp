@@ -3203,7 +3203,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       pump(30);
       test_mods_ = 0;
     } else if (cmd == "compose") {  // an input method starts; "ime" is what it commits
-      ::SendMessageW(hwnd_, WM_IME_STARTCOMPOSITION, 0, 0);
+      if (arg == "key") ::SendMessageW(hwnd_, WM_KEYDOWN, VK_PROCESSKEY, 0x00310001);  // all that some send before the text
+      else ::SendMessageW(hwnd_, WM_IME_STARTCOMPOSITION, 0, 0);
     } else if (cmd == "menu-opens") {
       ::SendMessageW(hwnd_, WM_ENTERMENULOOP, TRUE, 0);
       ::SendMessageW(hwnd_, WM_EXITMENULOOP, TRUE, 0);
