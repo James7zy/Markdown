@@ -4288,8 +4288,13 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "expect-top-remembered") {
       if (view_.top_line() != remembered_top) fail("top line went from " + std::to_string(remembered_top) + " to " + std::to_string(view_.top_line()));
     } else if (cmd == "expect-page-filled") {  // text down to the bottom, or all of it
-      const uint64_t shown = displayed().buffer().line_count() - view_.top_line();
-      if (view_.top_line() && shown + 1 < static_cast<uint64_t>(view_.page_rows())) fail("only " + std::to_string(shown) + " lines are left");
+      const uint64_t line = view_.top_line();
+      const uint32_t row = view_.top_row();
+      if (line || row) {  // rows differ in height: with one more above, the end must no longer fit
+        view_.scroll_rows(-1);
+        if (view_.side_of(displayed().buffer().size()) == 0) fail("there is room above line " + std::to_string(line));
+        view_.scroll_to_line(line, row);
+      }
     } else if (cmd == "expect-top-row") {
       if (view_.top_row() != std::stoul(arg)) fail("top row is " + std::to_string(view_.top_row()));
     } else if (cmd == "no-message") {
