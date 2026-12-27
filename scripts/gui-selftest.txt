@@ -1952,6 +1952,11 @@ word-drag three|!Q|seven
 expect-selection 
 expect-text one Qfive seven\n中文，正文 end
 cmd undo
+word-drag three|!Q|$|seven
+expect-selection 
+answer no
+new
+type one three five seven\n中文，正文 end
 word-drag 正文|three
 expect-selection three five seven\n中文，正文 
 answer no

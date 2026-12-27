@@ -65,6 +65,9 @@ void places(Desk& k) {
   const auto a = open("a.md"), b = open("另一处/a.md"), big = open("big.md");
   const std::string close = "expect-close 1";
 
+  // In a new process the first document and its reading view have the same revision: the view itself must count.
+  write(docs / L"drag.md", "one three five\n");
+  run("a drag ends when the reading view comes up", {open("drag.md"), "word-drag one|/|five", "expect-mode reading"});
   run("nothing is stored before the first file", {"cmd forget-places", "type x", "answer no", close});
   run("leaving a file", {"expect-places 0", a, "expect-caret 3", "expect-top-line 0", "goto 40", "key right", "key right", "key right", "scroll-to 150", close});
   // The caret is not on the first screen of either: opening must not scroll to it.

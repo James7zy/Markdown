@@ -3477,7 +3477,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         if (text == "$" || text == "/") {
           ::SendMessageW(hwnd_, WM_COMMAND, text == "$" ? ID_FILE_SAVE : ID_VIEW_READING, 0);
           for (int i = 0; text == "/" && !reading_ && i < 100; ++i) pump(20);
-          ends = text == "/";
+          ends = ends || text == "/";
           continue;
         }
         if (std::string_view("<.=^").contains(kind)) text.erase(0, 1);
