@@ -62,8 +62,9 @@ class Editor {
   // before publishing, and nullopt only for an untitled document.
   std::expected<DocumentSnapshot, SnapshotError> snapshot(uint64_t budget,
                                                           std::optional<platform::FileVersion> saved_disk);
-  // For the draft alone, which is written while others read; one at a time as well. Never published, so it has no version.
-  std::expected<BufferSnapshot, SnapshotError> draft_snapshot(uint64_t budget);
+  // For the draft and for saving, which go on while others read. Never published, so it has no version. Each of the two
+  // keeps one at most.
+  std::expected<BufferSnapshot, SnapshotError> detached_snapshot(uint64_t budget) { return buf_->snapshot(budget); }
   bool is_current(const DocumentSnapshot& view, std::optional<platform::FileVersion> disk_now) const;
 
   // Byte offsets include the original UTF-8 signature. User operations start after it.
@@ -170,7 +171,7 @@ class Editor {
   LineEnding eol_ = LineEnding::Lf;
   std::vector<Change> undo_;
   std::vector<Change> redo_;  // version_before: the version the redo restores
-  std::weak_ptr<const ByteSource> active_snapshot_, draft_snapshot_;
+  std::weak_ptr<const ByteSource> active_snapshot_;
   std::optional<EditSpan> last_edit_;
   uint64_t revision_ = 0;  // Monotonic across edits, history navigation and document changes.
   uint64_t version_ = 0;

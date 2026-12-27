@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 
 #include "buffer/text_buffer.hpp"
 #include "platform/platform.hpp"
@@ -20,5 +21,6 @@ DocumentSource open_document_source(const std::string& path);
 
 // Return a usable save point only if the entire on-disk document matches this buffer.
 platform::FileVersion verified_version(const std::string& path, const TextBuffer& buffer);
+platform::FileVersion verified_version(const std::string& path, uint64_t size, const std::function<bool(uint64_t, std::span<char>)>& read);
 
 }  // namespace markdow

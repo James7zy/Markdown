@@ -13,6 +13,7 @@
 
 #include "editor/editor.hpp"
 #include "editor/document_open.hpp"
+#include "editor/document_save.hpp"
 #include "editor/document_tasks.hpp"
 #include "editor/document_source.hpp"
 #include "editor/recovery.hpp"
@@ -49,6 +50,7 @@ class MainWindow {
 
   void check_drafts(bool startup);
   void sync_draft();
+  void collect_draft();
   void draft_written(JournalResult result);
   void clear_drafts();
   void forget(platform::DraftFile::Handle& file);
@@ -57,6 +59,8 @@ class MainWindow {
   bool save();
   bool save_as();
   bool save_to(const std::wstring& path);
+  std::optional<DocumentSave::Result> save_behind(const std::string& target, const platform::FileVersion& expected);
+  void test_while_saving(HWND panel, bool written);
   bool load(const std::wstring& path);
   bool adopt(const std::wstring& path, DocumentSource input, bool return_to_place);  // the shared end of a synchronous open
   void go_to_heading(const std::string& anchor);  // of the reading view
@@ -145,6 +149,10 @@ class MainWindow {
   std::optional<uint64_t> end_session_revision_;
   uint64_t draft_revision_ = 0;
   bool draft_failed_ = false;
+  bool saving_ = false;  // save_behind() is running its message loop
+  DWORD save_wait_ms_ = 0;  // self-test: see "slow-save", "save-meanwhile"
+  bool save_fails_ = false;
+  std::string save_meanwhile_, save_heard_;
   DWORD draft_wait_ms_ = 0;  // self-test: see "slow-draft"
   bool draft_fails_ = false;
   std::optional<JournalResult> draft_result_;  // of the background, still to be told

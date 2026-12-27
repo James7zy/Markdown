@@ -81,11 +81,12 @@ constexpr UINT_PTR kOpenTimer = 2;
 constexpr UINT_PTR kTaskTimer = 1;
 constexpr UINT_PTR kStyleTimer = 3;
 constexpr UINT_PTR kDraftTimer = 4;
+constexpr uint64_t kSaveBehindBytes = 16ull << 20;  // a larger text is saved with progress, and can be cancelled
 constexpr uint64_t kDraftBehindBytes = 8ull << 20;  // the first draft of a larger text is written in the background
 constexpr UINT kStyleDelayMs = 150;
 constexpr uint64_t kFindSnapshotBytes = 72ull << 20;
 constexpr const wchar_t* kClass = kWindowClass;
-constexpr UINT kOpenExpected = WM_APP + 1, kShowUp = WM_APP + 2;
+constexpr UINT kOpenExpected = WM_APP + 1, kShowUp = WM_APP + 2, kDraftDone = WM_APP + 3;
 constexpr wchar_t kAppName[] = L"markdow";
 
 std::string to_utf8(const std::wstring& w) {
@@ -815,6 +816,9 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
     case kShowUp:
       show_up();
       return 0;
+    case kDraftDone:  // unlike a timer it also comes while keys or the wheel keep the queue full
+      collect_draft();
+      return 0;
     case WM_ACTIVATEAPP:
       if (w) check_disk();
       break;
@@ -829,16 +833,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       if (w == kOpenTimer) pump_open();
       if (w == kTaskTimer) pump_tasks();
       if (w == kStyleTimer) request_styles();
-      if (w == kDraftTimer) {
-        // Edits are written also while one of our dialogs is open. Only what may show a message waits until it is closed.
-        if (journal_ && journal_->pending())
-          if (const auto result = journal_->poll(); result != JournalResult::Pending) draft_result_ = result;
-        const bool pending = journal_ && journal_->pending();
-        if (!pending && (!draft_result_ || ::IsWindowEnabled(hwnd_))) {
-          ::KillTimer(hwnd_, kDraftTimer);
-          if (const auto result = std::exchange(draft_result_, std::nullopt)) draft_written(*result);
-        }
-      }
+      if (w == kDraftTimer) collect_draft();
       return 0;
     case WM_KEYDOWN: {
       if (w == VK_PROCESSKEY && !opening_) begin_composition();  // Sogou starts the composition only with the text
@@ -983,6 +978,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       on_command(LOWORD(w));
       return 0;
     case WM_CLOSE:
+      if (saving_) return 0;
       cancel_open();
       cancel_find();
       if (const auto returning = returning_; cancel_reading(), confirm_discard()) {
@@ -994,6 +990,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       }
       return 0;
     case WM_QUERYENDSESSION:  // logoff, restart, Windows Update: ask like closing does (gate-2 M1)
+      if (saving_) return FALSE;
       cancel_find();
       cancel_open();
       end_session_revision_.reset();
@@ -1389,7 +1386,7 @@ void MainWindow::sync_draft() {
         return !(full && fails) && file->commit(full, emit);
       };
       result = editor_->buffer().size() < kDraftBehindBytes ? journal_->sync(origin, store)
-                                                            : journal_->sync_behind(origin, store, kFindSnapshotBytes);
+                                                            : journal_->sync_behind(origin, store, kFindSnapshotBytes, [window = hwnd_] { ::PostMessageW(window, kDraftDone, 0, 0); });
     }
   } catch (const std::bad_alloc&) {
     journal_->reset();
@@ -1399,6 +1396,17 @@ void MainWindow::sync_draft() {
     result = JournalResult::Failed;
   }
   draft_written(result);
+}
+
+void MainWindow::collect_draft() {
+  // Edits are written also while one of our dialogs is open. Only what may show a message waits until it is closed.
+  if (journal_ && journal_->pending())
+    if (const auto result = journal_->poll(); result != JournalResult::Pending) draft_result_ = result;
+  const bool pending = journal_ && journal_->pending();
+  if (!pending && (!draft_result_ || ::IsWindowEnabled(hwnd_))) {
+    ::KillTimer(hwnd_, kDraftTimer);
+    if (const auto result = std::exchange(draft_result_, std::nullopt)) draft_written(*result);
+  }
 }
 
 void MainWindow::draft_written(JournalResult result) {
@@ -1735,6 +1743,122 @@ bool MainWindow::save_as() {
   return save_to(buf.data());
 }
 
+namespace {
+// Self-test: reading the text to be saved takes that long for each block, or fails at the third.
+class SlowSource final : public ByteSource {
+ public:
+  SlowSource(std::shared_ptr<const ByteSource> text, DWORD ms, bool fails) : text_(std::move(text)), ms_(ms), fails_(fails) {}
+  uint64_t size() const override { return text_->size(); }
+  bool read_at(uint64_t at, std::span<char> out) const override {
+    ::Sleep(ms_);
+    return !(fails_ && at >= (2u << 20)) && text_->read_at(at, out);
+  }
+
+ private:
+  std::shared_ptr<const ByteSource> text_;
+  DWORD ms_;
+  bool fails_;
+};
+
+constexpr int kSaveNote = 100;
+
+// DWLP_USER is set as long as it may be cancelled.
+INT_PTR CALLBACK save_proc(HWND panel, UINT m, WPARAM w, LPARAM l) {
+  if (m == WM_INITDIALOG) {
+    ::SetWindowLongPtrW(panel, DWLP_USER, l);
+    return TRUE;
+  }
+  if (m != WM_COMMAND || LOWORD(w) != IDCANCEL) return FALSE;
+  if (auto* job = reinterpret_cast<DocumentSave*>(::GetWindowLongPtrW(panel, DWLP_USER))) job->cancel();
+  return TRUE;
+}
+}  // namespace
+
+// Saves from a snapshot on another thread. Meanwhile our windows take no input, so the text stays as it is, but they are
+// painted, and after half a second a dialog shows how far it is. Nothing if that is not possible.
+std::optional<DocumentSave::Result> MainWindow::save_behind(const std::string& target, const platform::FileVersion& expected) {
+  std::optional<DocumentSave> job;
+  try {
+    auto view = editor_->detached_snapshot(kFindSnapshotBytes);
+    if (!view) return std::nullopt;
+    if (save_wait_ms_ || save_fails_) view->source = std::make_shared<SlowSource>(std::move(view->source), save_wait_ms_, save_fails_);
+    job.emplace(target, std::move(view->source), expected);
+  } catch (const std::exception&) {
+    return std::nullopt;
+  }
+  saving_ = true;
+  const HWND focus = ::GetFocus();
+  std::vector<HWND> disabled;
+  for (const HWND w : {hwnd_, find_dlg_, stats_dlg_})
+    if (w && ::IsWindowEnabled(w)) ::EnableWindow(w, FALSE), disabled.push_back(w);
+  HWND panel = nullptr;
+  bool tried = false;
+  std::optional<int> quit;
+  std::wstring shown;
+  for (const auto start = ::GetTickCount64(); !job->ready();) {
+    ::MsgWaitForMultipleObjectsEx(0, nullptr, 15, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    for (MSG msg; ::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE);) {
+      if (msg.message == WM_QUIT) {
+        quit = static_cast<int>(msg.wParam);
+      } else if (!panel || !::IsDialogMessageW(panel, &msg)) {
+        ::TranslateMessage(&msg);
+        ::DispatchMessageW(&msg);
+      }
+    }
+    if (!tried && ::GetTickCount64() - start >= 500) {
+      tried = true;
+      DlgBuilder d;
+      d.dword(DS_MODALFRAME | DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION);
+      d.dword(0);
+      d.v.push_back(2);  // items
+      d.v.insert(d.v.end(), {0, 0, 180, 46});
+      d.v.push_back(0);  // menu
+      d.v.push_back(0);  // class
+      d.str(L"正在保存");
+      d.v.push_back(9);
+      d.str(L"Microsoft YaHei UI");
+      d.item(SS_LEFT | SS_NOPREFIX, 7, 7, 166, 10, kSaveNote, 0x0082, L"");
+      d.item(BS_PUSHBUTTON | WS_TABSTOP, 123, 24, 50, 15, IDCANCEL, 0x0080, L"取消");
+      panel = ::CreateDialogIndirectParamW(reinterpret_cast<HINSTANCE>(::GetWindowLongPtrW(hwnd_, GWLP_HINSTANCE)),
+                                           reinterpret_cast<LPCDLGTEMPLATEW>(d.v.data()), hwnd_, save_proc,
+                                           reinterpret_cast<LPARAM>(&*job));
+    }
+    if (!panel) continue;
+    const bool written = job->written() == job->size();
+    const auto percent = (written ? job->compared() : job->written()) * 100 / job->size();
+    const auto note = (written ? L"已写入，正在核对… " : L"正在写入… ") + std::to_wstring(percent) + L"%";
+    if (note == shown) continue;
+    if (written && ::GetWindowLongPtrW(panel, DWLP_USER)) {  // the file is being replaced
+      ::SetWindowLongPtrW(panel, DWLP_USER, 0);
+      ::EnableWindow(::GetDlgItem(panel, IDCANCEL), FALSE);
+    }
+    ::SetDlgItemTextW(panel, kSaveNote, note.c_str());
+    if (std::exchange(shown, note).empty()) ::ShowWindow(panel, SW_SHOW);
+    if (!save_meanwhile_.empty()) test_while_saving(panel, written);
+  }
+  auto result = job->finish();
+  for (const HWND w : disabled) ::EnableWindow(w, TRUE);  // before the dialog goes, or another program comes to the front
+  if (panel) ::DestroyWindow(panel);
+  if (focus) ::SetFocus(focus);
+  saving_ = false;
+  if (quit) ::PostQuitMessage(*quit);
+  return result;
+}
+
+// Self-test: what the user or Windows does once the dialog is there, or after the text has been written ("late-…").
+void MainWindow::test_while_saving(HWND panel, bool written) {
+  const bool late = save_meanwhile_.starts_with("late-");
+  if (late != written) return;
+  const auto what = std::exchange(save_meanwhile_, {}).substr(late ? 5 : 0);
+  save_heard_ = what + (::IsWindowVisible(panel) && !::IsWindowEnabled(hwnd_) ? " shown" : " hidden");
+  save_heard_ += ::IsWindowEnabled(::GetDlgItem(panel, IDCANCEL)) ? " cancel" : " fixed";
+  if (what == "cancel") ::SendMessageW(panel, WM_COMMAND, IDCANCEL, 0);
+  if (what == "escape") ::PostMessageW(::GetDlgItem(panel, IDCANCEL), WM_KEYDOWN, VK_ESCAPE, 0);
+  if (what == "close") ::SendMessageW(hwnd_, WM_CLOSE, 0, 0);
+  if (what == "endsession") save_heard_ += ::SendMessageW(hwnd_, WM_QUERYENDSESSION, 0, ENDSESSION_LOGOFF) ? " agreed" : " refused";
+  if (what == "activate") ::SendMessageW(hwnd_, WM_ACTIVATEAPP, TRUE, 0);
+}
+
 bool MainWindow::save_to(const std::wstring& path) {
   const auto target = to_utf8(path);
   const auto disk = platform::file_version(target);
@@ -1756,12 +1880,20 @@ bool MainWindow::save_to(const std::wstring& path) {
     return false;
 
   const TextBuffer& b = editor_->buffer();
-  const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
-  const platform::SaveResult r = platform::save_file(target, b.size(), [&](uint64_t off, std::span<char> out) {
-    return b.read_exact(off, out);
-  }, bound ? saved_disk_ : disk);
-  const auto written = r.error == platform::SaveError::None ? verified_version(target, b) : platform::FileVersion{};
-  ::SetCursor(old);
+  const auto revision = editor_->revision();
+  platform::SaveResult r;
+  platform::FileVersion written;
+  if (auto behind = b.size() >= kSaveBehindBytes ? save_behind(target, bound ? saved_disk_ : disk) : std::nullopt) {
+    if (behind->cancelled) return false;
+    r = std::move(behind->save);
+    if (editor_->revision() == revision) written = behind->written;  // else it is not the text of the file
+  } else {
+    const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
+    r = platform::save_file(target, b.size(), [&](uint64_t off, std::span<char> out) { return b.read_exact(off, out); },
+                            bound ? saved_disk_ : disk);
+    if (r.error == platform::SaveError::None) written = verified_version(target, b);
+    ::SetCursor(old);
+  }
   if (r.error == platform::SaveError::Conflict && bound)
     return resolve_change(platform::file_version(to_utf8(path_)), true);
   if (r.error != platform::SaveError::None) {
@@ -3225,6 +3357,15 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "slow-draft") {  // MS [fail]: writing the whole text of a draft begins that much later, or fails then
       draft_wait_ms_ = static_cast<DWORD>(std::stoul(arg));
       draft_fails_ = arg.ends_with(" fail");
+    } else if (cmd == "slow-save") {  // MS [fail]: for each MiB read while a large text is saved; or that fails
+      save_wait_ms_ = static_cast<DWORD>(std::stoul(arg));
+      save_fails_ = arg.ends_with(" fail");
+    } else if (cmd == "save-meanwhile") {  // see test_while_saving()
+      save_meanwhile_ = arg;
+      save_heard_.clear();
+    } else if (cmd == "expect-save-meanwhile") {
+      if (save_heard_ != arg || !save_meanwhile_.empty()) fail("it was: " + save_heard_);
+      if (saving_ || !::IsWindowEnabled(hwnd_) || ::GetFocus() != hwnd_) fail("the window is not back");
     } else if (cmd == "forget-message") {
       last_message_.clear();
     } else if (cmd == "expect-meanwhile") {  // windows when it closed

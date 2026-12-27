@@ -97,6 +97,7 @@ struct RecoveryJournal::Job {
   DraftOrigin origin;
   Store store;
   uint64_t budget;
+  std::function<void()> done;
   std::shared_ptr<const ByteSource> text;
   uint64_t revision;
   // Records without their hashes, which follow from that of the checkpoint.
@@ -141,6 +142,7 @@ struct RecoveryJournal::Job {
       written = false;
     }
     ready = true;
+    if (done) done();
   }
   ~Job() {
     stop = true;
@@ -163,22 +165,23 @@ bool RecoveryJournal::follows(const DraftOrigin& origin, const DraftOrigin& prev
          change->inserted <= kMaxAdded - added;
 }
 
-JournalResult RecoveryJournal::sync_behind(const DraftOrigin& origin, Store store, uint64_t budget) {
+JournalResult RecoveryJournal::sync_behind(const DraftOrigin& origin, Store store, uint64_t budget, std::function<void()> done) {
   // Collected here too: who types without a pause may leave no time for anything else.
   if (job_) return queue(origin) == JournalResult::Pending ? poll() : JournalResult::Failed;
   if (!valid_origin(origin) || (revision_ == editor_.revision() && origin == origin_) ||
       follows(origin, origin_, revision_, count_, added_)) return sync(origin, store);
-  return start(origin, std::move(store), budget);
+  return start(origin, std::move(store), budget, std::move(done));
 }
 
-JournalResult RecoveryJournal::start(const DraftOrigin& origin, Store store, uint64_t budget) {
+JournalResult RecoveryJournal::start(const DraftOrigin& origin, Store store, uint64_t budget, std::function<void()> done) {
   if (!valid_origin(origin)) return JournalResult::Failed;
   try {
-    if (auto view = editor_.draft_snapshot(budget)) {
+    if (auto view = editor_.detached_snapshot(budget)) {
       auto job = std::make_unique<Job>();
       job->origin = origin;
       job->store = store;
       job->budget = budget;
+      job->done = std::move(done);
       job->text = std::move(view->source);
       job->revision = job->last_revision = editor_.revision();
       job->worker = std::thread([job = job.get(), header = checkpoint_header(editor_, origin)] { job->run(header); });
@@ -226,7 +229,7 @@ JournalResult RecoveryJournal::poll() try {
   const auto job = std::move(job_);
   job->text.reset();
   revision_ = 0;
-  if (job->again) return start(next_origin_, std::move(job->store), job->budget);
+  if (job->again) return start(next_origin_, std::move(job->store), job->budget, std::move(job->done));
   if (!job->written) return JournalResult::Failed;
   if (!job->ends.empty()) {
     const bool committed = job->store(false, [&](const Write& write) {

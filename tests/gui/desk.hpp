@@ -250,3 +250,4 @@ void places(Desk& k);
 void statistics(Desk& k);
 void recovery(Desk& k);
 void crash_records(Desk& k);
+void saving(Desk& k);

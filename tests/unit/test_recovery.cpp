@@ -356,7 +356,8 @@ TEST(recovery_checkpoint_behind_is_collected_by_the_next_edit) {
     SlowStore slow;
     slow.go = true;
     slow.store.fail_commit = fails;
-    auto result = journal.sync_behind({}, std::ref(slow), kBudget);
+    std::atomic<int> told{0};
+    auto result = journal.sync_behind({}, std::ref(slow), kBudget, [&] { ++told; });
     CHECK_EQ(result, JournalResult::Pending);
     for (int i = 0; i < 5000 && result == JournalResult::Pending; ++i) {
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -364,8 +365,13 @@ TEST(recovery_checkpoint_behind_is_collected_by_the_next_edit) {
       result = journal.sync_behind({}, std::ref(slow), kBudget);
     }
     CHECK_EQ(result, fails ? JournalResult::Failed : JournalResult::Checkpoint);
-    CHECK(!journal.pending());
+    CHECK(!journal.pending() && told == 1);
     if (!fails) check_log(slow.store, e, {});
+    journal.reset();  // whoever is told finds something to collect
+    told = 0;
+    CHECK_EQ(journal.sync_behind({}, std::ref(slow), kBudget, [&] { ++told; }), JournalResult::Pending);
+    while (!told) std::this_thread::yield();
+    CHECK_EQ(journal.poll(), fails ? JournalResult::Failed : JournalResult::Checkpoint);
   }
 }
 

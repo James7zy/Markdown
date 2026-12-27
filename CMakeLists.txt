@@ -26,6 +26,7 @@ target_link_libraries(markdow_markdown PUBLIC markdow_core)
 add_library(markdow_editor STATIC
   src/editor/document_tasks.cpp
   src/editor/document_open.cpp
+  src/editor/document_save.cpp
   src/editor/literal_search.cpp
   src/editor/document_source.cpp
   src/editor/editor.cpp
@@ -130,6 +131,7 @@ add_executable(markdow-unit
   tests/unit/test_resource_files.cpp
   tests/unit/test_document_tasks.cpp
   tests/unit/test_document_open.cpp
+  tests/unit/test_document_save.cpp
   tests/unit/test_literal_search.cpp
   tests/unit/test_replace.cpp
   tests/unit/test_recovery.cpp

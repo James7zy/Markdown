@@ -130,6 +130,7 @@ void run(Desk& k, const char* name, const Steps& steps, uint64_t before, size_t 
   size_t seen = 0;
   bool kept = false, open = false;
   std::string slow;
+  const UINT patience = in_wine() ? 4000 : 1000;  // without a window manager Wine takes 2 s to close any dialog
   for (bool ended = false; !ended;) {
     ended = ::WaitForSingleObject(p.h, 100) == WAIT_OBJECT_0;
     least = std::min(least, disk_free(k.root()));
@@ -138,10 +139,15 @@ void run(Desk& k, const char* name, const Steps& steps, uint64_t before, size_t 
       kept = true;
       k.signal(signal);
     }
-    // From the opened document to the end of its draft the window answers, whatever it does. Saving comes after the signal.
-    if (open && !kept && !ended && slow.empty()) {
+    // Once the document is open the window answers, whatever it does.
+    if (const HWND w = open && !ended && slow.empty() ? window_of(p.h) : nullptr) {
       DWORD_PTR result = 0;
-      if (!::SendMessageTimeoutW(window_of(p.h), WM_NULL, 0, 0, SMTO_NORMAL, 1000, &result) && ::WaitForSingleObject(p.h, 0) == WAIT_TIMEOUT) slow = "no answer within 1 s after " + cut(k.log(), k.log().size() - std::min<size_t>(k.log().size(), 60), 60);
+      ::SetLastError(0);
+      if (!::SendMessageTimeoutW(w, WM_NULL, 0, 0, SMTO_NORMAL, patience, &result) && ::GetLastError() == ERROR_TIMEOUT) {
+        auto log = k.log();
+        log.resize(log.find_last_of('\n') == log.npos ? 0 : log.find_last_of('\n'));
+        slow = "no answer within " + number(patience) + " ms after: " + cut(log, log.find_last_of('\n') + 1, 100);
+      }
     }
     const auto log = k.log();
     const auto now = ::GetTickCount64();

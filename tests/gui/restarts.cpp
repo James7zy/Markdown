@@ -389,3 +389,59 @@ void crash_records(Desk& k) {
   raised("no place for a record", {"raise-exception"});
   same(logs, "blocked");
 }
+
+// Saving a text of 16 MiB or more: on a thread, with a dialog that can cancel it (MKD-92).
+void saving(Desk& k) {
+  const auto docs = k.docs();
+  const auto text = numbered(700000, "第 ", " 行 some words 😀\n"), edited = "x" + text;
+  const auto open = "open " + k.doc("large.md"), slow = std::string("slow-save 80");
+  const auto file = docs / L"large.md";
+  const auto alone = [&](size_t n) {
+    const auto there = static_cast<size_t>(std::distance(fs::directory_iterator(docs), fs::directory_iterator()));
+    if (there != n) fail("there are " + std::to_string(there) + " files, not " + std::to_string(n));
+  };
+  const auto fresh = [&] { write(file, text); };
+  fs::create_directories(k.root() / L"test-local");
+  fresh();
+  k.run("saved, with nothing to be seen", {open, "type x", "cmd save", "expect-dirty 0", "expect-no-message", "type y", "cmd undo", "expect-dirty 0"});
+  same(file, edited);
+  fresh();
+  for (const std::string how : {"cancel", "escape"}) {
+    k.run("cancelled: " + how, {"start-recovery", open, "type x", slow, "save-meanwhile " + how, "cmd save", "expect-save-meanwhile " + how + " shown cancel", "expect-dirty 1", "expect-no-message",
+          "type y", "slow-save 0", "expect-dirty 1", "answer no", "expect-close 1"});
+    same(file, text);
+    alone(1);
+  }
+  k.run("cancelled, then saved after all", {"start-recovery", open, "type x", slow, "save-meanwhile cancel", "cmd save", "expect-dirty 1", "cmd undo", "expect-dirty 0", "cmd redo", "slow-save 0", "cmd save", "expect-dirty 0"});
+  same(file, edited);
+  fresh();
+  k.run("too late to cancel", {open, "type x", slow, "save-meanwhile late-cancel", "cmd save", "expect-save-meanwhile cancel shown fixed", "expect-dirty 0", "expect-no-message"});
+  same(file, edited);
+  fresh();
+  k.run("the window is asked to close meanwhile", {open, "type x", slow, "save-meanwhile close", "cmd save", "expect-save-meanwhile close shown cancel", "expect-dirty 0"});
+  same(file, edited);
+  fresh();
+  k.run("the session ends meanwhile", {open, "type x", slow, "save-meanwhile endsession", "cmd save", "expect-save-meanwhile endsession shown cancel refused", "expect-dirty 0", "expect-endsession 1"});
+  same(file, edited);
+  fresh();
+  k.run("the window becomes active when the file is new already", {open, "type x", slow, "save-meanwhile late-activate", "cmd save", "expect-save-meanwhile activate shown fixed", "expect-dirty 0", "expect-no-message", "activate", "expect-no-message"});
+  same(file, edited);
+  fresh();
+  k.run("closing: saving is cancelled, so the window stays", {open, "type x", slow, "save-meanwhile cancel", "answer yes", "expect-close 0", "expect-dirty 1", "save-meanwhile cancel", "expect-endsession 0", "slow-save 0", "expect-close 1"});
+  same(file, edited);
+  fresh();
+  k.run("another file: saving is cancelled, so the text stays", {"type kept", "saveas " + k.doc("small.md"), open, "type x", slow, "save-meanwhile cancel", "answer yes", "expect-open-fails " + k.doc("small.md"), "expect-title *large.md - markdow", "expect-dirty 1", "answer no", "expect-close 1"});
+  same(file, text);
+  k.run("a new name: cancelled, then saved", {open, "type x", slow, "save-meanwhile cancel", "expect-save-fails " + k.doc("copy.md"), "expect-missing " + k.doc("copy.md"), "expect-title *large.md - markdow", "slow-save 0", "saveas " + k.doc("copy.md"), "expect-title copy.md - markdow", "expect-dirty 0"});
+  same(file, text);
+  same(docs / L"copy.md", edited);
+  alone(3);
+  k.run("the text cannot be read", {open, "type x", "slow-save 0 fail", "answer no", "cmd save", "expect-message 保存失败，原文件未改动", "expect-dirty 1", "slow-save 0", "expect-close 1"});
+  same(file, text);
+  k.run("changed by another program before", {open, "type x", "external-replace other", "answer cancel", "cmd save", "expect-dirty 1", "answer no", "expect-close 1"});
+  same(file, "other");
+  alone(3);
+  fresh();
+  k.run("find and draft meanwhile", {"start-recovery", open, "slow-draft 300", "type x", slow, "cmd save", "expect-dirty 0", "find 第 699999 行", "expect-selection 第 699999 行", "expect-no-message"});
+  same(file, edited);
+}
