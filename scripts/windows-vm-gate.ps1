@@ -67,11 +67,17 @@ try {
   # A start with the dark theme in front of black: the brightest of some points on the screen, from the start on (MKD-89).
   try {
     [IO.File]::WriteAllText("$work\dark.txt", "pause 1500`nquit`n"); [IO.File]::WriteAllText("$work\dark.log", '')
-    Add-Type -Namespace Gate -Name Front -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);'
+    Add-Type -Namespace Gate -Name Front -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);'
     foreach ($try in 1, 2) {
       $null = New-Item -Force "$key\Settings"; Set-ItemProperty "$key\Settings" Theme 2 -Type DWord  # the self-test removes it at its end
       $black = New-Object Windows.Forms.Form -Property @{ BackColor = 'Black'; FormBorderStyle = 'None'; WindowState = 'Maximized' }
+      $black.TopMost = $try -eq 2  # the second time above everything until it is clicked, which Windows never refuses the front
       $black.Show(); $black.Activate(); foreach ($i in 1..10) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
+      $front = [Gate.Front]::GetForegroundWindow() -eq $black.Handle
+      if ($try -eq 2) {
+        $null = [Gate.Front]::SetCursorPos(400, 300); [Gate.Front]::mouse_event(2, 0, 0, 0, 0); [Gate.Front]::mouse_event(4, 0, 0, 0, 0)
+        foreach ($i in 1..6) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }; $black.TopMost = $false
+      }
       $b = New-Object Drawing.Bitmap 600, 300; $g = [Drawing.Graphics]::FromImage($b); $light = @()
       $ended = Run "$work\bin\markdow.exe" @('--self-test', "`"$work\dark.txt`"", "`"$work\dark.log`"", 'shown') 20 $null {
         $g.CopyFromScreen(400, 300, 0, 0, $b.Size)
@@ -80,7 +86,8 @@ try {
       # Once more only if nothing was seen, neither light nor dark: every picture is of the same other thing, and the program ended well.
       if ("$ended" -ne '0' -or $light[0] -in 0, 30 -or @($light | Sort-Object -Unique).Count -ne 1) { break }
       [uint32]$id = 0; $null = [Gate.Front]::GetWindowThreadProcessId([Gate.Front]::GetForegroundWindow(), [ref]$id)
-      Say "covered at the dark start: brightness $($light[0]), in front $((Get-Process -Id $id -ErrorAction SilentlyContinue).Name)"; $black.Close()
+      $s = New-Object Drawing.Bitmap 1280, 800; $c = [Drawing.Graphics]::FromImage($s); $c.CopyFromScreen(0, 0, 0, 0, $s.Size); $s.Save("$share\out\covered-$try.png"); $c.Dispose(); $s.Dispose()
+      Say "covered at the dark start: brightness $($light[0]), black was in front $front, now in front $((Get-Process -Id $id -ErrorAction SilentlyContinue).Name)"; $black.Close()
     }
     Say "dark start rc $ended, first $($light[0]), brightest $(($light | Measure-Object -Maximum).Maximum), pictures $($light.Count), of the window $(@($light | Where-Object { $_ -eq 30 }).Count)"
   } catch { Say "dark start $_" } finally { if ($black) { $black.Close() } }

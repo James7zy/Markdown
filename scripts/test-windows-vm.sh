@@ -4,7 +4,7 @@
 # "NOT RUN: ...", exit 2: the VM could not be used, which is no pass (docs/loop/README.md).
 # The host is reached over SSH, the VM through its libvirt keyboard and a folder the two share. Its user must be signed in
 # with the screen unlocked, and leave keyboard and mouse alone for the twelve minutes or so that this takes.
-# With --large also: a file of 2 GiB edited with 512 MiB of memory (MKD-50); two minutes more, 9 GB of its disk meanwhile.
+# With --large also: a file of 2 GiB edited with 512 MiB of memory (MKD-50); two or three minutes more, 11 GB of its disk meanwhile.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 HOST=${MARKDOW_VM_HOST:-D}              # SSH alias of the VM's host
@@ -13,7 +13,7 @@ SHARE=${MARKDOW_VM_SHARE:-vm/share}     # the shared folder there, from the logi
 DRIVE=${MARKDOW_VM_DRIVE:-z:}           # the same folder in Windows
 OUT=build-win/vm
 large=
-[[ ${1:-} != --large ]] || large=1
+case $# in 0) ;; 1) [[ $1 == --large ]] || { echo "usage: $0 [--large]"; exit 2; }; large=1 ;; *) echo "usage: $0 [--large]"; exit 2 ;; esac
 fail() { echo "FAIL: $*"; exit 1; }
 not_run() { echo "NOT RUN: $*"; exit 2; }
 on_host() { timeout "${T:-30}" ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "$@"; }
@@ -89,7 +89,7 @@ for shift in "" KEY_LEFTSHIFT; do  # an input method in Chinese mode takes the l
   keys KEY_ESC
 done
 [[ -n $started ]] || not_run "Windows did not start the script: is a user signed in, the screen unlocked, $DRIVE connected?"
-T=1200 on_host "for i in \$(seq 2200); do grep -q '^finished' $box/out/result.txt && exit 0; sleep 0.5; done; exit 1" || { mine=; fail "no end after 18 minutes; $box is left on $HOST"; }
+T=$((1200 + 600 * ${large:-0})) on_host "for i in \$(seq $((2200 + 1200 * ${large:-0}))); do grep -q '^finished' $box/out/result.txt && exit 0; sleep 0.5; done; exit 1" || { mine=; fail "no end after $((18 + 10 * ${large:-0})) minutes; $box is left on $HOST"; }
 
 rm -rf "$OUT" && mkdir -p "$OUT"
 T=120 on_host "tar -C $box/out -cf - ." | tar -xmf - -C "$OUT" || fail "results"
@@ -133,4 +133,4 @@ dirty=$(git status --porcelain -- src tests scripts benchmarks cmake CMakeLists.
 echo "program: $(strings -a build-win/markdow.exe | grep -m1 '^commit=')${dirty:+ with changes that are not committed}"
 [[ $bad == 0 ]] || fail "see $OUT"
 [[ -z $unused ]] || not_run "the checks with several processes: $unused"
-echo "PASS: native Windows gate"
+echo "PASS: native Windows gate${large:+, with the large file}"

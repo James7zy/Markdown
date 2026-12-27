@@ -1,5 +1,5 @@
 // markdow-large MARKDOW.EXE FOLDER [MIB [LIMIT]]: edits a file of 2 GiB while the program may use 512 MiB of memory, and compares
-// every byte of what it saves (MKD-50, docs/specs/mkd-50-large-file-limit.md). Needs four times the size on the disk.
+// every byte of what it saves (MKD-50, docs/specs/mkd-50-large-file-limit.md). Needs five times the size on the disk.
 #include "desk.hpp"
 
 #include <psapi.h>
@@ -76,35 +76,61 @@ uint64_t disk_free(const fs::path& at) { return fs::space(at).available; }
 
 // Whether the limit holds for this very process: as much again must be refused to it, but not to us.
 void expect_limit(HANDLE process, size_t limit) {
-  const auto more = [&](HANDLE h) {
+  const auto more = [&](HANDLE h) {  // 0, or why not
     void* const at = ::VirtualAllocEx(h, nullptr, limit, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    const DWORD error = at ? 0 : ::GetLastError();
     if (at) ::VirtualFreeEx(h, at, 0, MEM_RELEASE);
-    return at != nullptr;
+    return error;
   };
-  if (!more(::GetCurrentProcess())) fail("the computer has not that much memory left itself");
-  if (more(process) && !in_wine()) fail("the program could take more memory than the limit");
+  if (more(::GetCurrentProcess())) fail("the computer has not that much memory left itself");
+  const DWORD refused = more(process);
+  if (refused != ERROR_COMMITMENT_LIMIT && !in_wine())
+    fail(refused ? "the program cannot be asked for more memory: " + std::to_string(refused) : "the program could take more memory than the limit");
+}
+
+// At most that many bytes of it, and no half character.
+std::string cut(const std::string& s, size_t from, size_t most) {
+  size_t end = std::min(from + most, s.size());
+  while (end < s.size() && end > from && (static_cast<unsigned char>(s[end]) & 0xC0) == 0x80) --end;
+  return s.substr(from, end - from);
+}
+
+// Whether the draft of the program holds that character near its end: the whole document, then one record for each edit.
+bool draft_holds(const Desk& k, const std::string& text) {
+  std::error_code ec;
+  for (const auto& f : fs::directory_iterator(k.root() / L"test-local" / L"markdow" / L"recovery", ec))
+    if (f.path().extension() == L".mkdr") {
+      std::ifstream in(f.path(), std::ios::binary);
+      const auto size = fs::file_size(f.path(), ec);
+      if (ec || size < 4096) continue;
+      in.seekg(static_cast<std::streamoff>(size - 4096));
+      if (std::string{std::istreambuf_iterator<char>(in), {}}.find(text) != std::string::npos) return true;
+    }
+  return false;
 }
 
 // One process from beginning to end; reports what it used and which steps took long.
-void run(Desk& k, const char* name, const Steps& steps, uint64_t before, size_t limit) {
+void run(Desk& k, const char* name, const Steps& steps, uint64_t before, size_t limit, const std::string& drafted) {
   const auto p = k.self_test(L"a.txt", L"a.log", steps);
   expect_limit(p.h, limit);
   uint64_t least = disk_free(k.root());
   auto last = ::GetTickCount64();
   const auto start = last;
   size_t seen = 0;
+  bool kept = false;
   for (bool ended = false; !ended;) {
     ended = ::WaitForSingleObject(p.h, 100) == WAIT_OBJECT_0;
     least = std::min(least, disk_free(k.root()));
+    kept = kept || draft_holds(k, drafted);
     const auto log = k.log();
     const auto now = ::GetTickCount64();
     for (size_t end; (end = log.find('\n', seen)) != std::string::npos; seen = end + 1) {
       const auto line = log.substr(seen, end - seen);
-      if (!line.starts_with("ok ")) std::printf("     %s\n", line.substr(0, 200).c_str());
-      else if (now - last > 1000) std::printf("     %.1f s: %s\n", static_cast<double>(now - last) / 1000, line.substr(5, 60).c_str());
+      if (!line.starts_with("ok ")) std::printf("     %s\n", cut(line, 0, 200).c_str());
+      else if (now - last > 1000) std::printf("     %.1f s: %s\n", static_cast<double>(now - last) / 1000, cut(line, 5, 60).c_str());
       last = now;
     }
-    if (now - start > 1200000) fail(std::string(name) + ": no end after 20 minutes");
+    if (now - start > 180000) fail(std::string(name) + ": no end after 3 minutes");
   }
   DWORD rc = 1;
   ::GetExitCodeProcess(p.h, &rc);
@@ -114,6 +140,7 @@ void run(Desk& k, const char* name, const Steps& steps, uint64_t before, size_t 
   std::printf("     memory at most %llu MiB committed, %llu MiB resident; disk at most %llu MiB more than before\n",
               mib(memory.PeakPagefileUsage), mib(memory.PeakWorkingSetSize), mib(before > least ? before - least : 0));
   if (rc || count_lines(k.log(), "PASS: ") != 1) fail(std::string(name) + ": ended with " + std::to_string(rc));
+  if (!kept) fail(std::string(name) + ": the last edit was not in a draft meanwhile");
   std::printf("ok   %s, in %llu s\n", name, (::GetTickCount64() - start) / 1000);
 }
 
@@ -125,7 +152,8 @@ void check(const fs::path& exe, const fs::path& root, uint64_t size, size_t limi
   Desk k(exe, root / L"large", limit);
   const uint64_t before = disk_free(k.root());
   std::printf("     %llu MiB free on the disk\n", mib(before));
-  if (before < size * 4 + (1ull << 30)) fail("not enough room on the disk");
+  if (before < size * 5 + (1ull << 30)) fail("not enough room on the disk");
+  fs::create_directory(k.root() / L"test-local");  // in the place of %LOCALAPPDATA%, which is always there
   Edited original{sample, {}};
   original.save(k.docs() / L"large.md");
 
@@ -140,8 +168,8 @@ void check(const fs::path& exe, const fs::path& root, uint64_t size, size_t limi
        "key pgup", "key pgup",
        "key ctrl+end", "expect-line-column " + number(sample.lines + 1) + " 0", "expect-caret " + number(size + middle.size()), "type " + tail,
        "key ctrl+home", "expect-caret 0", "type " + head, "cmd undo", "expect-caret " + number(head.size() - 1), "cmd redo", "expect-caret " + number(head.size()), "expect-dirty 1",  // a space is undone by itself
-       "pause 6000",  // a draft is written meanwhile
-       "saveas " + k.doc("edited.md"), "expect-dirty 0"}, before, limit);
+       "pause 6000", "expect-no-message",  // a draft is written meanwhile
+       "saveas " + k.doc("edited.md"), "expect-dirty 0"}, before, limit, "首");
   original.compare(k.docs() / L"large.md", "the original");
   Edited edited{sample, {{0, head}, {sample.middle() * kLine, middle}, {size, tail}}};
   edited.compare(k.docs() / L"edited.md", "saved as");
@@ -149,11 +177,13 @@ void check(const fs::path& exe, const fs::path& root, uint64_t size, size_t limi
   const auto middle_line = sample.line(sample.middle());
   run(k, "open again, look, edit, save",
       {"start-recovery", "open " + k.doc("edited.md"), "goto " + place, "key shift+end", "expect-selection " + middle + middle_line.substr(0, middle_line.size() - 2),
-       "key ctrl+end", "key shift+home", "expect-selection " + tail, "goto " + number(sample.marked() + 1), "type " + again, "cmd save", "expect-dirty 0"}, before, limit);
+       "key ctrl+end", "key shift+home", "expect-selection " + tail, "goto " + number(sample.marked() + 1), "type " + again, "pause 6000", "expect-no-message", "cmd save", "expect-dirty 0"}, before, limit, "再");
   edited.inserts.insert(edited.inserts.end() - 1, {sample.marked() * kLine, again});
   edited.compare(k.docs() / L"edited.md", "saved");
+  original.compare(k.docs() / L"large.md", "the original at the end");
+  if (std::distance(fs::directory_iterator(k.docs()), fs::directory_iterator()) != 2) fail("there are other files beside the two documents");
 
-  if (k.peak_memory() > limit) fail("more memory than allowed");
+  if (!in_wine() && (!k.peak_memory() || k.peak_memory() > limit)) fail("more memory than allowed, or not known: " + number(k.peak_memory()));
   std::printf("     at most %llu of %llu MiB committed by one process\n", mib(k.peak_memory()), mib(limit));
 }
 }  // namespace
