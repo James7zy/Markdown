@@ -1089,6 +1089,9 @@ TEST(undo_steps_are_words_and_clauses) {
   CHECK(e.undo() && e.undo() && e.undo() && !e.dirty());
   type_all(e, "今天，天气🙂好。明天");
   CHECK(steps(e) == (Steps{"今天，天气🙂好。", "今天，", ""}));
+  Editor marks = open_text("");
+  type_all(marks, "他说：“好（对）”然后—再《书》走,x");
+  CHECK(steps(marks) == (Steps{"他说：“好（对）”然后—再《书》", "他说：“好（对）”然后—", "他说：“好（对）”", "他说：", ""}));
   Editor lead = open_text("");
   type_all(lead, "  x");
   CHECK(steps(lead) == (Steps{"  ", ""}));
@@ -1130,6 +1133,7 @@ TEST(undo_steps_end_where_something_else_happens) {
   };
   between([](Editor& e) { e.move_left(false), e.move_right(false); }, {"ab", ""});
   between([](Editor& e) { e.set_caret(2, false); }, {"ab", ""});
+  between([](Editor& e) { e.move_up(false), e.move_down(false); }, {"ab", ""});
   between([](Editor& e) { e.select_all(), e.set_caret(2, false); }, {"ab", ""});
   between([](Editor& e) { e.undo(), e.redo(); }, {"ab", ""});
   between([](Editor& e) { e.mark_saved(); }, {"ab", ""});

@@ -331,7 +331,8 @@ std::string Editor::normalise(std::string_view text) const {
 namespace {
 // After one of these the next word or clause starts.
 bool ends_word(std::string_view c) {
-  static constexpr std::string_view kMarks[] = {" ", "\t", "\u3000", "，", "。", "、", "；", "：", "！", "？", "…"};
+  static constexpr std::string_view kMarks[] = {" ", "\t", "\u3000", "，", "。", "、", "；", "：", "！", "？", "…", "—",
+                                                "”", "）", "》", "」", "』", "】"};
   return std::ranges::find(kMarks, c) != std::end(kMarks);
 }
 }  // namespace

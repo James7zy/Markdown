@@ -220,7 +220,7 @@ void statistics(Desk& k) {
         "expect-stats-fit 混合：CRLF 123,456,789，LF 123,456,789"});
   same(docs / L"bom.md", before);
   k.run("an empty document, unsaved text, undo", {"cmd stats", "await-stats", "expect-stats-panel 0|0|0|1|0|UTF-8|LF", "type 你好 word", none, "expect-stats-note 已变化",
-        "stats-button recount", "await-stats", "expect-stats-panel 2|1|7|1|11|UTF-8|LF", "cmd undo", none, "expect-text 你好 wor"});
+        "stats-button recount", "await-stats", "expect-stats-panel 2|1|7|1|11|UTF-8|LF", "cmd undo", none, "expect-text 你好 "});
   k.run("saving keeps the numbers", {"type ab", "cmd stats", "await-stats", "saveas " + k.doc("new.md"), "expect-stats-panel 0|1|2|1|2|UTF-8|LF", "expect-stats-note 统计完成"});
   k.run("reading mode: still the source", {bom, "reading", "cmd stats", "await-stats", of_bom, "expect-mode reading"});
   k.run("one panel only", {"type a", "cmd stats", "await-stats", "expect-panels 1", "cmd stats", "await-stats", "expect-panels 1", "expect-stats-panel 0|1|1|1|1|UTF-8|LF",

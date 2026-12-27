@@ -195,7 +195,7 @@ void check(const fs::path& exe, const fs::path& root, uint64_t size, size_t limi
        "find " + std::string(kMark), "expect-selection " + std::string(kMark), "expect-caret " + number(sample.marked() * kLine + sample.line(sample.marked()).find(kMark) + std::string(kMark).size() + middle.size()),
        "key pgup", "key pgup",
        "key ctrl+end", "expect-line-column " + number(sample.lines + 1) + " 0", "expect-caret " + number(size + middle.size()), "type " + tail,
-       "key ctrl+home", "expect-caret 0", "type " + head, "cmd undo", "expect-caret " + number(head.size() - 1), "cmd redo", "expect-caret " + number(head.size()), "expect-dirty 1",  // a space is undone by itself
+       "key ctrl+home", "expect-caret 0", "type " + head, "cmd undo", "expect-caret 0", "cmd redo", "expect-caret " + number(head.size()), "expect-dirty 1",
        k.done("1"), "expect-no-message",  // a draft is written meanwhile, in the background
        "saveas " + k.doc("edited.md"), "expect-dirty 0"}, before, limit, "首", L"1");
   original.compare(k.docs() / L"large.md", "the original");
