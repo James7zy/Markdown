@@ -5,6 +5,8 @@
 #include "editor/editor.hpp"
 #include "test.hpp"
 
+#include <random>
+
 using namespace markdow;
 
 namespace {
@@ -1052,4 +1054,169 @@ TEST(a_code_block_has_limits) {
   check_edit(&Editor::insert_code_block, "- a\n" + more + "b|", "- a\n" + more + "b\n" + more + "```\n" + more + "|\n" + more + "```");
   check_edit(&Editor::insert_code_block, "- a\n" + more + " b|", "- a\n" + more + " b\n```\n|\n```");
   check_edit(&Editor::insert_code_block, "- a\n" + blanks + "- b|", "- a\n" + blanks + "- b\n" + more + "```\n" + more + "|\n" + more + "```");
+}
+
+// ---- MKD-56: typed words and repeated deletes are one step -----------------------------------------
+
+namespace {
+void type_all(Editor& e, std::string_view text) {  // a character at a time, as the keyboard gives them
+  for (size_t i = 0; i < text.size();) {
+    size_t n = 1;
+    while (i + n < text.size() && (static_cast<unsigned char>(text[i + n]) & 0xC0) == 0x80) ++n;
+    CHECK(e.type(text.substr(i, n)) != EditResult::Rejected);
+    i += n;
+  }
+}
+// The texts that undo goes back through, the newest first; then redo must return the same way.
+std::vector<std::string> steps(Editor& e) {
+  std::vector<std::string> back{all(e)};
+  while (e.undo()) back.push_back(all(e));
+  for (size_t i = back.size() - 1; i-- > 0;) {
+    CHECK(e.redo());
+    CHECK_EQ(all(e), back[i]);
+  }
+  CHECK(!e.redo());
+  back.erase(back.begin());
+  return back;
+}
+using Steps = std::vector<std::string>;
+}  // namespace
+
+TEST(undo_steps_are_words_and_clauses) {
+  Editor e = open_text("");
+  type_all(e, "one two  three");
+  CHECK(steps(e) == (Steps{"one two  ", "one ", ""}));
+  CHECK(e.undo() && e.undo() && e.undo() && !e.dirty());
+  type_all(e, "今天，天气🙂好。明天");
+  CHECK(steps(e) == (Steps{"今天，天气🙂好。", "今天，", ""}));
+  Editor lead = open_text("");
+  type_all(lead, "  x");
+  CHECK(steps(lead) == (Steps{"  ", ""}));
+}
+
+TEST(undo_steps_of_repeated_deletes) {
+  Editor e = open_text("abc 🙂def");
+  e.move_doc_end(false);
+  for (int i = 0; i < 5; ++i) CHECK(e.backspace() == EditResult::Ok);
+  CHECK_EQ(all(e), "abc");
+  CHECK(e.undo());
+  CHECK_EQ(all(e), "abc 🙂def");
+  CHECK_EQ(e.caret(), 11u);
+  CHECK(!e.undo());
+  CHECK(e.redo());
+  CHECK_EQ(e.caret(), 3u);
+  CHECK(e.undo());
+  e.move_doc_start(false);
+  for (int i = 0; i < 4; ++i) CHECK(e.delete_forward() == EditResult::Ok);
+  CHECK(e.backspace() == EditResult::NoChange);
+  CHECK(e.delete_forward() == EditResult::Ok);
+  CHECK(steps(e) == (Steps{"abc 🙂def"}));
+  Editor both = open_text("abcd");
+  both.set_caret(2, false);
+  both.backspace();
+  both.delete_forward();
+  type_all(both, "x");
+  both.backspace();
+  CHECK(steps(both) == (Steps{"axd", "ad", "acd", "abcd"}));
+}
+
+TEST(undo_steps_end_where_something_else_happens) {
+  const auto between = [](auto&& act, Steps want) {
+    Editor e = open_text("");
+    type_all(e, "ab");
+    act(e);
+    type_all(e, "cd");
+    CHECK(steps(e) == want);
+  };
+  between([](Editor& e) { e.move_left(false), e.move_right(false); }, {"ab", ""});
+  between([](Editor& e) { e.set_caret(2, false); }, {"ab", ""});
+  between([](Editor& e) { e.select_all(), e.set_caret(2, false); }, {"ab", ""});
+  between([](Editor& e) { e.undo(), e.redo(); }, {"ab", ""});
+  between([](Editor& e) { e.mark_saved(); }, {"ab", ""});
+  between([](Editor& e) { e.insert("P"); }, {"abP", "ab", ""});
+  between([](Editor& e) { e.newline(); }, {"ab\n", "ab", ""});
+  between([](Editor& e) { e.newline_continued(); }, {"ab\n", "ab", ""});
+  between([](Editor& e) { e.tab(); }, {"ab\t", "ab", ""});
+  between([](Editor& e) { e.type("("); }, {"ab()", "ab", ""});
+  between([](Editor& e) { e.type("("), e.type(")"); }, {"ab()", "ab", ""});
+  between([](Editor& e) { e.type("("), e.backspace_pair(); }, {"ab", "ab()", "ab", ""});
+  between([](Editor& e) { e.find("a", true, true), e.set_caret(2, false); }, {"ab", ""});
+}
+
+TEST(undo_steps_start_with_the_replaced_selection) {
+  Editor e = open_marked(marked("a<bc|d"));
+  type_all(e, "xy z");
+  CHECK(e.undo());
+  check_state(e, marked("axy |d"));
+  CHECK(e.undo());
+  check_state(e, marked("a<bc|d"));
+  CHECK(!e.dirty());
+  CHECK(e.redo());
+  check_state(e, marked("axy |d"));
+}
+
+TEST(undo_steps_keep_the_saved_text_reachable) {
+  Editor e = open_text("");
+  type_all(e, "ab");
+  e.mark_saved();
+  type_all(e, "cd");
+  CHECK(e.undo());
+  CHECK_EQ(all(e), "ab");
+  CHECK(!e.dirty());
+  CHECK(e.undo());
+  CHECK(e.dirty());
+  CHECK(e.redo());
+  CHECK(!e.dirty());
+  e.backspace();
+  e.mark_saved();
+  e.backspace();
+  CHECK(e.undo());
+  CHECK(!e.dirty());
+}
+
+TEST(undo_steps_report_one_span) {  // what the draft, the colours and the counts follow
+  std::mt19937 random(56);
+  for (int round = 0; round < 200; ++round) {
+    Editor e = open_text("start 正文 (x)\r\nline");
+    const std::string first = all(e);
+    std::string before = first;
+    uint64_t revision = e.revision();
+    for (int i = 0; i < 80; ++i) {
+      const auto pick = random() % 14;
+      bool moved = false;
+      EditResult result = EditResult::NoChange;
+      switch (pick) {
+        case 0: e.set_caret(random() % (e.buffer().size() + 1), random() % 3 == 0); break;
+        case 1: e.move_left(false); break;
+        case 2: moved = e.undo(); break;
+        case 3: moved = e.redo(); break;
+        case 4: result = e.insert("贴 p"); break;
+        case 5: result = e.newline(); break;
+        case 6: case 7: result = e.backspace(); break;
+        case 8: result = e.delete_forward(); break;
+        case 9: result = e.type(" "); break;
+        case 10: result = e.type("，"); break;
+        case 11: result = e.type("("); break;
+        default: result = e.type(random() % 2 ? "k" : "字"); break;
+      }
+      const std::string now = all(e);
+      if (moved || result == EditResult::Ok) {
+        CHECK_EQ(e.revision(), revision + 1);
+        const auto span = *e.last_edit();
+        CHECK_EQ(before.substr(0, span.start) + now.substr(span.start, span.inserted) + before.substr(span.start + span.removed), now);
+        CHECK(e.dirty() || now == first);
+      } else {
+        CHECK_EQ(now, before);
+      }
+      before = now;
+      revision = e.revision();
+    }
+    const std::string last = all(e);
+    int back = 0;
+    while (e.undo()) ++back;
+    CHECK_EQ(all(e), first);
+    CHECK(!e.dirty());
+    while (back-- > 0) CHECK(e.redo());
+    CHECK_EQ(all(e), last);
+  }
 }

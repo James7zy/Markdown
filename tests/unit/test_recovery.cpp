@@ -106,6 +106,28 @@ TEST(recovery_checkpoint_and_incremental_edits_match_every_revision) {
   check_log(store, e, {});
 }
 
+TEST(recovery_follows_an_undo_of_several_edits_as_one) {
+  auto e = make_editor();
+  RecoveryJournal journal(e);
+  MemoryStore store;
+  CHECK_EQ(journal.sync(named, std::ref(store)), JournalResult::Checkpoint);
+  const auto follow = [&](bool done) {
+    CHECK(done);
+    CHECK_EQ(journal.sync(named, std::ref(store)), JournalResult::Delta);
+    check_log(store, e, named);
+  };
+  for (const char* c : {"字", "a", "🙂", "b"}) follow(e.type(c) == EditResult::Ok);
+  follow(e.undo());
+  CHECK_EQ(text(e), "");
+  follow(e.redo());
+  CHECK_EQ(text(e), "字a🙂b");
+  for (int i = 0; i < 3; ++i) follow(e.backspace() == EditResult::Ok);
+  follow(e.undo());
+  CHECK_EQ(text(e), "字a🙂b");
+  follow(e.redo());
+  CHECK_EQ(text(e), "字");
+}
+
 TEST(recovery_every_partial_record_and_bit_flip_stops_at_last_good_prefix) {
   auto e = make_editor();
   RecoveryJournal journal(e);
