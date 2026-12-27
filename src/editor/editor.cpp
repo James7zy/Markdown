@@ -4,12 +4,15 @@
 #include <new>
 
 #include "buffer/utf8.hpp"
+#include "editor/graphemes.hpp"
 #include "editor/recovery.hpp"
 #include "editor/literal_search.hpp"
 
 namespace markdow {
 
 namespace {
+
+constexpr uint64_t kClusterReach = 1024;  // bytes looked at for one character, see graphemes.hpp
 
 bool is_continuation(char c) { return (static_cast<unsigned char>(c) & 0xC0) == 0x80; }
 bool is_word(char c) {
@@ -117,26 +120,39 @@ bool Editor::is_current(const DocumentSnapshot& view, std::optional<platform::Fi
 
 // ---- positions -------------------------------------------------------------------------------
 
+// Clusters are found from a place where one surely starts: before an ASCII character, or as far back as we look.
 uint64_t Editor::prev_char(uint64_t pos) const {
   if (pos <= content_start_) return content_start_;
-  const uint64_t from = pos >= 4 ? pos - 4 : 0;
+  const auto ascii = [](char c) { return static_cast<unsigned char>(c) < 0x80; };
+  const uint64_t near = std::max(content_start_, pos >= 2 ? pos - 2 : 0);
+  if (const std::string s = buf_->read(near, pos); s.size() == 2 && ascii(s[0]) && ascii(s[1])) return s == "\r\n" ? pos - 2 : pos - 1;
+  uint64_t from = std::max(content_start_, pos > kClusterReach ? pos - kClusterReach : 0);
   const std::string s = buf_->read(from, pos);
-  uint64_t i = s.size() - 1;
-  while (i > 0 && is_continuation(s[i])) --i;
-  uint64_t p = from + i;
-  if (s[i] == '\n' && i > 0 && s[i - 1] == '\r') --p;  // "\r\n" is one step
-  else if (s[i] == '\n' && i == 0 && from > 0 && buf_->read(from - 1, from) == "\r") --p;
-  return p;
+  size_t safe = 0;
+  while (safe < s.size() && is_continuation(s[safe])) ++safe;
+  for (size_t i = s.size() - 1; i > safe; --i) {
+    if (!ascii(s[i]) || s[i] == '\n' || !ascii(s[i - 1])) continue;  // two in a row: no mark is between them
+    safe = i;
+    break;
+  }
+  return from + safe + last_grapheme(std::string_view(s).substr(safe));
 }
 
 uint64_t Editor::next_char(uint64_t pos) const {
   const uint64_t size = buf_->size();
   if (pos >= size) return size;
-  const std::string s = buf_->read(pos, std::min(size, pos + 4));
-  uint64_t i = 1;
-  while (i < s.size() && is_continuation(s[i])) ++i;
-  if (s[0] == '\r' && s.size() > 1 && s[1] == '\n') i = 2;
-  return pos + i;
+  const std::string near = buf_->read(pos, std::min(size, pos + 2));
+  if (near.size() == 2 && static_cast<unsigned char>(near[0]) < 0x80 && static_cast<unsigned char>(near[1]) < 0x80) return pos + (near == "\r\n" ? 2 : 1);
+  for (uint64_t reach = 64;; reach = kClusterReach) {
+    const std::string s = buf_->read(pos, std::min(size, pos + reach));
+    const size_t end = grapheme_end(s);
+    if (end + 4 <= s.size() || pos + s.size() == size) return pos + end;  // not cut off by our own limit
+    if (reach == kClusterReach) {
+      size_t cut = std::min(end, s.size());
+      while (cut > 1 && is_continuation(buf_->read(pos + cut, pos + cut + 1)[0])) --cut;
+      return pos + cut;
+    }
+  }
 }
 
 uint64_t Editor::line_content_end(uint64_t line) const {
@@ -241,7 +257,9 @@ void Editor::move_lines(int64_t delta, bool select) {
     preferred_column_ = column_of(caret_);
     column_valid_ = true;
   }
-  place(offset_at_column(target, preferred_column_), select, /*keep_column=*/true);
+  uint64_t at = offset_at_column(target, preferred_column_);
+  if (at < line_content_end(target)) at = prev_char(next_char(at));  // not inside a character
+  place(at, select, /*keep_column=*/true);
 }
 
 void Editor::move_line_start(bool select) { place(*buf_->line_start(caret_line()), select); }
@@ -564,7 +582,12 @@ EditResult Editor::indent(bool more) {
 EditResult Editor::backspace() {
   if (has_selection()) return replace(sel_start(), sel_end(), "");
   if (caret_ == content_start_) return EditResult::NoChange;
-  return replace(prev_char(caret_), caret_, "");
+  uint64_t start = prev_char(caret_);
+  if (const std::string s = buf_->read(start, caret_); !deleted_whole(s)) {  // of a letter with marks, the last mark
+    start = caret_ - 1;
+    while (start > content_start_ && is_continuation(s[start - (caret_ - s.size())])) --start;
+  }
+  return replace(start, caret_, "");
 }
 
 EditResult Editor::delete_forward() {

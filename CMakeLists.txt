@@ -29,6 +29,7 @@ add_library(markdow_editor STATIC
   src/editor/literal_search.cpp
   src/editor/document_source.cpp
   src/editor/editor.cpp
+  src/editor/graphemes.cpp
   src/editor/recovery.cpp
   src/editor/image_store.cpp
   src/editor/line_text.cpp
@@ -131,6 +132,7 @@ add_executable(markdow-unit
   tests/unit/test_line_text.cpp
   tests/unit/test_place.cpp
   tests/unit/test_text_stats.cpp
+  tests/unit/test_graphemes.cpp
   tests/unit/test_image_store.cpp
   tests/unit/test_save.cpp)
 if(WIN32)
