@@ -336,9 +336,43 @@ std::shared_ptr<const ByteSource> DraftFile::open_record(const std::string& path
   return source;
 }
 
-std::wstring win32::user_path(const std::wstring&) { return {}; }
+std::wstring win32::user_path(const std::wstring& final) {
+  if (!final.starts_with(L"\\\\?\\") || final.size() < 8 || final[5] != L':' || final[6] != L'\\' || final[7] == L'$') return {};
+  const auto plain = final.substr(4);
+  return full_path(plain) == plain ? plain : final;  // "a." is there only with the prefix
+}
 
-std::wstring win32::moved_to(const std::string&, const FileVersion&) { return {}; }
+std::wstring win32::moved_to(const std::string& path, const FileVersion& known) {
+  if (known.state != FileState::Present || invalid_target(path)) return {};
+  const auto gone = [](const std::wstring& name) {
+    if (::GetFileAttributesW(name.c_str()) != INVALID_FILE_ATTRIBUTES) return false;
+    const DWORD error = ::GetLastError();
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+  };
+  auto above = to_win_path(path);
+  if (!gone(above)) return {};
+  // Any folder of the volume would do for Windows. Wine looks only below this one: the nearest that is left.
+  do {
+    if (above.ends_with(L'\\')) above.pop_back();
+    above = parent_of(above);
+  } while (!above.empty() && gone(above));
+  constexpr DWORD kShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+  const HANDLE folder = ::CreateFileW(above.c_str(), 0, kShareAll, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  if (folder == INVALID_HANDLE_VALUE) return {};
+  FILE_ID_DESCRIPTOR id{};
+  id.dwSize = sizeof id;
+  id.Type = FileIdType;
+  id.FileId.QuadPart = static_cast<LONGLONG>(known.file);
+  const HANDLE file = ::OpenFileById(folder, &id, FILE_READ_ATTRIBUTES, kShareAll, nullptr, 0);
+  ::CloseHandle(folder);
+  if (file == INVALID_HANDLE_VALUE) return {};
+  std::wstring name(32768, L'\0');
+  const DWORD n = ::GetFinalPathNameByHandleW(file, name.data(), static_cast<DWORD>(name.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+  ::CloseHandle(file);
+  name.resize(n < name.size() ? n : 0);
+  name = user_path(name);
+  return !name.empty() && known.matches(file_version(from_utf16(name))) ? name : std::wstring();
+}
 
 FileVersion file_version(const std::string& path) {
   if (invalid_target(path)) return {};

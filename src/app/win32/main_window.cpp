@@ -1712,6 +1712,19 @@ bool MainWindow::resolve_change(const platform::FileVersion& disk, bool saving) 
       return load(path_) && !opening_;  // A queued reload cannot authorize dropping the old document.
     if (!saving) return false;
   }
+  if (const auto moved = disk.state == platform::FileState::Present ? std::wstring() : platform::win32::moved_to(to_utf8(path_), saved_disk_);
+      !moved.empty()) {
+    if (message(L"原文件已改名或移动。是否改用新的位置？\n" + moved, MB_YESNO | MB_ICONQUESTION) == IDYES) {
+      path_ = moved;
+      notified_disk_.reset();
+      update_title();
+      if (saving) return save();
+      draft_revision_ = 0;  // the draft names the file
+      sync_draft();
+      return false;
+    }
+    if (!saving) return false;
+  }
   const wchar_t* why = disk.state == platform::FileState::Missing ? L"原文件已删除或移走。"
                        : disk.state == platform::FileState::Unavailable ? L"无法核对原文件。"
                        : editor_->dirty() ? L"当前文档和磁盘文件都已修改。"
