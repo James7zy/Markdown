@@ -937,12 +937,22 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
         if (y > rc.bottom - static_cast<int>(view_.line_height_px() * 2)) view_.scroll_rows(1);
         const float x = static_cast<float>(GET_X_LPARAM(l)) * 96.0f / view_.dpi(), left = view_.text_left();
         if ((x < left && drag_from_text_) || x > left + view_.text_width()) view_.scroll_columns(x < left ? -2 : 2);
-        const uint64_t off = view_.offset_at_point(GET_X_LPARAM(l), y);
+        uint64_t off = view_.offset_at_point(GET_X_LPARAM(l), y);
         if (drag_word_) {
-          const auto [from, to] = *drag_word_;
-          const auto word = off < from || off > to ? word_at(off) : *drag_word_;
-          displayed().set_caret(off < from ? to : from, false);
-          displayed().set_caret(off < from ? word.first : off == word.first ? off : std::max(to, word.second), true);
+          auto [from, to] = *drag_word_;
+          if (off <= from && view_.row_end() == off) {  // the last word of the row above
+            displayed().set_caret(off, false);
+            displayed().move_left(false);
+            off = displayed().caret();
+          }
+          if (off < from) {
+            from = std::exchange(to, word_at(off).first);
+          } else if (off > to) {
+            const auto word = word_at(off);
+            to = off == word.first ? off : word.second;
+          }
+          displayed().set_caret(from, false);
+          displayed().set_caret(to, true);
         } else {
           displayed().set_caret(off, true);
         }
@@ -3426,17 +3436,20 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       }
       ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, MAKELPARAM(p.x, y));
     } else if (cmd == "word-drag") {  // "A|B|...": a double click inside the first A, then the pointer moves to each of the others
+      // "<A" means the left edge of A, ".A" a single click.
       const std::string shown = displayed().buffer().read(0, displayed().buffer().size());
       std::istringstream in(arg);
       bool first = true;
       for (std::string text; std::getline(in, text, '|');) {
+        const char kind = text[0];
+        if (kind == '<' || kind == '.') text.erase(0, 1);
         const auto at = shown.find(text);
         if (at == std::string::npos) {
           fail("text not shown");
           break;
         }
         const auto anchor = displayed().anchor(), caret = displayed().caret();
-        displayed().set_caret(at + 1, false);
+        displayed().set_caret(kind == '<' ? at : at + 1, false);
         view_.reset_preferred_x();
         ::InvalidateRect(hwnd_, nullptr, FALSE);
         ::UpdateWindow(hwnd_);
@@ -3444,7 +3457,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         displayed().set_caret(anchor, false);
         displayed().set_caret(caret, true);
         const LPARAM where = MAKELPARAM(p.x + 1, p.y + static_cast<int>(view_.line_height_px() / 2));
-        if (first)
+        if (first && kind == '.') ::SendMessageW(hwnd_, WM_LBUTTONDOWN, MK_LBUTTON, where);
+        else if (first)
           for (const UINT m : {WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK}) ::SendMessageW(hwnd_, m, m == WM_LBUTTONUP ? 0 : MK_LBUTTON, where);
         ::SendMessageW(hwnd_, WM_MOUSEMOVE, MK_LBUTTON, where);
         first = false;

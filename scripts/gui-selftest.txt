@@ -1906,8 +1906,25 @@ word-drag three|one
 expect-selection one three 
 word-drag three|seven|one|hree
 expect-selection three 
+word-drag <three
+expect-selection three 
+word-drag three|<three
+expect-selection three 
+word-drag three|<seven
+expect-selection three five 
+word-drag <one|one
+expect-selection one 
+word-drag three|seven|<five
+expect-selection three 
+word-drag .three|seven
+expect-selection hree five s
 word-drag 正文|three
 expect-selection three five seven\n中文，正文 
+answer no
+new
+type one\n  two
+word-drag <  two
+expect-selection   
 answer no
 new
 type **one** three five
