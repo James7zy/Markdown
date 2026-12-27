@@ -15,3 +15,5 @@ s/^expect-figure-box 450 225$/expect-figure-box 495 247/
 s/^click-at 317 11$/click-at 291 11/
 # Wine 9 widens only the first of two such characters, and draws a heart in one column
 s/| カナ文字 | 333 |/| English, カナ and 한글 ❤️⚠️ x | 333 |/
+# Steps for the hit test of DirectWrite, a stub in Wine 9
+s/^# on Windows: //

@@ -3836,6 +3836,26 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (HIMC imc = ::ImmGetContext(hwnd_)) ::ImmGetCandidateWindow(imc, 0, &list), ::ImmReleaseContext(hwnd_, imc);
       if (list.ptCurrentPos.x != form.ptCurrentPos.x || std::abs(static_cast<float>(list.ptCurrentPos.y - form.ptCurrentPos.y) - view_.natural_height_px()) > 1.5f)
         fail("the candidates are at " + std::to_string(list.ptCurrentPos.x) + " " + std::to_string(list.ptCurrentPos.y) + " px");
+    } else if (cmd == "expect-caret-steps") {  // Right goes through the line in that many visible steps, and a click at each leads there
+      Editor& e = displayed();
+      e.move_line_start(false);
+      const auto line = e.caret_line();
+      size_t steps = 0;
+      for (POINT last{-1, -1};; ++steps) {
+        ::InvalidateRect(hwnd_, nullptr, FALSE);
+        ::UpdateWindow(hwnd_);
+        const auto at = e.caret();
+        const POINT q = view_.caret_point_px();
+        if (q.x == last.x && q.y == last.y) fail("the caret stays at " + std::to_string(q.x) + " px before byte " + std::to_string(at));
+        last = q;
+        // Where the direction changes, two places in the text share one on the screen: a little to either side tells them apart.
+        const int middle = q.y + static_cast<int>(view_.natural_height_px() / 2);
+        if (std::ranges::none_of(std::array{0, -2, 2}, [&](int dx) { return view_.offset_at_point(q.x + dx, middle) == at; }))
+          fail("a click at byte " + std::to_string(at) + " leads to " + std::to_string(view_.offset_at_point(q.x, middle)));
+        e.move_right(false);
+        if (e.caret() == at || e.caret_line() != line) break;
+      }
+      if (steps != std::stoull(arg)) fail("there are " + std::to_string(steps));
     } else if (cmd == "click-at") {  // "X Y" in DIPs, whatever the view thinks is there
       std::istringstream in(arg);
       float x = 0, y = 0;

@@ -1705,6 +1705,61 @@ cmd wrap
 new
 # End MKD-90
 
+# MKD-27: one step for what is drawn as one character, and a click where the caret stands leads back there. The hit test of
+# Wine is a stub, so the steps are only taken on Windows (gui-selftest-windows.sed).
+answer no
+new
+type abc 中文
+# on Windows: expect-caret-steps 6
+answer no
+new
+type a👨‍👩‍👧b👍🏽c
+# on Windows: expect-caret-steps 5
+answer no
+new
+type a🇨🇳b1️⃣c❤️
+# on Windows: expect-caret-steps 6
+answer no
+new
+type aébậ
+# on Windows: expect-caret-steps 4
+answer no
+new
+type aक्षिbกำ
+# on Windows: expect-caret-steps 4
+answer no
+new
+type abc שלום def
+# on Windows: expect-caret-steps 12
+answer no
+new
+type abc سلام def
+# on Windows: expect-caret-steps 12
+answer no
+new
+type a👨‍👩‍👧b
+key left
+key left
+expect-caret 1
+key shift+right
+expect-selection 👨‍👩‍👧
+key right
+key back
+expect-text ab
+cmd undo
+key home
+key right
+key delete
+expect-text ab
+answer no
+new
+type é
+key back
+expect-text e
+answer no
+new
+# End MKD-27
+
 # MKD-87 rows higher than the font's own: headings on Windows, Chinese text in a Latin font everywhere
 answer no
 new
