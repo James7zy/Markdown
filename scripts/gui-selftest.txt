@@ -1904,6 +1904,8 @@ word-drag seven
 expect-selection seven
 word-drag three|one
 expect-selection one three 
+key shift+right
+expect-selection ne three 
 word-drag three|seven|one|hree
 expect-selection three 
 word-drag <three

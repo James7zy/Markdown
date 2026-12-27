@@ -3510,6 +3510,10 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         ::SendMessageW(hwnd_, WM_LBUTTONDBLCLK, MK_LBUTTON, MAKELPARAM(right, static_cast<int>((r + 0.5f) * pitch)));
         mouse(WM_LBUTTONUP, right, r);
         if (!e.has_selection() || e.sel_start() >= next || e.sel_end() <= from) fail("a double click selects " + std::to_string(e.sel_start()) + "-" + std::to_string(e.sel_end()) + where + std::to_string(r));
+        ::SendMessageW(hwnd_, WM_LBUTTONDBLCLK, MK_LBUTTON, MAKELPARAM(left, static_cast<int>((r + 1.5f) * pitch)));
+        mouse(WM_MOUSEMOVE, right, r);
+        mouse(WM_LBUTTONUP, right, r);
+        if (e.sel_start() >= next || e.sel_end() <= next) fail("a drag by words up from the next row selects " + std::to_string(e.sel_start()) + "-" + std::to_string(e.sel_end()) + where + std::to_string(r));
       }
       for (int start = 0; start + 1 < rows; ++start) {
         mouse(WM_LBUTTONDOWN, right, start);
