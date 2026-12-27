@@ -91,7 +91,9 @@ class Editor {
   void move_doc_end(bool select) { set_caret(buf_->size(), select); }
   void select_all();
 
-  EditResult insert(std::string_view text);
+  EditResult insert(std::string_view text);  // an undo step of its own
+  // One character typed or from an input method: words, with the blanks after them, are one undo step (MKD-56).
+  EditResult insert_typed(std::string_view character);
   // One character from the keyboard: brackets and quotes come in pairs (MKD-75). NoChange: only the caret moved.
   EditResult type(std::string_view character);
   EditResult newline();
@@ -106,7 +108,7 @@ class Editor {
   EditResult delete_forward();
   std::string selected_text() const;
   EditResult cut(std::string* out);
-  bool undo();
+  bool undo();  // a whole step; last_edit() then spans all of it
   bool redo();
 
   bool find(std::string_view needle, bool match_case, bool forward);
@@ -121,6 +123,7 @@ class Editor {
   bool dirty() const { return version_ != saved_version_; }
   void mark_saved() {
     saved_version_ = version_;
+    run_ = Run::None;  // so that undo stops here
     last_edit_.reset();
     ++revision_;  // Save As can change the disk binding without changing any text.
   }
@@ -139,10 +142,16 @@ class Editor {
     uint64_t inserted_len;
     uint64_t version_before;
     Selection before, after;  // what undo and redo give back
+    bool joined = false;      // goes on with the step of the change before it
   };
 
   std::string normalise(std::string_view text) const;
+  // What the last change was, if the next one can still join its step. Everything that moves the caret ends it.
+  enum class Run { None, Word, Gap, Back, Forward };
   void record_change(EditSpan span, uint64_t caret);
+  void join(Run was, Run now);  // the last change with the one before it, after was; the step goes on as now
+  EditResult erase(uint64_t start, uint64_t end, Run run);
+  void span_of(const Change& c, bool undone);  // adds it to last_edit_
   EditResult indent(bool more);
   std::pair<uint64_t, uint64_t> selected_lines() const;  // first and last
   bool in_list(uint64_t line, size_t columns) const;     // is that indentation the one of a list item above?
@@ -169,6 +178,7 @@ class Editor {
   uint64_t preferred_column_ = 0;  // characters; computed lazily on the first vertical move
   bool column_valid_ = false;
   LineEnding eol_ = LineEnding::Lf;
+  Run run_ = Run::None;
   std::vector<Change> undo_;
   std::vector<Change> redo_;  // version_before: the version the redo restores
   std::weak_ptr<const ByteSource> active_snapshot_;

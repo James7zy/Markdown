@@ -60,6 +60,7 @@ void Editor::reset_state(LineEnding eol) {
   std::vector<Change>().swap(undo_);
   std::vector<Change>().swap(redo_);
   version_ = saved_version_ = 0;
+  run_ = Run::None;
   last_edit_.reset();
   ++revision_;
 }
@@ -200,6 +201,7 @@ void Editor::place(uint64_t offset, bool select, bool keep_column) {
   caret_ = std::max(content_start_, offset);
   if (!select) anchor_ = caret_;
   if (!keep_column) column_valid_ = false;
+  run_ = Run::None;
 }
 
 void Editor::set_caret(uint64_t offset, bool select) {
@@ -275,9 +277,7 @@ void Editor::move_line_start(bool select) { place(*buf_->line_start(caret_line()
 void Editor::move_line_end(bool select) { place(line_content_end(caret_line()), select); }
 
 void Editor::select_all() {
-  anchor_ = content_start_;
-  caret_ = buf_->size();
-  column_valid_ = false;
+  select({content_start_, buf_->size()});
 }
 
 // ---- editing ---------------------------------------------------------------------------------
@@ -301,10 +301,22 @@ void Editor::record_change(EditSpan span, uint64_t caret) {
   undo_.back().after = {anchor_, caret_};
 }
 
+void Editor::join(Run was, Run now) {
+  if (undo_.size() > 1) {
+    const Change& last = undo_[undo_.size() - 2];
+    Change& c = undo_.back();
+    const bool typed = now == Run::Word || now == Run::Gap;
+    if (typed) c.joined = !c.removed_len && c.start == last.start + last.inserted_len && (was == Run::Word || (was == Run::Gap && now == was));
+    else c.joined = was == now && (now == Run::Back ? c.start + c.removed_len : c.start) == last.start;
+  }
+  run_ = now;
+}
+
 void Editor::select(const Selection& s) {
   anchor_ = s.anchor;
   caret_ = s.caret;
   column_valid_ = false;
+  run_ = Run::None;
 }
 
 void Editor::select_after(const Selection& s) {
@@ -314,6 +326,28 @@ void Editor::select_after(const Selection& s) {
 
 std::string Editor::normalise(std::string_view text) const {
   return normalise_breaks(text, eol_ == LineEnding::CrLf ? "\r\n" : "\n");
+}
+
+namespace {
+// After one of these the next word or clause starts.
+bool ends_word(std::string_view c) {
+  static constexpr std::string_view kMarks[] = {" ", "\t", "\u3000", "，", "。", "、", "；", "：", "！", "？", "…"};
+  return std::ranges::find(kMarks, c) != std::end(kMarks);
+}
+}  // namespace
+
+EditResult Editor::insert_typed(std::string_view character) {
+  const Run was = run_;
+  const EditResult result = insert(character);
+  if (result == EditResult::Ok) join(was, ends_word(character) ? Run::Gap : Run::Word);
+  return result;
+}
+
+EditResult Editor::erase(uint64_t start, uint64_t end, Run run) {
+  const Run was = run_;
+  const EditResult result = replace(start, end, "");
+  if (result == EditResult::Ok) join(was, run);
+  return result;
 }
 
 EditResult Editor::insert(std::string_view text) {
@@ -343,12 +377,12 @@ char Editor::char_at(uint64_t pos) const {
 }
 
 EditResult Editor::type(std::string_view character) {
-  if (character.size() != 1) return insert(character);
+  if (character.size() != 1) return insert_typed(character);
   const char c = character[0];
   const char close = closing(c, has_selection());
   if (has_selection()) {
     const uint64_t from = sel_start(), to = sel_end();
-    if (!close || buf_->line_of(from) != buf_->line_of(to)) return insert(character);
+    if (!close || buf_->line_of(from) != buf_->line_of(to)) return insert_typed(character);
     if (to - from > kMaxPasteBytes) return EditResult::Rejected;
     const Selection inside{anchor_ + 1, caret_ + 1};
     const EditResult result = replace(from, to, c + buf_->read(from, to) + close);
@@ -363,7 +397,7 @@ EditResult Editor::type(std::string_view character) {
   }
   const bool room = !after || among(after, " \t\r\n)]}");
   const bool starts = close != c || !before || among(before, " \t\r\n([{");  // a quote, not at the end of a word
-  if (!close || !room || !starts || before == '\\') return insert(character);
+  if (!close || !room || !starts || before == '\\') return insert_typed(character);
   const uint64_t inside = caret_ + 1;
   const EditResult result = replace(caret_, caret_, std::string{c, close});
   if (result == EditResult::Ok) select_after({inside, inside});
@@ -596,13 +630,13 @@ EditResult Editor::backspace() {
     start = caret_ - 1;
     while (start > content_start_ && is_continuation(s[start - (caret_ - s.size())])) --start;
   }
-  return replace(start, caret_, "");
+  return erase(start, caret_, Run::Back);
 }
 
 EditResult Editor::delete_forward() {
   if (has_selection()) return replace(sel_start(), sel_end(), "");
   if (caret_ >= buf_->size()) return EditResult::NoChange;
-  return replace(caret_, next_char(caret_), "");
+  return erase(caret_, next_char(caret_), Run::Forward);
 }
 
 std::string Editor::selected_text() const { return buf_->read(sel_start(), sel_end()); }
@@ -613,29 +647,49 @@ EditResult Editor::cut(std::string* out) {
   return replace(sel_start(), sel_end(), "");
 }
 
+void Editor::span_of(const Change& c, bool undone) {
+  const uint64_t removed = undone ? c.inserted_len : c.removed_len, inserted = undone ? c.removed_len : c.inserted_len;
+  if (!last_edit_) {
+    last_edit_ = EditSpan{c.start, removed, inserted};
+    return;
+  }
+  // In the text between the two changes: from the first byte that either touched to the last one.
+  const EditSpan& e = *last_edit_;
+  const uint64_t start = std::min(e.start, c.start), end = std::max(e.start + e.inserted, c.start + removed);
+  last_edit_ = EditSpan{start, e.removed + (end - start - e.inserted), end - start - removed + inserted};
+}
+
 bool Editor::undo() {
-  if (undo_.empty() || buf_->undo() != EditStatus::Ok) return false;
-  const Change c = undo_.back();
-  undo_.pop_back();
-  redo_.push_back(c);
-  redo_.back().version_before = version_;
-  version_ = c.version_before;
+  if (undo_.empty()) return false;
+  last_edit_.reset();
+  for (bool more = true; more && buf_->undo() == EditStatus::Ok;) {
+    const Change c = undo_.back();
+    undo_.pop_back();
+    redo_.push_back(c);
+    redo_.back().version_before = version_;
+    version_ = c.version_before;
+    span_of(c, true);
+    select(c.before);
+    more = c.joined;
+  }
   ++revision_;
-  last_edit_ = EditSpan{c.start, c.inserted_len, c.removed_len};
-  select(c.before);
   return true;
 }
 
 bool Editor::redo() {
-  if (redo_.empty() || buf_->redo() != EditStatus::Ok) return false;
-  const Change c = redo_.back();
-  redo_.pop_back();
-  undo_.push_back(c);
-  undo_.back().version_before = version_;
-  version_ = c.version_before;
+  if (redo_.empty()) return false;
+  last_edit_.reset();
+  for (bool more = true; more && buf_->redo() == EditStatus::Ok;) {
+    const Change c = redo_.back();
+    redo_.pop_back();
+    undo_.push_back(c);
+    undo_.back().version_before = version_;
+    version_ = c.version_before;
+    span_of(c, false);
+    select(c.after);
+    more = !redo_.empty() && redo_.back().joined;
+  }
   ++revision_;
-  last_edit_ = EditSpan{c.start, c.removed_len, c.inserted_len};
-  select(c.after);
   return true;
 }
 
@@ -655,9 +709,7 @@ bool Editor::find(std::string_view needle, bool match_case, bool forward) {
 }
 
 void Editor::select_match(uint64_t at, uint64_t length) noexcept {
-  anchor_ = at;
-  caret_ = at + length;
-  column_valid_ = false;
+  select({at, at + length});
 }
 
 bool Editor::goto_line(uint64_t line1) {

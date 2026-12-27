@@ -1241,7 +1241,7 @@ void MainWindow::on_char(wchar_t ch, bool typed) {
   }
   high_surrogate_ = 0;
   const std::string text = encode_utf8(units);
-  const auto result = !typed         ? editor_->insert(text)
+  const auto result = !typed         ? editor_->insert_typed(text)
                       : ch != L'\t' ? editor_->type(text)
                       : key_down(VK_SHIFT) ? editor_->outdent()
                                            : editor_->tab();

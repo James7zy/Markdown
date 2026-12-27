@@ -77,7 +77,7 @@ key back
 key back
 expect-text # 标题\nHello 世界
 cmd undo
-expect-text # 标题\nHello 世界 
+expect-text # 标题\nHello 世界 😀
 cmd redo
 expect-text # 标题\nHello 世界
 # Selection, copy, cut, paste with CRLF normalised to the document's LF
@@ -1012,7 +1012,6 @@ await-reading
 expect-outline *新|概 述|  用法|    细节|  用法|（无标题）
 expect-caret 0
 expect-idle
-cmd undo
 cmd undo
 cmd undo
 cmd undo
@@ -2111,6 +2110,44 @@ expect-caret 10
 cmd undo
 new
 # End MKD-75a
+# MKD-56: typed words and clauses, and repeated deletes, are one undo step each
+new
+type one two
+cmd undo
+expect-text one 
+expect-caret 4
+cmd undo
+expect-text
+expect-title 未命名 - markdow
+cmd redo
+cmd redo
+expect-text one two
+ime 今天，天气
+type 好🙂
+cmd undo
+expect-text one two今天，
+cmd redo
+expect-text one two今天，天气好🙂
+key back
+key back
+key back
+expect-text one two今天，天
+cmd undo
+expect-text one two今天，天气好🙂
+saveas @DIR@/out/steps.md
+type ab
+cmd undo
+expect-text one two今天，天气好🙂
+expect-title steps.md - markdow
+cmd undo
+expect-title *steps.md - markdow
+key home
+key delete
+key delete
+cmd undo
+expect-text one two今天，
+new
+# End MKD-56 undo steps
 # MKD-75b: Tab and Shift+Tab indent, undo gives the selection back
 new
 type 甲
