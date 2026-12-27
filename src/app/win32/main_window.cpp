@@ -3110,7 +3110,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
   auto await_find = [&] {
     hold_messages = false;
     const auto start = ::GetTickCount64();
-    while (find_timer_ && ::GetTickCount64() - start < 10000) pump(10);
+    while (find_timer_ && ::GetTickCount64() - start < 120000) pump(10);  // a file of 2 GiB takes its time
     if (find_timer_) fail("find did not finish");
   };
   // Until no colours are due or being parsed; while a file opens they are put off.

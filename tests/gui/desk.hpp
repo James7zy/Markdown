@@ -115,7 +115,8 @@ class Clicked {
 // Everything that is started belongs to one job, with what it starts itself: only that is ever ended.
 class Desk {
  public:
-  Desk(fs::path exe, fs::path root) : exe_(std::move(exe)), root_(std::move(root)), docs_(root_ / L"文档") {
+  // No process gets more memory than that, if it is given; mapped files do not count.
+  Desk(fs::path exe, fs::path root, size_t most_memory = 0) : exe_(std::move(exe)), root_(std::move(root)), docs_(root_ / L"文档"), most_memory_(most_memory) {
     new_job();
     fs::create_directories(docs_);
   }
@@ -207,6 +208,10 @@ class Desk {
     JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info{};
     return ::QueryInformationJobObject(job_.h, JobObjectBasicAccountingInformation, &info, sizeof info, nullptr) ? static_cast<int>(info.ActiveProcesses) : -1;
   }
+  size_t peak_memory() const {  // of the process that had most
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
+    return ::QueryInformationJobObject(job_.h, JobObjectExtendedLimitInformation, &info, sizeof info, nullptr) ? info.PeakProcessMemoryUsed : 0;
+  }
   void end_last() { ::TerminateProcess(last_.h, 1); ::WaitForSingleObject(last_.h, 10000); }
   void close_others() {
     ::TerminateJobObject(job_.h, 1);
@@ -222,10 +227,12 @@ class Desk {
   void new_job() {
     job_ = Handle(::CreateJobObjectW(nullptr, nullptr));
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | (most_memory_ ? JOB_OBJECT_LIMIT_PROCESS_MEMORY : 0);
+    limits.ProcessMemoryLimit = most_memory_;
     if (!job_.h || !::SetInformationJobObject(job_.h, JobObjectExtendedLimitInformation, &limits, sizeof limits)) fail("no job object");
   }
   fs::path root_, docs_;
+  size_t most_memory_;
   Handle job_, first_, last_;
 };
 

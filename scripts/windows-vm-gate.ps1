@@ -59,6 +59,11 @@ try {
     $mine | Where-Object { Test-Path $_ } | Remove-Item -Recurse -Force
   }
   Say "rc markdow-starts $rc"
+  if (Test-Path "$work\bin\markdow-large.exe") {  # only with --large
+    $rc = Run "$work\bin\markdow-large.exe" @("`"$work\bin\markdow.exe`"", "`"$work`"") 400 "$work\markdow-large.log"
+    Copy-Item "$work\markdow-large.log", "$work\markdow-large.log.err" "$share\out"
+    Say "rc markdow-large $rc"
+  }
   # A start with the dark theme in front of black: the brightest of some points on the screen, from the start on (MKD-89).
   try {
     [IO.File]::WriteAllText("$work\dark.txt", "pause 1500`nquit`n"); [IO.File]::WriteAllText("$work\dark.log", '')

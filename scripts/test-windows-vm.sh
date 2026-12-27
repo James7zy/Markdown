@@ -4,6 +4,7 @@
 # "NOT RUN: ...", exit 2: the VM could not be used, which is no pass (docs/loop/README.md).
 # The host is reached over SSH, the VM through its libvirt keyboard and a folder the two share. Its user must be signed in
 # with the screen unlocked, and leave keyboard and mouse alone for the twelve minutes or so that this takes.
+# With --large also: a file of 2 GiB edited with 512 MiB of memory (MKD-50); two minutes more, 9 GB of its disk meanwhile.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 HOST=${MARKDOW_VM_HOST:-D}              # SSH alias of the VM's host
@@ -11,6 +12,8 @@ DOMAIN=${MARKDOW_VM_DOMAIN:-Win11}
 SHARE=${MARKDOW_VM_SHARE:-vm/share}     # the shared folder there, from the login folder
 DRIVE=${MARKDOW_VM_DRIVE:-z:}           # the same folder in Windows
 OUT=build-win/vm
+large=
+[[ ${1:-} != --large ]] || large=1
 fail() { echo "FAIL: $*"; exit 1; }
 not_run() { echo "NOT RUN: $*"; exit 2; }
 on_host() { timeout "${T:-30}" ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "$@"; }
@@ -24,7 +27,7 @@ work=$(mktemp -d)
 mine=
 trap 'rm -rf "$work"; [[ -z $mine ]] || on_host "rm -r $box"' EXIT
 mkdir -p "$work/bin" "$work/fx"
-cp build-win/markdow{,-unit,-replace-allocation,-source-runs-allocation,-starts}.exe "$work/bin/" || fail "a program is missing"
+cp build-win/markdow{,-unit,-replace-allocation,-source-runs-allocation,-starts${large:+,-large}}.exe "$work/bin/" || fail "a program is missing"
 bash scripts/gui-fixtures.sh "$work/fx" || fail "fixtures"
 while read -r rule; do  # a rule that no longer finds its line would hide a changed check
   [[ $(sed -n "$rule;t hit;b;:hit;p" scripts/gui-selftest.txt | wc -l) -gt 0 ]] || fail "gui-selftest-windows.sed: nothing matches $rule"
@@ -111,6 +114,10 @@ read -r brightest window <<< "${dark:-255 0}"
 tr -d '\r' < "$OUT/markdow-starts.log" | grep -v '^ok ' | sed 's/^/starts: /'
 unused=$(tr -d '\r' < "$OUT/markdow-starts.log" | sed -n 's/^NOT RUN: //p')
 [[ -n $unused ]] || { grep -q '^rc markdow-starts 0' "$OUT/result.txt" && grep -q '^PASS: ' "$OUT/markdow-starts.log"; } || { echo "the checks with several processes failed"; bad=1; }
+if [[ -n $large ]]; then
+  tr -d '\r' < "$OUT/markdow-large.log" | sed 's/^/large: /'
+  grep -q '^rc markdow-large 0' "$OUT/result.txt" && grep -q '^PASS: ' "$OUT/markdow-large.log" || { echo "the large file failed"; bad=1; }
+fi
 grep -q '^clean' "$OUT/result.txt" || { echo "files are left in the VM"; bad=1; }
 python3 - "$OUT/shots/line-spacing.png" <<'PY' || { echo "the selection has gaps between spaced rows"; bad=1; }  # everything is selected
 import sys

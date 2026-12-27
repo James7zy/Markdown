@@ -83,6 +83,10 @@ if(WIN32)
   target_include_directories(markdow-starts PRIVATE src ${CMAKE_BINARY_DIR}/generated)
   target_link_libraries(markdow-starts PRIVATE shell32 ole32 advapi32 user32)
   target_link_options(markdow-starts PRIVATE -municode)
+  # Edits a file of 2 GiB with 512 MiB of memory; needs 8 GB of disk, so it is no part of the gates (MKD-50).
+  add_executable(markdow-large tests/gui/large.cpp)
+  target_link_libraries(markdow-large PRIVATE shell32 ole32 user32)
+  target_link_options(markdow-large PRIVATE -municode)
 endif()
 
 # Neutral harness library (everything in benchmarks/buffer except main.cpp)
