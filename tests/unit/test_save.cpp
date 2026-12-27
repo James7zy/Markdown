@@ -9,6 +9,7 @@
 #include "platform/platform.hpp"
 #ifdef _WIN32
 #include <windows.h>
+#include <sddl.h>
 #include "platform/win32/win_path.hpp"
 #else
 #include <unistd.h>
@@ -204,6 +205,114 @@ TEST(save_over_a_read_only_file_fails_cleanly) {  // M1: Windows refuses to repl
   CHECK(slurp(d / "a.md") == "old");
   CHECK_EQ(entries(d), 1u);
   fs::permissions(d / "a.md", fs::perms::owner_write, fs::perm_options::add);
+}
+
+// MKD-44: what the old file has besides its text. Wine maps permissions to mode bits and has no streams: only real Windows can tell.
+bool in_wine() { return ::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr; }
+std::string sddl(const fs::path& p, SECURITY_INFORMATION what = DACL_SECURITY_INFORMATION) {
+  DWORD n = 0;
+  ::GetFileSecurityW(p.c_str(), what, nullptr, 0, &n);
+  std::vector<char> sd(n);
+  char* text = nullptr;
+  if (!n || !::GetFileSecurityW(p.c_str(), what, sd.data(), n, &n) ||
+      !::ConvertSecurityDescriptorToStringSecurityDescriptorA(sd.data(), SDDL_REVISION_1, what, &text, nullptr)) return "none";
+  const std::string s = text;
+  ::LocalFree(text);
+  return s;
+}
+bool allow(const fs::path& p, const std::string& text) {
+  PSECURITY_DESCRIPTOR sd = nullptr;
+  if (!::ConvertStringSecurityDescriptorToSecurityDescriptorA(text.c_str(), SDDL_REVISION_1, &sd, nullptr)) return false;
+  const bool ok = ::SetFileSecurityW(p.c_str(), DACL_SECURITY_INFORMATION, sd);
+  ::LocalFree(sd);
+  return ok;
+}
+std::string owner(const fs::path& p) { return sddl(p, OWNER_SECURITY_INFORMATION).substr(2); }
+platform::SaveResult save_text(const fs::path& p, const std::string& text) {
+  return platform::save_file(utf8(p), text.size(), from(text), platform::file_version(utf8(p)));
+}
+
+TEST(save_keeps_windows_permissions) {
+  if (in_wine()) return;
+  const fs::path d = fresh_dir("acl"), a = d / L"私有.md";
+  put(a, "old");
+  const std::string me = owner(a), inherited = sddl(a);
+  for (const std::string& access : {"D:PAI(A;;FA;;;" + me + ")", "D:P(A;;FA;;;" + me + ")(A;;FR;;;BG)", "D:(A;;FR;;;BG)" + inherited.substr(inherited.find('('))}) {
+    CHECK(allow(a, access));
+    const std::string before = sddl(a);
+    CHECK(before != inherited);
+    CHECK(save_text(a, "new").error == platform::SaveError::None);
+    CHECK_EQ(sddl(a), before);
+    CHECK(slurp(a) == "new");
+  }
+  // Not even while it is being written is the copy more open than the file.
+  CHECK(allow(a, "D:P(A;;FA;;;" + me + ")"));
+  std::string during;
+  const std::string text = "text";
+  CHECK(platform::save_file(utf8(a), text.size(), [&](uint64_t, std::span<char> out) {
+    for (const auto& e : fs::directory_iterator(d))
+      if (e.path() != a) during = sddl(e.path());
+    std::copy_n(text.data(), out.size(), out.data());
+    return true;
+  }).error == platform::SaveError::None);
+  CHECK_EQ(during, sddl(a));
+  // One that is moved here keeps what it had: nothing is worked out anew from this folder.
+  put(d / "plain.md", "old");
+  const std::string plain = sddl(d / "plain.md");
+  CHECK(save_text(d / "plain.md", "new").error == platform::SaveError::None);
+  CHECK_EQ(sddl(d / "plain.md"), plain);
+  CHECK_EQ(entries(d), 2u);
+}
+
+TEST(save_refuses_a_file_that_may_not_be_written) {
+  if (in_wine()) return;
+  const fs::path d = fresh_dir("denied"), a = d / "a.md";
+  put(a, "old");
+  const std::string me = owner(a), access = "D:P(A;;0x1600a9;;;" + me + ")";  // read, and change permissions
+  CHECK(allow(a, access));
+  const std::string before = sddl(a);
+  const auto r = save_text(a, "new");
+  CHECK(r.error == platform::SaveError::Replace);
+  CHECK(r.detail.find("权限") != std::string::npos);
+  CHECK(slurp(a) == "old");
+  CHECK_EQ(sddl(a), before);
+  CHECK_EQ(entries(d), 1u);
+  // It may be written, but neither it nor anything in the folder may be deleted: no copy stays behind.
+  CHECK(allow(a, "D:P(A;;0x1601bf;;;" + me + ")"));
+  CHECK(allow(d, "D:P(A;OICI;0x1601bf;;;" + me + ")"));
+  CHECK(save_text(a, "new").error == platform::SaveError::Replace);
+  CHECK(slurp(a) == "old");
+  CHECK(allow(d, "D:P(A;OICI;FA;;;" + me + ")"));
+  CHECK_EQ(entries(d), 1u);
+  CHECK(allow(a, "D:P(A;;FA;;;" + me + ")"));
+}
+
+TEST(save_keeps_windows_attributes_and_streams) {
+  if (in_wine()) return;
+  const fs::path d = fresh_dir("streams"), a = d / "a.md";
+  put(a, "old");
+  const std::string big(3u << 20, 'x');
+  put(a.wstring() + L":note", "kept");
+  put(a.wstring() + L":大", big);
+  put(a.wstring() + L":empty", "");
+  const HANDLE h = ::CreateFileW(a.c_str(), FILE_WRITE_ATTRIBUTES, 7, nullptr, OPEN_EXISTING, 0, nullptr);
+  const FILETIME made{0x12345678, 0x01c00000};
+  CHECK(::SetFileTime(h, &made, nullptr, nullptr));
+  ::CloseHandle(h);
+  const DWORD attrs = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED;
+  CHECK(::SetFileAttributesW(a.c_str(), attrs));
+  for (const std::string text : {"new", "newer"}) {
+    CHECK(save_text(a, text).error == platform::SaveError::None);
+    CHECK(slurp(a) == text);
+  }
+  WIN32_FILE_ATTRIBUTE_DATA now{};
+  CHECK(::GetFileAttributesExW(a.c_str(), GetFileExInfoStandard, &now));
+  CHECK_EQ(now.dwFileAttributes, attrs);
+  CHECK(::CompareFileTime(&now.ftCreationTime, &made) == 0);
+  CHECK(slurp(a.wstring() + L":note") == "kept");
+  CHECK(slurp(a.wstring() + L":大") == big);
+  CHECK(::GetFileAttributesW((a.wstring() + L":empty").c_str()) != INVALID_FILE_ATTRIBUTES);
+  CHECK_EQ(entries(d), 1u);
 }
 #else
 TEST(save_through_a_symlink_keeps_the_link) {  // S7 (gate-2 m4)

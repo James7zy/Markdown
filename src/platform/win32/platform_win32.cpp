@@ -4,6 +4,7 @@
 #endif
 #include <windows.h>
 #include <psapi.h>
+#include <sddl.h>
 
 #include <atomic>
 #include <cstdio>
@@ -282,6 +283,88 @@ struct SaveDirectories {
   }
 };
 
+// The access list of an open file as a self-relative descriptor, empty if it cannot be read.
+std::vector<unsigned char> access_of(HANDLE h) {
+  DWORD n = 0;
+  ::GetKernelObjectSecurity(h, DACL_SECURITY_INFORMATION, nullptr, 0, &n);
+  std::vector<unsigned char> sd(n);
+  if (!n || !::GetKernelObjectSecurity(h, DACL_SECURITY_INFORMATION, sd.data(), n, &n)) return {};
+  // Setting it keeps this mark only on request.
+  auto& control = reinterpret_cast<SECURITY_DESCRIPTOR*>(sd.data())->Control;
+  if (control & SE_DACL_AUTO_INHERITED) control |= SE_DACL_AUTO_INHERIT_REQ;
+  return sd;
+}
+
+// What a file has besides its text, for the one that replaces it (spec MKD-44 keep-metadata).
+struct Kept {
+  DWORD error = 0;  // ERROR_ACCESS_DENIED: the user may not write to the file
+  DWORD attributes = 0;
+  FILETIME created{};
+  bool has_access = false, has_streams = false;  // what the volume knows
+  std::vector<unsigned char> access;
+
+  explicit Kept(const std::wstring& path) {
+    constexpr DWORD kShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    const auto open = [&](DWORD rights) {
+      return ::CreateFileW(path.c_str(), rights, kShareAll, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    };
+    HANDLE h = open(FILE_WRITE_DATA);
+    if (h == INVALID_HANDLE_VALUE) {
+      error = ::GetLastError();
+      if (error != ERROR_SHARING_VIOLATION) return;  // that says nothing about permission: replacing decides
+    } else {
+      ::CloseHandle(h);
+    }
+    h = open(READ_CONTROL | FILE_READ_ATTRIBUTES);
+    error = h == INVALID_HANDLE_VALUE ? ::GetLastError() : 0;
+    if (error) return;
+    BY_HANDLE_FILE_INFORMATION info{};
+    DWORD flags = 0;
+    if (!::GetFileInformationByHandle(h, &info) || !::GetVolumeInformationByHandleW(h, nullptr, 0, nullptr, nullptr, &flags, nullptr, 0))
+      error = ::GetLastError();
+    attributes = info.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ENCRYPTED | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED);
+    created = info.ftCreationTime;
+    has_access = flags & FILE_PERSISTENT_ACLS;
+    has_streams = flags & FILE_NAMED_STREAMS;
+    if (has_access) access = access_of(h);
+    ::CloseHandle(h);
+  }
+};
+
+bool copy_stream(const std::wstring& from, const std::wstring& to, std::vector<char>& chunk) {
+  constexpr DWORD kShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+  const HANDLE in = ::CreateFileW(from.c_str(), GENERIC_READ, kShareAll, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (in == INVALID_HANDLE_VALUE) return false;
+  const HANDLE out = ::CreateFileW(to.c_str(), GENERIC_WRITE, kShareAll, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+  bool ok = out != INVALID_HANDLE_VALUE;
+  for (DWORD n = 1, put = 0; ok && n;)
+    ok = ::ReadFile(in, chunk.data(), static_cast<DWORD>(chunk.size()), &n, nullptr) &&
+         (!n || (::WriteFile(out, chunk.data(), n, &put, nullptr) && put == n));
+  const DWORD error = ::GetLastError();
+  if (out != INVALID_HANDLE_VALUE) ::CloseHandle(out);
+  ::CloseHandle(in);
+  ::SetLastError(error);
+  return ok;
+}
+
+// Every stream but the text itself.
+bool copy_streams(const std::wstring& from, const std::wstring& to, std::vector<char>& chunk) {
+  WIN32_FIND_STREAM_DATA item;
+  const HANDLE find = ::FindFirstStreamW(from.c_str(), FindStreamInfoStandard, &item, 0);
+  if (find == INVALID_HANDLE_VALUE) return ::GetLastError() == ERROR_HANDLE_EOF;
+  const auto name = [](const std::wstring& file, const wchar_t* stream) {
+    return win32::sibling_path(file, file.substr(file.find_last_of(L'\\') + 1) + stream);
+  };
+  bool ok = true;
+  do {
+    if (::wcscmp(item.cStreamName, L"::$DATA") != 0) ok = copy_stream(name(from, item.cStreamName), name(to, item.cStreamName), chunk);
+  } while (ok && ::FindNextStreamW(find, &item));
+  const DWORD error = ::GetLastError();
+  ::FindClose(find);
+  ::SetLastError(error);
+  return ok && error == ERROR_HANDLE_EOF;
+}
+
 FileVersion version_from_info(const BY_HANDLE_FILE_INFORMATION& info) {
   const auto join = [](DWORD hi, DWORD lo) { return (static_cast<uint64_t>(hi) << 32) | lo; };
   return {FileState::Present, info.dwVolumeSerialNumber, join(info.nFileIndexHigh, info.nFileIndexLow),
@@ -388,10 +471,14 @@ SaveResult save_file(const std::string& path, uint64_t size,
   if (target.empty()) return {SaveError::CreateTemp, "invalid path"};
   const size_t slash = target.find_last_of(L'\\');
   const std::wstring name = slash == std::wstring::npos ? target : target.substr(slash + 1);
+  std::optional<Kept> kept;
   const DWORD attrs = ::GetFileAttributesW(target.c_str());
   if (attrs != INVALID_FILE_ATTRIBUTES) {  // refuse before touching anything (gate-2 B1, M1)
     if (attrs & FILE_ATTRIBUTE_DIRECTORY) return {SaveError::Replace, "目标是一个文件夹"};
     if (attrs & FILE_ATTRIBUTE_READONLY) return {SaveError::Replace, "目标文件是只读的"};
+    kept.emplace(target);
+    if (kept->error == ERROR_ACCESS_DENIED) return {SaveError::Replace, "没有写入此文件的权限"};
+    if (kept->error) return {SaveError::Replace, last_error_text(kept->error)};
   }
   SaveDirectories dirs;
   if (expected && !dirs.hold(target)) return save_conflict();
@@ -399,7 +486,8 @@ SaveResult save_file(const std::string& path, uint64_t size,
   // never block a save.
   static std::atomic<unsigned> counter{0};
   const auto sibling = [&](const wchar_t* kind) {
-    return win32::sibling_path(target, L"." + name + L"." + std::to_wstring(::GetCurrentProcessId()) + L"-" +
+    // No leading dot: a share on Samba shows such a file as hidden, and with its attributes set it stays so.
+    return win32::sibling_path(target, name + L"." + std::to_wstring(::GetCurrentProcessId()) + L"-" +
                                            std::to_wstring(counter++) + kind);
   };
   std::vector<char> chunk(1u << 20);  // before there is a file that would be left
@@ -409,16 +497,43 @@ SaveResult save_file(const std::string& path, uint64_t size,
   for (int attempt = 0; attempt < 100 && h == INVALID_HANDLE_VALUE; ++attempt) {
     tmp_path = sibling(L".markdow-tmp");
     // DELETE access is needed to rename the handle; no one else should open the temp file.
-    h = ::CreateFileW(tmp_path.c_str(), GENERIC_WRITE | DELETE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    const auto create = [&](DWORD more) {
+      return ::CreateFileW(tmp_path.c_str(), GENERIC_WRITE | DELETE | more, 0, nullptr, CREATE_NEW,
+                           FILE_ATTRIBUTE_NORMAL | (kept ? kept->attributes & FILE_ATTRIBUTE_ENCRYPTED : 0), nullptr);
+    };
+    h = create(kept && kept->has_access ? WRITE_DAC : 0);
     err = ::GetLastError();
+    if (h == INVALID_HANDLE_VALUE && err == ERROR_ACCESS_DENIED && kept) h = create(0), err = ::GetLastError();  // a share may refuse only that
     if (h == INVALID_HANDLE_VALUE && err != ERROR_FILE_EXISTS && err != ERROR_ALREADY_EXISTS) break;
   }
   if (h == INVALID_HANDLE_VALUE) return {SaveError::CreateTemp, last_error_text(err)};
-  const auto fail = [&](SaveError e, DWORD code) {
-    ::CloseHandle(h);
+  const auto remove_temp = [&] {
+    if (::DeleteFileW(tmp_path.c_str()) || ::GetLastError() != ERROR_ACCESS_DENIED) return;
+    PSECURITY_DESCRIPTOR mine = nullptr;  // its permissions, or the folder's, forbid that: its owner may change them
+    if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &mine, nullptr)) return;
+    ::SetFileSecurityW(tmp_path.c_str(), DACL_SECURITY_INFORMATION, mine);
+    ::LocalFree(mine);
     ::DeleteFileW(tmp_path.c_str());
-    return SaveResult{e, last_error_text(code)};
   };
+  const auto fail = [&](SaveError e, DWORD code, const char* what = "") {
+    ::CloseHandle(h);
+    remove_temp();
+    return SaveResult{e, what + last_error_text(code)};
+  };
+  if (kept) {  // before the text, which must never be open to more people than the file was
+    if (kept->has_access) {
+      if (kept->access.empty() || (access_of(h) != kept->access &&
+                                   !::SetKernelObjectSecurity(h, DACL_SECURITY_INFORMATION, kept->access.data())))
+        return fail(SaveError::Replace, ::GetLastError(), "无法保留原文件的权限：");
+    }
+    if (kept->has_streams && !copy_streams(target, tmp_path, chunk))
+      return fail(SaveError::Replace, ::GetLastError(), "无法保留原文件的附加数据：");
+    FILE_BASIC_INFO info{};  // zero: unchanged
+    info.CreationTime.LowPart = kept->created.dwLowDateTime;
+    info.CreationTime.HighPart = static_cast<LONG>(kept->created.dwHighDateTime);
+    info.FileAttributes = kept->attributes | FILE_ATTRIBUTE_ARCHIVE;
+    ::SetFileInformationByHandle(h, FileBasicInfo, &info, sizeof info);
+  }
   for (uint64_t off = 0; off < size;) {
     const DWORD n = static_cast<DWORD>(std::min<uint64_t>(chunk.size(), size - off));
     if (!read(off, std::span<char>(chunk.data(), n))) return fail(SaveError::Read, ERROR_READ_FAULT);
@@ -428,7 +543,7 @@ SaveResult save_file(const std::string& path, uint64_t size,
   }
   if (!::FlushFileBuffers(h)) return fail(SaveError::Write, ::GetLastError());
   const auto conflict = [&] {
-    ::DeleteFileW(tmp_path.c_str());
+    remove_temp();
     return save_conflict();
   };
   if (changed()) {
@@ -440,7 +555,7 @@ SaveResult save_file(const std::string& path, uint64_t size,
     if (::MoveFileExW(tmp_path.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH)) return {};
     err = ::GetLastError();
     if (err == ERROR_ALREADY_EXISTS || err == ERROR_FILE_EXISTS || changed()) return conflict();
-    ::DeleteFileW(tmp_path.c_str());
+    remove_temp();
     return {SaveError::Replace, last_error_text(err)};
   }
   if (replace_file(h, target, &err)) {  // (1) POSIX-semantics rename over the target
@@ -477,13 +592,13 @@ SaveResult save_file(const std::string& path, uint64_t size,
       }
       err = ::GetLastError();
       if (!::MoveFileExW(old_path.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH)) {
-        ::DeleteFileW(tmp_path.c_str());  // the original is intact, only under the set-aside name (gate-2 m3)
+        remove_temp();  // the original is intact, only under the set-aside name (gate-2 m3)
         std::wstring where = old_path.rfind(L"\\\\?\\", 0) == 0 ? old_path.substr(4) : old_path;
         return {SaveError::Replace, last_error_text(err) + "；原文件已改名为 " + win32::from_utf16(where)};
       }
     }
   }
-  ::DeleteFileW(tmp_path.c_str());
+  remove_temp();
   return {SaveError::Replace, last_error_text(err)};
 }
 
