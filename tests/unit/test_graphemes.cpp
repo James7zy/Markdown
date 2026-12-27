@@ -147,6 +147,18 @@ TEST(editor_word_moves_are_quick_and_end_between_characters) {
     for (const uint64_t at : stops) CHECK(at != 3 && at != 9 && at != 12);
 }
 
+TEST(editor_word_moves_go_on_over_the_blocks_they_read) {
+  // 64 KiB are read at a time, from the caret. The word, and the separators, end exactly there.
+  const std::string word(64u << 10, 'w'), gap(64u << 10, ' ');
+  Editor left = open_text("a " + word);
+  left.move_doc_end(false);
+  left.move_word_left(false);
+  CHECK_EQ(left.caret(), 2u);
+  Editor right = open_text(gap + "b c");
+  right.move_word_right(false);
+  CHECK_EQ(right.caret(), gap.size());
+}
+
 TEST(editor_vertical_moves_do_not_stop_inside) {
   Editor e = open_text("abc\n👨‍👩‍👧b\n");
   e.move_right(false), e.move_right(false);
