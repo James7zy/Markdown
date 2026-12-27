@@ -901,6 +901,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       }
       ::SetCapture(hwnd_);
       dragging_ = true;
+      drag_from_text_ = static_cast<float>(GET_X_LPARAM(l)) * 96.0f / view_.dpi() >= view_.text_left();
       const uint64_t off = view_.offset_at_point(GET_X_LPARAM(l), GET_Y_LPARAM(l));
       displayed().set_caret(off, m == WM_LBUTTONDOWN && (w & MK_SHIFT));
       if (m == WM_LBUTTONDBLCLK) {  // select the word under the pointer
@@ -925,7 +926,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
         if (y < 0) view_.scroll_rows(-1);
         if (y > rc.bottom - static_cast<int>(view_.line_height_px() * 2)) view_.scroll_rows(1);
         const float x = static_cast<float>(GET_X_LPARAM(l)) * 96.0f / view_.dpi(), left = view_.text_left();
-        if (x < left || x > left + view_.text_width()) view_.scroll_columns(x < left ? -2 : 2);
+        if ((x < left && drag_from_text_) || x > left + view_.text_width()) view_.scroll_columns(x < left ? -2 : 2);
         displayed().set_caret(view_.offset_at_point(GET_X_LPARAM(l), y), true);
         after_edit(false);
       }
@@ -4168,6 +4169,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         found = true;
         const LPARAM where = MAKELPARAM(3, static_cast<int>(n.top * view_.dpi() / 96.0f + view_.line_height_px() / 2));
         ::SendMessageW(hwnd_, WM_LBUTTONDOWN, MK_LBUTTON, where);
+        for (int i = 1; i < 4; ++i) ::SendMessageW(hwnd_, WM_MOUSEMOVE, MK_LBUTTON, where + i % 2);  // the hand is not quite still
         ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, where);
         break;
       }

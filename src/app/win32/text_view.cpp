@@ -948,7 +948,8 @@ int TextView::side_of(uint64_t offset, uint32_t* at_row) {
   uint32_t row = 0;
   while (row + 2 < own.size() && own[row + 1] <= cy + 0.5f) ++row;
   if (at_row) *at_row = row;
-  if (at < top_line_ || (at == top_line_ && row < top_row_)) return -1;
+  // A place stored while wrapping may name a row the line no longer has: paint() shows the last one then.
+  if (at < top_line_ || (at == top_line_ && row < std::min<size_t>(top_row_, own.size() - 2))) return -1;
   // Rows differ in height: a line of Chinese text in a Latin font, a heading.
   const float area = area_height();
   float y = 0;

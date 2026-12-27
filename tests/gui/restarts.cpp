@@ -78,9 +78,13 @@ void places(Desk& k) {
 
   // Without wrapping (MKD-52) the view also goes sideways to the caret, and back when there is less text.
   const auto wide = open("wide.md");
-  run("a long line, not wrapped", {"cmd wrap", wide, "key end", "expect-sideways some", "expect-caret-in-view", "cmd wrap", close});
+  run("a long line, not wrapped", {"cmd wrap", "wrap-anyway 1", wide, "key end", "expect-sideways some", "expect-caret-in-view", "cmd wrap", "scroll-rows 12", close});
+  // The place was left while wrapped, some rows down: without wrapping the line has only one row.
   run("a long line again", {"cmd wrap", wide, "expect-sideways some", "expect-caret-in-view", "external-write tiny", "answer yes", "activate", "expect-text tiny", "expect-sideways 0",
       "expect-caret-in-view", "cmd wrap", close});
+  write(docs / L"off.md", times(4500, "w ") + "\n" + lines(200));
+  const auto off = open("off.md");
+  run("a caret off screen stays there", {"cmd wrap", off, "key end", "scroll-to 100", "expect-sideways some", off, "expect-top-line 100", "expect-sideways 0", "cmd wrap", close});
   write(docs / L"side.md", times(4500, "w ") + "\n" + lines(60000));
   run("a long line in a preview", {"cmd wrap", "begin-open " + k.doc("side.md"), "expect-preview w w", "key end", "expect-sideways some", "await-open 1", "expect-sideways some", "expect-caret-in-view",
       "cmd wrap", close});

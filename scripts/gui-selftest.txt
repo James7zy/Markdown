@@ -1822,17 +1822,31 @@ expect-sideways 0
 reading
 expect-sideways some
 expect-caret-in-view
-reading
 cmd wrap
+wrap-anyway 1
+reading
 cmd wrap
 reading
 expect-caret-in-view
+wrap-anyway 0
 answer no
+new
+type-words 180
+type [网](https://example.com/side)
+reading
+key end
+expect-sideways some
+answer yes
+ctrl-click 网
+expect-launch https://example.com/side
+answer no
+reading
 # A click on a number goes to the left edge of what is shown; a drag beyond an edge moves the view
 new
 type-words 400
 expect-caret-in-view
 click-number 1
+expect-selection 
 expect-caret-in-view
 expect-sideways some
 key home
