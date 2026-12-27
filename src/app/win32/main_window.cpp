@@ -4653,6 +4653,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "activate") {
       last_message_.clear();
       ::SendMessageW(hwnd_, WM_ACTIVATEAPP, TRUE, 0);
+      if (!last_message_.empty()) fail("asked before the window was active");
       pump(40);
     } else if (cmd == "expect-no-message") {
       if (!last_message_.empty()) fail("unexpected message: " + to_utf8(last_message_));
