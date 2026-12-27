@@ -1861,7 +1861,7 @@ void MainWindow::test_while_saving(HWND panel, bool written) {
   if (what == "escape") ::PostMessageW(::GetDlgItem(panel, IDCANCEL), WM_KEYDOWN, VK_ESCAPE, 0);
   if (what == "close") ::SendMessageW(hwnd_, WM_CLOSE, 0, 0);
   if (what == "endsession") save_heard_ += ::SendMessageW(hwnd_, WM_QUERYENDSESSION, 0, ENDSESSION_LOGOFF) ? " agreed" : " refused";
-  if (what == "type") ::SendMessageW(hwnd_, WM_CHAR, L'z', 0), ::SendMessageW(hwnd_, WM_COMMAND, ID_FILE_SAVE, 0), ::SendMessageW(hwnd_, WM_COMMAND, ID_EDIT_UNDO, 0);
+  if (what == "type") ::SendMessageW(hwnd_, WM_CHAR, L'z', 0), ::SendMessageW(hwnd_, WM_IME_CHAR, L'字', 0), ::SendMessageW(hwnd_, WM_COMMAND, ID_FILE_SAVE, 0), ::SendMessageW(hwnd_, WM_COMMAND, ID_EDIT_UNDO, 0);
   if (what == "space")
     for (const UINT m : {WM_KEYDOWN, WM_KEYUP}) ::PostMessageW(::GetDlgItem(panel, IDCANCEL), m, VK_SPACE, 0);
   if (what == "activate") ::SendMessageW(hwnd_, WM_ACTIVATEAPP, TRUE, 0);

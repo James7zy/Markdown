@@ -140,7 +140,8 @@ TEST(document_save_reports_what_went_wrong) {
       }
     };
     DocumentSave job(path, std::make_shared<NoMemory>(), platform::file_version(path));
-    CHECK(job.finish().save.error == platform::SaveError::Write);
+    CHECK(job.finish().save.error == platform::SaveError::Read);
     CHECK(content(path) == "again");
+    CHECK_EQ(files_like("save-wrong"), 1u);
   }
 }

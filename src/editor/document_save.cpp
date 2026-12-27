@@ -21,18 +21,26 @@ DocumentSave::Result DocumentSave::finish() {
 
 void DocumentSave::run() {
   result_.save = {platform::SaveError::Write, "内存不足"};  // if save_file() does not come to its end
+  // An exception would leave the temporary file behind.
+  const auto read = [&](uint64_t at, std::span<char> out) noexcept {
+    try {
+      return text_->read_at(at, out);
+    } catch (...) {
+      return false;
+    }
+  };
   try {
     bool stopped = false;
     result_.save = platform::save_file(path_, text_->size(), [&](uint64_t at, std::span<char> out) {
       if ((stopped = stop_)) return false;
-      if (!text_->read_at(at, out)) return false;
+      if (!read(at, out)) return false;
       written_ = at + out.size();
       return true;
     }, expected_);
     result_.cancelled = stopped;
     if (result_.save.error == platform::SaveError::None)
       result_.written = verified_version(path_, text_->size(), [&](uint64_t at, std::span<char> out) {
-        if (!text_->read_at(at, out)) return false;
+        if (!read(at, out)) return false;
         compared_ = at + out.size();
         return true;
       });
