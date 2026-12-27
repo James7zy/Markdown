@@ -3,6 +3,8 @@
 #pragma once
 #include <string>
 
+#include "platform/platform.hpp"
+
 namespace markdow::platform::win32 {
 
 std::string from_utf16(const std::wstring& text);
@@ -18,5 +20,11 @@ std::wstring to_win_path(const std::string& utf8);
 // The path of `name` in the same directory as `target` (a to_win_path result), with the long-path prefix
 // when the sibling reaches kLongPathFrom even though the target did not (spec MKD-44 S6).
 std::wstring sibling_path(const std::wstring& target, const std::wstring& name);
+
+// Where a file is now that is gone from `path`, renamed or moved on its volume (spec MKD-44): only with the same identity,
+// size and time as `known`. Empty if it is nowhere, or the file system cannot look for it.
+std::wstring moved_to(const std::string& path, const FileVersion& known);
+// The name that GetFinalPathNameByHandleW gives, as a user would write it. Empty for the Recycle Bin and other $ folders.
+std::wstring user_path(const std::wstring& final);
 
 }  // namespace markdow::platform::win32

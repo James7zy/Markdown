@@ -336,6 +336,10 @@ std::shared_ptr<const ByteSource> DraftFile::open_record(const std::string& path
   return source;
 }
 
+std::wstring win32::user_path(const std::wstring&) { return {}; }
+
+std::wstring win32::moved_to(const std::string&, const FileVersion&) { return {}; }
+
 FileVersion file_version(const std::string& path) {
   if (invalid_target(path)) return {};
   return probe_version(win32::to_win_path(path), false);

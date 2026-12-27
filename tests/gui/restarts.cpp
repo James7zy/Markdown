@@ -307,6 +307,11 @@ void recovery(Desk& k) {
   killed({"start-recovery", "type 猫🙂猫🙂", "replace-all 猫🙂|海🌊", "expect-text 海🌊海🌊", "expect-dirty 1"});
   k.run("all replacements are in the draft", {"answer yes", "start-recovery", "expect-text 海🌊海🌊", "expect-title *恢复副本 - markdow", "answer no", "new"});
   count(0);
+  write(k.root() / L"moving.md", "text");
+  killed({"start-recovery", "open " + file("moving.md"), "type M", "external-move " + file("moving.md") + "|" + file("moved.md"), "answer yes", "activate", "expect-title *moved.md - markdow", "expect-dirty 1"});
+  k.run("the draft of a file that was renamed", {"answer cancel", "start-recovery", "expect-message moved.md", "answer yes", "cmd recover", "expect-text Mtext", "answer no", "new"});
+  same(k.root() / L"moved.md", "text");
+
   k.run("closing without saving leaves no draft", {"start-recovery", "type draft", "answer cancel", "expect-close 0", "expect-dirty 1", "answer no", "expect-close 1"});
   count(0);
 

@@ -306,6 +306,70 @@ answer no
 new
 expect-title 未命名 - markdow
 # End MKD-55 conflict
+# MKD-44 the file was renamed or moved
+answer no
+open @DIR@/external.md
+external-write moving
+answer yes
+activate
+expect-text moving
+answer no
+external-move @DIR@/external.md|@DIR@/改名🙂.md
+activate
+expect-message 改名🙂.md
+expect-title external.md - markdow
+forget-message
+activate
+expect-no-message
+answer yes
+cmd save
+expect-message 改名🙂.md
+expect-title 改名🙂.md - markdow
+expect-file @DIR@/改名🙂.md|moving
+expect-missing @DIR@/external.md
+type A
+key right
+type B
+cmd undo
+external-move @DIR@/改名🙂.md|@DIR@/out/again.md
+activate
+expect-message again.md
+expect-title *again.md - markdow
+expect-text Amoving
+cmd redo
+expect-text AmBoving
+external-move @DIR@/out/again.md|@DIR@/external.md
+answer no
+cmd save
+expect-message 另存为
+expect-file @DIR@/external.md|moving
+expect-missing @DIR@/out/again.md
+expect-dirty 1
+external-move @DIR@/external.md|@DIR@/out/again.md
+cmd save
+expect-file @DIR@/out/again.md|AmBoving
+expect-dirty 0
+external-write changed
+external-move @DIR@/out/again.md|@DIR@/external.md
+activate
+expect-message 原文件已删除或移走
+expect-title again.md - markdow
+new
+# the directory
+external-folder @DIR@/out/before
+open @DIR@/external.md
+saveas @DIR@/out/before/inside.md
+external-move @DIR@/out/before|@DIR@/out/after
+answer yes
+type C
+activate
+expect-message after
+expect-title *inside.md - markdow
+cmd save
+expect-file @DIR@/out/after/inside.md|Cchanged
+expect-missing @DIR@/out/before
+new
+# End MKD-44 moved
 # MKD-50 replace dialog
 new
 type Abc 猫🙂 abc 猫🙂

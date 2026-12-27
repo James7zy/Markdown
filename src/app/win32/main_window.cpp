@@ -4645,6 +4645,11 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (!last_message_.empty()) fail("unexpected message: " + to_utf8(last_message_));
     } else if (cmd == "external-delete") {
       if (!::DeleteFileW(path_.c_str())) fail("could not remove original");
+    } else if (cmd == "external-move") {  // FROM|TO, a file or a folder
+      const auto bar = arg.find('|');
+      if (!::MoveFileW(to_wide(arg.substr(0, bar)).c_str(), to_wide(arg.substr(bar + 1)).c_str())) fail("could not move it");
+    } else if (cmd == "external-folder") {
+      if (!::CreateDirectoryW(to_wide(arg).c_str(), nullptr)) fail("could not make the folder");
     } else if (cmd == "expect-missing") {
       if (platform::file_version(arg).state != platform::FileState::Missing) fail("file is not missing");
     } else if (cmd == "external-replace" || cmd == "external-binary") {
