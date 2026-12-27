@@ -1384,7 +1384,10 @@ void MainWindow::sync_draft() {
         origin.path = platform::win32::from_utf16(platform::win32::to_win_path(to_utf8(path_)));
         origin.disk = saved_disk_;
       }
-      const auto store = [file = writer_.get()](bool full, const RecoveryJournal::Emit& emit) { return file->commit(full, emit); };
+      const auto store = [file = writer_.get(), wait = draft_wait_ms_, fails = draft_fails_](bool full, const RecoveryJournal::Emit& emit) {
+        if (full && wait) ::Sleep(wait);
+        return !(full && fails) && file->commit(full, emit);
+      };
       result = editor_->buffer().size() < kDraftBehindBytes ? journal_->sync(origin, store)
                                                             : journal_->sync_behind(origin, store, kFindSnapshotBytes);
     }
@@ -3219,6 +3222,11 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       after_edit();
     } else if (cmd == "slow-box") {  // the next message box stays open for that many milliseconds
       box_ms_ = static_cast<DWORD>(std::stoul(arg));
+    } else if (cmd == "slow-draft") {  // MS [fail]: writing the whole text of a draft begins that much later, or fails then
+      draft_wait_ms_ = static_cast<DWORD>(std::stoul(arg));
+      draft_fails_ = arg.ends_with(" fail");
+    } else if (cmd == "forget-message") {
+      last_message_.clear();
     } else if (cmd == "expect-meanwhile") {  // windows when it closed
       if (windows_meanwhile_ != std::stoull(arg)) fail("there were " + std::to_string(windows_meanwhile_));
     } else if (cmd == "ask-meanwhile") {  // what another process hears while the next question is open, for "expect-asked"

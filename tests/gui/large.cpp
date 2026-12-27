@@ -111,6 +111,15 @@ bool draft_holds(const Desk& k, const std::string& text) {
   return false;
 }
 
+HWND window_of(HANDLE process) {
+  for (HWND w = nullptr; (w = ::FindWindowExW(nullptr, w, L"markdow.main", nullptr));) {
+    DWORD id = 0;
+    ::GetWindowThreadProcessId(w, &id);
+    if (id == ::GetProcessId(process)) return w;
+  }
+  return nullptr;
+}
+
 // One process from beginning to end; reports what it used and which steps took long.
 void run(Desk& k, const char* name, const Steps& steps, uint64_t before, size_t limit, const std::string& drafted, const wchar_t* signal) {
   const auto p = k.self_test(L"a.txt", L"a.log", steps);
@@ -119,7 +128,7 @@ void run(Desk& k, const char* name, const Steps& steps, uint64_t before, size_t 
   auto last = ::GetTickCount64();
   const auto start = last;
   size_t seen = 0;
-  bool kept = false;
+  bool kept = false, open = false;
   std::string slow;
   for (bool ended = false; !ended;) {
     ended = ::WaitForSingleObject(p.h, 100) == WAIT_OBJECT_0;
@@ -129,6 +138,11 @@ void run(Desk& k, const char* name, const Steps& steps, uint64_t before, size_t 
       kept = true;
       k.signal(signal);
     }
+    // From the opened document to the end of its draft the window answers, whatever it does. Saving comes after the signal.
+    if (open && !kept && !ended && slow.empty()) {
+      DWORD_PTR result = 0;
+      if (!::SendMessageTimeoutW(window_of(p.h), WM_NULL, 0, 0, SMTO_NORMAL, 1000, &result) && ::WaitForSingleObject(p.h, 0) == WAIT_TIMEOUT) slow = "no answer within 1 s after " + cut(k.log(), k.log().size() - std::min<size_t>(k.log().size(), 60), 60);
+    }
     const auto log = k.log();
     const auto now = ::GetTickCount64();
     for (size_t end; (end = log.find('\n', seen)) != std::string::npos; seen = end + 1) {
@@ -136,6 +150,7 @@ void run(Desk& k, const char* name, const Steps& steps, uint64_t before, size_t 
       if (line.starts_with("ok   type ") && now - last > 1000) slow = line.substr(5, 5) + number(now - last) + " ms";
       if (!line.starts_with("ok ")) std::printf("     %s\n", cut(line, 0, 200).c_str());
       else if (now - last > 1000) std::printf("     %.1f s: %s\n", static_cast<double>(now - last) / 1000, cut(line, 5, 60).c_str());
+      open = open || line.starts_with("ok   await-open") || line.starts_with("ok   open ");
       last = now;
     }
     if (now - start > 180000) fail(std::string(name) + ": no end after 3 minutes");
@@ -148,7 +163,7 @@ void run(Desk& k, const char* name, const Steps& steps, uint64_t before, size_t 
   std::printf("     memory at most %llu MiB committed, %llu MiB resident; disk at most %llu MiB more than before\n",
               mib(memory.PeakPagefileUsage), mib(memory.PeakWorkingSetSize), mib(before > least ? before - least : 0));
   if (rc || count_lines(k.log(), "PASS: ") != 1) fail(std::string(name) + ": ended with " + std::to_string(rc));
-  if (!slow.empty()) fail(std::string(name) + ": the window did not answer while typing: " + slow);
+  if (!slow.empty()) fail(std::string(name) + ": the window hung: " + slow);
   if (!kept) fail(std::string(name) + ": the last edit was not in a draft meanwhile");
   std::printf("ok   %s, in %llu s\n", name, (::GetTickCount64() - start) / 1000);
 }

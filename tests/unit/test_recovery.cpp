@@ -347,6 +347,28 @@ TEST(recovery_checkpoint_behind_takes_the_edits_made_meanwhile) {
   check_log(slow.store, e, named);
 }
 
+// Who types without a pause leaves no time for poll().
+TEST(recovery_checkpoint_behind_is_collected_by_the_next_edit) {
+  for (const bool fails : {false, true}) {
+    auto e = make_editor();
+    CHECK_EQ(e.insert("A"), EditResult::Ok);
+    RecoveryJournal journal(e);
+    SlowStore slow;
+    slow.go = true;
+    slow.store.fail_commit = fails;
+    auto result = journal.sync_behind({}, std::ref(slow), kBudget);
+    CHECK_EQ(result, JournalResult::Pending);
+    for (int i = 0; i < 5000 && result == JournalResult::Pending; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      CHECK_EQ(e.insert("b"), EditResult::Ok);
+      result = journal.sync_behind({}, std::ref(slow), kBudget);
+    }
+    CHECK_EQ(result, fails ? JournalResult::Failed : JournalResult::Checkpoint);
+    CHECK(!journal.pending());
+    if (!fails) check_log(slow.store, e, {});
+  }
+}
+
 TEST(recovery_checkpoint_behind_starts_again_when_it_cannot_go_on) {
   for (int why = 0; why < 3; ++why) {
     auto e = make_editor();

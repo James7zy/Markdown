@@ -145,6 +145,8 @@ class MainWindow {
   std::optional<uint64_t> end_session_revision_;
   uint64_t draft_revision_ = 0;
   bool draft_failed_ = false;
+  DWORD draft_wait_ms_ = 0;  // self-test: see "slow-draft"
+  bool draft_fails_ = false;
   std::optional<JournalResult> draft_result_;  // of the background, still to be told
   TextView view_;
   std::wstring path_;  // empty: untitled

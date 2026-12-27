@@ -164,7 +164,8 @@ bool RecoveryJournal::follows(const DraftOrigin& origin, const DraftOrigin& prev
 }
 
 JournalResult RecoveryJournal::sync_behind(const DraftOrigin& origin, Store store, uint64_t budget) {
-  if (job_) return queue(origin);
+  // Collected here too: who types without a pause may leave no time for anything else.
+  if (job_) return queue(origin) == JournalResult::Pending ? poll() : JournalResult::Failed;
   if (!valid_origin(origin) || (revision_ == editor_.revision() && origin == origin_) ||
       follows(origin, origin_, revision_, count_, added_)) return sync(origin, store);
   return start(origin, std::move(store), budget);
@@ -257,7 +258,7 @@ JournalResult RecoveryJournal::poll() try {
 }
 
 JournalResult RecoveryJournal::sync(const DraftOrigin& origin, const Store& store) try {
-  if (job_) return queue(origin);
+  if (job_) return queue(origin) == JournalResult::Pending ? poll() : JournalResult::Failed;
   const auto rev = editor_.revision();
   if (revision_ == rev && origin == origin_) return JournalResult::Unchanged;
   if (!valid_origin(origin)) {

@@ -315,13 +315,21 @@ void recovery(Desk& k) {
   const auto large = "open " + file("large.md");
   killed({"start-recovery", large, "key ctrl+end", "type AB中", "enable 0", "pause 2000", "expect-dirty 1"});  // as with a dialog open
   killed({"answer yes", "start-recovery", "expect-title *恢复副本 - markdow", "key ctrl+end", "key shift+home", "expect-selection AB中", "key ctrl+end", "type 甲乙", "pause 2000", "expect-dirty 1"});
+  // The recovered draft stays until the new one is complete.
+  killed({"answer yes", "slow-draft 20000", "start-recovery", "key ctrl+end", "type 失", "pause 300", "expect-dirty 1"});
   k.run("a large draft, recovered twice, and closed while the next is written", {"answer yes", "start-recovery", "key ctrl+end", "key shift+home", "expect-selection AB中甲乙", "key ctrl+end", "type x", "answer no", "expect-close 1"});
   count(0);
-  k.run("another document while a large draft is written", {"start-recovery", large, "type x", "answer no", "open " + file("copy.md"), "pause 1000", "expect-dirty 0"});
+  k.run("another document while a large draft is written", {"start-recovery", large, "slow-draft 500", "type x", "answer no", "open " + file("copy.md"), "pause 1000", "expect-dirty 0"});
   count(0);
-  k.run("saved while a large draft is written", {"start-recovery", large, "type x", "cmd save", "pause 1000", "expect-dirty 0"});
+  k.run("saved while a large draft is written", {"start-recovery", large, "slow-draft 500", "type x", "cmd save", "pause 1000", "expect-dirty 0"});
   count(0);
   same(k.root() / L"large.md", "x" + numbered(400000, "第 ", " 行 some words 😀\n"));
+
+  k.run("a large draft that fails while a dialog is open", {"start-recovery", large, "slow-draft 200 fail", "type y", "enable 0", "pause 1000", "expect-no-message", "enable 1", "pause 300",
+        "expect-message 草稿写入失败", "forget-message", "type z", "pause 1000", "expect-no-message", "slow-draft 0", "type w", "pause 1000", "expect-no-message", "answer no", "expect-close 1"});
+  count(0);
+  k.run("such a failure is not told about the next document", {"start-recovery", large, "slow-draft 200 fail", "type y", "enable 0", "pause 1000", "answer no", "new", "forget-message", "enable 1", "pause 300", "expect-no-message"});
+  count(0);
 
   fs::rename(local, k.root() / L"data");
   write(local, "blocked");

@@ -48,7 +48,7 @@ class RecoveryJournal {
   RecoveryJournal& operator=(const RecoveryJournal&) = delete;
   JournalResult sync(const DraftOrigin& origin, const Store& store);
   // Likewise, but a checkpoint is written by a thread of its own, from a snapshot within that budget: Pending. Later edits wait in
-  // memory until poll() finds it done and appends them. Meanwhile only that thread calls the store, which must stay
+  // memory until poll() or the next edit finds it done and appends them. Meanwhile only that thread calls the store, which must stay
   // valid; once pending() is false it is the caller's again. Without a snapshot or a thread this is sync().
   JournalResult sync_behind(const DraftOrigin& origin, Store store, uint64_t budget);
   JournalResult poll();
