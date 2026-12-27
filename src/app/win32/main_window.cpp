@@ -1722,7 +1722,7 @@ bool MainWindow::resolve_change(const platform::FileVersion& disk, bool saving) 
       path_ = moved;
       notified_disk_.reset();
       update_title();
-      if (saving) return save();
+      if (saving && save()) return true;
       draft_revision_ = 0;  // the draft names the file
       sync_draft();
       return false;
