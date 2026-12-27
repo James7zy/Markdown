@@ -116,6 +116,8 @@
 | 79 | 保存很大的文档时显示进度并可取消 | MKD-92 第 2 片 | [验收报告](docs/reports/mkd-92-save-progress.md)，虚拟机通过 |
 | 80 | 0.1.10 内测包 | MKD-46 | [验收报告](docs/reports/mkd-46-beta-0110.md)，虚拟机已验安装、升级与卸载 |
 | 81 | 原件改名或移动后跟随，切回窗口的提示不再丢键盘 | MKD-44 | [报告](docs/reports/mkd-44-follow-rename.md)，虚拟机已验 |
+| 82 | 日用验收前的虚拟机证据：性能参考值、强制结束、磁盘写满 | MKD-49 | [报告](docs/reports/mkd-49-vm-evidence.md) |
+| 83 | 0.1.11 内测包 | MKD-46 | [验收报告](docs/reports/mkd-46-beta-0111.md)，虚拟机已验安装、升级与卸载 |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包验收 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 基线与原生构建待开始，打包已实现、待实机 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
@@ -125,11 +127,11 @@
 
 已完成切片的提交与证据见上表各行的报告，此处只记现状与下一步。
 
-- **现状**：0.1.10（7ac1dbf）已打包到本地 `dist/`，在 0.1.9 之上改进很大文档的编辑与保存、光标移动和超长行的候选窗；已在虚拟机中从 0.1.9 升级、使用并卸载。0.1.9 留作回退。`develop` 在其后增加了原件改名跟随，并修复切回窗口的提示之后键入进入其他程序的问题（MKD-44），待下一个包。
+- **现状**：0.1.11（6a549ec）已打包到本地 `dist/`，在 0.1.10 之上修复切回窗口的提示之后键入进入其他程序的问题，并能跟随改名或移动的原件；已在虚拟机中升级、使用并卸载。0.1.10 留作回退。`develop` 的产品代码与 0.1.11 相同。
 - **虚拟机验收**：SSH 主机 `D` 上的 Windows 11 虚拟机是合入代码的必需门禁（[规则](docs/loop/README.md#必需门禁)）。试用说明第 13–31 项已在其中逐项试过（[记录](docs/reports/mkd-88-native-trial.md#试用记录)）。
-- **等待**：虚拟机做不到、须在实机确认的只剩：150% 与 200% 缩放、不同缩放比例的多显示器、微软拼音、浏览器与 Office 图片。
+- **等待**：虚拟机做不到、须在实机确认的只剩：150% 与 200% 缩放、不同缩放比例的多显示器、微软拼音、浏览器与 Office 图片、注销与关机、OneDrive 目录。
 - **下一步**：按[路线图](docs/plans/execution-plan-windows-first.md)做原生构建（MKD-71）、性能基线（MKD-70，物理机）与可靠性复验（MKD-27、52）。
-- **未结跟进**：MKD-83 首字节密集样本的查找耗时（[三轮候选均未保留](docs/reports/mkd-83-dense-search.md)，等用户裁决是否再试）；MKD-47 远端 Windows CI；MKD-70 / MKD-71 实机基线与原生构建。
+- **未结跟进**：MKD-83 首字节密集样本的查找耗时（[三轮候选均未保留](docs/reports/mkd-83-dense-search.md)，等用户裁决是否再试）；MKD-47 远端 Windows CI；MKD-70 / MKD-71 实机基线与原生构建。 不区分大小写查找 1 GiB 末尾需 2.4 秒，超过候选目标 1 秒，与 MKD-83 同一段代码；空白窗口私有内存 41 MiB，超过候选目标 30 MiB，须物理机复测（[证据](docs/reports/mkd-49-vm-evidence.md)）。
 - **门禁**：按 [Loop 必需门禁](docs/loop/README.md#必需门禁)。
 - **环境**：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
 
