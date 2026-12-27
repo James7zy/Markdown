@@ -829,10 +829,15 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       if (w == kOpenTimer) pump_open();
       if (w == kTaskTimer) pump_tasks();
       if (w == kStyleTimer) request_styles();
-      if (w == kDraftTimer && ::IsWindowEnabled(hwnd_)) {  // no message on top of another
-        const auto result = journal_ ? journal_->poll() : JournalResult::Unchanged;
-        if (result != JournalResult::Pending) ::KillTimer(hwnd_, kDraftTimer);
-        draft_written(result);
+      if (w == kDraftTimer) {
+        // Edits are written also while one of our dialogs is open. Only what may show a message waits until it is closed.
+        if (journal_ && journal_->pending())
+          if (const auto result = journal_->poll(); result != JournalResult::Pending) draft_result_ = result;
+        const bool pending = journal_ && journal_->pending();
+        if (!pending && (!draft_result_ || ::IsWindowEnabled(hwnd_))) {
+          ::KillTimer(hwnd_, kDraftTimer);
+          if (const auto result = std::exchange(draft_result_, std::nullopt)) draft_written(*result);
+        }
       }
       return 0;
     case WM_KEYDOWN: {
@@ -1358,6 +1363,7 @@ void MainWindow::clear_drafts() {
   draft_revision_ = editor_->revision();
   recovered_from_.reset();
   draft_failed_ = false;
+  draft_result_.reset();
   forget(writer_);
   forget(recovery_);
 }
@@ -1366,6 +1372,7 @@ void MainWindow::sync_draft() {
   if (!journal_ || !editor_->last_edit() || draft_revision_ == editor_->revision()) return;
   draft_revision_ = editor_->revision();
   if (!editor_->dirty() && !writer_) return;
+  draft_result_.reset();  // this one says how it stands
   auto result = JournalResult::Failed;
   try {
     if (!writer_) writer_ = platform::DraftFile::create(draft_root_);

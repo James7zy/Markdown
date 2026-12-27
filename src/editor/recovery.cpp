@@ -171,6 +171,7 @@ JournalResult RecoveryJournal::sync_behind(const DraftOrigin& origin, Store stor
 }
 
 JournalResult RecoveryJournal::start(const DraftOrigin& origin, Store store, uint64_t budget) {
+  if (!valid_origin(origin)) return JournalResult::Failed;
   try {
     if (auto view = editor_.draft_snapshot(budget)) {
       auto job = std::make_unique<Job>();
@@ -191,7 +192,7 @@ JournalResult RecoveryJournal::start(const DraftOrigin& origin, Store store, uin
 JournalResult RecoveryJournal::queue(const DraftOrigin& origin) {
   auto& job = *job_;
   const auto rev = editor_.revision();
-  if (rev == job.last_revision && origin == job.origin) return JournalResult::Pending;
+  if (!job.again && rev == job.last_revision && origin == job.origin) return JournalResult::Pending;
   if (!job.again && follows(origin, job.origin, job.last_revision, job.ends.size(), job.added)) {
     try {
       const auto span = *editor_.last_edit();

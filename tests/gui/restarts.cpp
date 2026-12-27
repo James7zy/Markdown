@@ -310,6 +310,19 @@ void recovery(Desk& k) {
   k.run("closing without saving leaves no draft", {"start-recovery", "type draft", "answer cancel", "expect-close 0", "expect-dirty 1", "answer no", "expect-close 1"});
   count(0);
 
+  // The first draft of a text this large is written in the background (MKD-92).
+  write(k.root() / L"large.md", numbered(400000, "第 ", " 行 some words 😀\n"));
+  const auto large = "open " + file("large.md");
+  killed({"start-recovery", large, "key ctrl+end", "type AB中", "enable 0", "pause 2000", "expect-dirty 1"});  // as with a dialog open
+  killed({"answer yes", "start-recovery", "expect-title *恢复副本 - markdow", "key ctrl+end", "key shift+home", "expect-selection AB中", "key ctrl+end", "type 甲乙", "pause 2000", "expect-dirty 1"});
+  k.run("a large draft, recovered twice, and closed while the next is written", {"answer yes", "start-recovery", "key ctrl+end", "key shift+home", "expect-selection AB中甲乙", "key ctrl+end", "type x", "answer no", "expect-close 1"});
+  count(0);
+  k.run("another document while a large draft is written", {"start-recovery", large, "type x", "answer no", "open " + file("copy.md"), "pause 1000", "expect-dirty 0"});
+  count(0);
+  k.run("saved while a large draft is written", {"start-recovery", large, "type x", "cmd save", "pause 1000", "expect-dirty 0"});
+  count(0);
+  same(k.root() / L"large.md", "x" + numbered(400000, "第 ", " 行 some words 😀\n"));
+
   fs::rename(local, k.root() / L"data");
   write(local, "blocked");
   k.run("no place for drafts", {"start-recovery", "expect-message 无法访问", "type rescue", "expect-message 草稿写入失败", "expect-dirty 1", "expect-text rescue", "saveas " + file("rescue.md"), "expect-dirty 0"});

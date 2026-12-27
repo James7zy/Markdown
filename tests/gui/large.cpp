@@ -112,7 +112,7 @@ bool draft_holds(const Desk& k, const std::string& text) {
 }
 
 // One process from beginning to end; reports what it used and which steps took long.
-void run(Desk& k, const char* name, const Steps& steps, uint64_t before, size_t limit, const std::string& drafted) {
+void run(Desk& k, const char* name, const Steps& steps, uint64_t before, size_t limit, const std::string& drafted, const wchar_t* signal) {
   const auto p = k.self_test(L"a.txt", L"a.log", steps);
   expect_limit(p.h, limit);
   uint64_t least = disk_free(k.root());
@@ -124,7 +124,11 @@ void run(Desk& k, const char* name, const Steps& steps, uint64_t before, size_t 
   for (bool ended = false; !ended;) {
     ended = ::WaitForSingleObject(p.h, 100) == WAIT_OBJECT_0;
     least = std::min(least, disk_free(k.root()));
-    kept = kept || draft_holds(k, drafted);
+    if (!kept && draft_holds(k, drafted)) {
+      std::printf("     a draft holds the last edit %.1f s after the start\n", static_cast<double>(::GetTickCount64() - start) / 1000);
+      kept = true;
+      k.signal(signal);
+    }
     const auto log = k.log();
     const auto now = ::GetTickCount64();
     for (size_t end; (end = log.find('\n', seen)) != std::string::npos; seen = end + 1) {
@@ -171,8 +175,8 @@ void check(const fs::path& exe, const fs::path& root, uint64_t size, size_t limi
        "key pgup", "key pgup",
        "key ctrl+end", "expect-line-column " + number(sample.lines + 1) + " 0", "expect-caret " + number(size + middle.size()), "type " + tail,
        "key ctrl+home", "expect-caret 0", "type " + head, "cmd undo", "expect-caret " + number(head.size() - 1), "cmd redo", "expect-caret " + number(head.size()), "expect-dirty 1",  // a space is undone by itself
-       "pause 6000", "expect-no-message",  // a draft is written meanwhile
-       "saveas " + k.doc("edited.md"), "expect-dirty 0"}, before, limit, "首");
+       k.done("1"), "expect-no-message",  // a draft is written meanwhile, in the background
+       "saveas " + k.doc("edited.md"), "expect-dirty 0"}, before, limit, "首", L"1");
   original.compare(k.docs() / L"large.md", "the original");
   Edited edited{sample, {{0, head}, {sample.middle() * kLine, middle}, {size, tail}}};
   edited.compare(k.docs() / L"edited.md", "saved as");
@@ -180,7 +184,7 @@ void check(const fs::path& exe, const fs::path& root, uint64_t size, size_t limi
   const auto middle_line = sample.line(sample.middle());
   run(k, "open again, look, edit, save",
       {"start-recovery", "open " + k.doc("edited.md"), "goto " + place, "key shift+end", "expect-selection " + middle + middle_line.substr(0, middle_line.size() - 2),
-       "key ctrl+end", "key shift+home", "expect-selection " + tail, "goto " + number(sample.marked() + 1), "type " + again, "pause 6000", "expect-no-message", "cmd save", "expect-dirty 0"}, before, limit, "再");
+       "key ctrl+end", "key shift+home", "expect-selection " + tail, "goto " + number(sample.marked() + 1), "type " + again, k.done("2"), "expect-no-message", "cmd save", "expect-dirty 0"}, before, limit, "再", L"2");
   edited.inserts.insert(edited.inserts.end() - 1, {sample.marked() * kLine, again});
   edited.compare(k.docs() / L"edited.md", "saved");
   original.compare(k.docs() / L"large.md", "the original at the end");

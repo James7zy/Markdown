@@ -369,6 +369,66 @@ TEST(recovery_checkpoint_behind_starts_again_when_it_cannot_go_on) {
   }
 }
 
+// What a log may hold is counted on from the edits that waited: a longer one could not be read again.
+TEST(recovery_checkpoint_behind_keeps_the_limits_of_a_log) {
+  for (const int edits : {65535, 65536, 65537}) {
+    auto e = make_editor();
+    CHECK_EQ(e.insert("A"), EditResult::Ok);
+    RecoveryJournal journal(e);
+    SlowStore slow;
+    CHECK_EQ(journal.sync_behind({}, std::ref(slow), kBudget), JournalResult::Pending);
+    slow.wait();
+    for (int i = 0; i < edits; ++i) {
+      CHECK_EQ(i % 2 ? e.backspace() : e.insert("b"), EditResult::Ok);
+      if (journal.sync_behind({}, std::ref(slow), kBudget) != JournalResult::Pending) CHECK(false);
+    }
+    slow.go = true;
+    CHECK_EQ(collect(journal), JournalResult::Checkpoint);
+    check_log(slow.store, e, {});
+    for (const char* last : {"y", "z"}) {
+      CHECK_EQ(e.insert(last), EditResult::Ok);
+      if (journal.sync_behind({}, std::ref(slow), kBudget) == JournalResult::Pending) CHECK_EQ(collect(journal), JournalResult::Checkpoint);
+      check_log(slow.store, e, {});
+    }
+  }
+  for (const uint64_t more : {uint64_t{0}, uint64_t{1}}) {
+    auto e = make_editor();
+    CHECK_EQ(e.insert("A"), EditResult::Ok);
+    RecoveryJournal journal(e);
+    SlowStore slow;
+    CHECK_EQ(journal.sync_behind({}, std::ref(slow), kBudget), JournalResult::Pending);
+    slow.wait();
+    CHECK_EQ(e.insert(std::string((16u << 20) - 1 + more, 'x')), EditResult::Ok);
+    CHECK_EQ(journal.sync_behind({}, std::ref(slow), kBudget), JournalResult::Pending);
+    slow.go = true;
+    CHECK_EQ(collect(journal), JournalResult::Checkpoint);
+    for (const char* last : {"y", "z"}) {
+      CHECK_EQ(e.insert(last), EditResult::Ok);
+      if (journal.sync_behind({}, std::ref(slow), kBudget) == JournalResult::Pending) CHECK_EQ(collect(journal), JournalResult::Checkpoint);
+      check_log(slow.store, e, {});
+    }
+  }
+}
+
+TEST(recovery_checkpoint_behind_checks_the_origin_again) {
+  auto e = make_editor();
+  CHECK_EQ(e.insert("A"), EditResult::Ok);
+  RecoveryJournal journal(e);
+  const DraftOrigin invalid{"C:/a.md", {}};
+  for (const bool back : {false, true}) {
+    SlowStore slow;
+    journal.reset();
+    CHECK_EQ(journal.sync_behind({}, std::ref(slow), kBudget), JournalResult::Pending);
+    slow.wait();
+    CHECK_EQ(journal.sync_behind(back ? named : invalid, std::ref(slow), kBudget), JournalResult::Pending);
+    if (back) CHECK_EQ(journal.sync_behind({}, std::ref(slow), kBudget), JournalResult::Pending);
+    slow.go = true;
+    CHECK_EQ(collect(journal), back ? JournalResult::Checkpoint : JournalResult::Failed);
+    if (back) check_log(slow.store, e, {});
+    journal.reset();
+  }
+}
+
 TEST(recovery_checkpoint_behind_fails_and_stops_without_harm) {
   auto e = make_editor();
   CHECK_EQ(e.insert("old"), EditResult::Ok);

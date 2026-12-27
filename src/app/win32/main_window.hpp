@@ -145,6 +145,7 @@ class MainWindow {
   std::optional<uint64_t> end_session_revision_;
   uint64_t draft_revision_ = 0;
   bool draft_failed_ = false;
+  std::optional<JournalResult> draft_result_;  // of the background, still to be told
   TextView view_;
   std::wstring path_;  // empty: untitled
   platform::FileVersion saved_disk_;
