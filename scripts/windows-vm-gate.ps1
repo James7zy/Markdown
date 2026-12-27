@@ -72,8 +72,8 @@ try {
         $g.CopyFromScreen(400, 300, 0, 0, $b.Size)
         $script:light += (@(50, 300, 550) | ForEach-Object { $x = $_; 20, 150, 280 | ForEach-Object { $b.GetPixel($x, $_).G } } | Measure-Object -Maximum).Maximum
       } 5
-      if ($light[0] -eq 0 -or $light -contains 30) { break }
-      # Something else was in front from the beginning to the end: nothing was seen, neither light nor dark. Once more.
+      # Once more only if nothing was seen, neither light nor dark: every picture is of the same other thing, and the program ended well.
+      if ("$ended" -ne '0' -or $light[0] -in 0, 30 -or @($light | Sort-Object -Unique).Count -ne 1) { break }
       [uint32]$id = 0; $null = [Gate.Front]::GetWindowThreadProcessId([Gate.Front]::GetForegroundWindow(), [ref]$id)
       Say "covered at the dark start: brightness $($light[0]), in front $((Get-Process -Id $id -ErrorAction SilentlyContinue).Name)"; $black.Close()
     }

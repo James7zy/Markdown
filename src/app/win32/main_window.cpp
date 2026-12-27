@@ -3159,10 +3159,15 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "expect-preview") {
       while (opening_ && !opening_->preview() && !opening_->ready() && ::GetTickCount64() - requested < 10000)
         ::Sleep(1);
-      // Input waiting to be handled puts the preview off, also a mere move of the mouse: handle it first, as the message loop does.
-      for (MSG input; ::PeekMessageW(&input, nullptr, 0, 0, PM_REMOVE | PM_QS_INPUT);) ::TranslateMessage(&input), ::DispatchMessageW(&input);
-      const auto queued = HIWORD(::GetQueueStatus(QS_INPUT));
-      ::SendMessageW(hwnd_, WM_TIMER, kOpenTimer, 0);
+      // Input waiting to be handled puts the preview off until the next timer, also a mere move of the mouse. Windows makes one
+      // when a window appears under the pointer, and reports it some ms before it can be taken from the queue.
+      DWORD queued = 0;
+      for (const auto start = ::GetTickCount64();; ::Sleep(1)) {
+        for (MSG input; ::PeekMessageW(&input, nullptr, 0, 0, PM_REMOVE | PM_QS_INPUT);) ::TranslateMessage(&input), ::DispatchMessageW(&input);
+        queued = HIWORD(::GetQueueStatus(QS_INPUT));
+        ::SendMessageW(hwnd_, WM_TIMER, kOpenTimer, 0);
+        if (preview_ || !opening_ || !queued || ::GetTickCount64() - start > 2000) break;
+      }
       ::UpdateWindow(hwnd_);
       log << "preview paint ms " << ::GetTickCount64() - requested << "\n";
       if (!preview_ || preview_->buffer().size() > 65536 || preview_->buffer().read(0, arg.size()) != arg ||
