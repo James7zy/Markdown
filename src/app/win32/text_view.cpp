@@ -727,6 +727,18 @@ uint32_t TextView::unit_at_xy(const Layout& l, float x, float y) const {
   return best;
 }
 
+uint32_t TextView::unit_in_row(Layout& l, float x, float y) {
+  const uint32_t unit = unit_at_xy(l, x, y);
+  const auto tops = row_tops(l);
+  const auto starts = row_starts(l);
+  size_t row = 0;
+  while (row + 1 < tops.size() && tops[row + 1] <= y) ++row;
+  if (!hit_ok_ || row + 1 >= starts.size() || unit < starts[row + 1]) return unit;
+  float px = 0, py = 0;
+  DWRITE_HIT_TEST_METRICS m{};
+  return SUCCEEDED(l.layout->HitTestTextPosition(starts[row + 1] - 1, FALSE, &px, &py, &m)) ? m.textPosition : unit;
+}
+
 void TextView::fill_units(const Layout& l, float ly, uint32_t us, uint32_t ue, ID2D1Brush* brush) {
   UINT32 n = 0;
   if (hit_ok_) l.layout->HitTestTextRange(us, ue - us, text_x(), ly, nullptr, 0, &n);
@@ -1024,7 +1036,7 @@ int TextView::rows_that_fit(bool up) {
   return std::max(1, rows + static_cast<int>((area - y) / line_height_));  // as if the document went on
 }
 
-uint64_t TextView::offset_at_point(int x_px, int y_px) {
+uint64_t TextView::offset_at_point(int x_px, int y_px, bool past_end) {
   if (visible_.empty()) paint();
   if (visible_.empty()) return 0;
   float x = static_cast<float>(x_px) * 96.0f / static_cast<float>(dpi_);
@@ -1033,7 +1045,8 @@ uint64_t TextView::offset_at_point(int x_px, int y_px) {
   size_t i = 0;
   while (i + 1 < visible_.size() && y >= visible_y_[i] + visible_[i].height) ++i;
   Layout& l = visible_[i];
-  return offset_at(l, unit_at_xy(l, x - text_x(), std::max(0.0f, y - visible_y_[i])));
+  const float lx = x - text_x(), ly = std::max(0.0f, y - visible_y_[i]);
+  return offset_at(l, past_end ? unit_at_xy(l, lx, ly) : unit_in_row(l, lx, ly));
 }
 
 std::optional<uint64_t> TextView::char_at_point(int x_px, int y_px) {
@@ -1104,7 +1117,7 @@ uint64_t TextView::offset_rows_away(uint64_t offset, int rows) {
     if (!make_layout(line, &l)) return offset;
     tops = row_tops(l);
   }
-  return offset_at(l, unit_at_xy(l, preferred_x_, tops[row] + 1.0f));
+  return offset_at(l, unit_in_row(l, preferred_x_, tops[row] + 1.0f));
 }
 
 }  // namespace markdow::app

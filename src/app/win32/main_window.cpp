@@ -903,6 +903,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       dragging_ = true;
       drag_from_text_ = static_cast<float>(GET_X_LPARAM(l)) * 96.0f / view_.dpi() >= view_.text_left();
       const uint64_t off = view_.offset_at_point(GET_X_LPARAM(l), GET_Y_LPARAM(l));
+      drag_from_end_ = view_.offset_at_point(GET_X_LPARAM(l), GET_Y_LPARAM(l), true) != off;
       displayed().set_caret(off, m == WM_LBUTTONDOWN && (w & MK_SHIFT));
       if (m == WM_LBUTTONDBLCLK) {  // select the word under the pointer
         displayed().move_word_right(false);
@@ -927,7 +928,10 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
         if (y > rc.bottom - static_cast<int>(view_.line_height_px() * 2)) view_.scroll_rows(1);
         const float x = static_cast<float>(GET_X_LPARAM(l)) * 96.0f / view_.dpi(), left = view_.text_left();
         if ((x < left && drag_from_text_) || x > left + view_.text_width()) view_.scroll_columns(x < left ? -2 : 2);
-        displayed().set_caret(view_.offset_at_point(GET_X_LPARAM(l), y), true);
+        // Over a row's end the last character is selected too, but not by a click there with an unsteady hand.
+        const uint64_t in_row = view_.offset_at_point(GET_X_LPARAM(l), y);
+        const bool still = drag_from_end_ && in_row == displayed().anchor();
+        displayed().set_caret(still ? in_row : view_.offset_at_point(GET_X_LPARAM(l), y, true), true);
         after_edit(false);
       }
       return 0;
@@ -2207,7 +2211,7 @@ void MainWindow::on_drop(HDROP drop) {
     uint64_t offset = editor_->caret();
     if (inside && !late && !::IsIconic(hwnd_) && view_.status_at(at.x, at.y) == TextView::StatusPart::None) {
       ::RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);  // lay out the text as it is now
-      offset = view_.offset_at_point(at.x, at.y);
+      offset = view_.offset_at_point(at.x, at.y, true);
     }
     if (insert_image_files(files, offset)) after_edit();
   }
@@ -3401,6 +3405,46 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         pump(5);
       }
       ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, MAKELPARAM(p.x, y));
+    } else if (cmd == "expect-row-ends") {
+      // In the first line on screen, over that many wrapped rows (nothing to see under Wine, which does not wrap): a
+      // click right of a row's end stays in the row, and then selects nothing when the hand moves; a drag from the
+      // row's start over its end selects all of it; Down and Up from there go row by row and back to the same place.
+      ::InvalidateRect(hwnd_, nullptr, FALSE);
+      ::UpdateWindow(hwnd_);
+      Editor& e = displayed();
+      const float pitch = view_.wrapped_pitch() * view_.dpi() / 96.0f;
+      const int rows = pitch > 0 ? std::stoi(arg) : 0, right = static_cast<int>((view_.text_left() + view_.text_width() - 2) * view_.dpi() / 96.0f),
+                left = static_cast<int>(view_.text_left() * view_.dpi() / 96.0f) + 1;
+      const auto row = [&] { uint32_t r = 0; view_.side_of(e.caret(), &r); return static_cast<int>(r); };
+      const auto mouse = [&](UINT m, int x, int r) { ::SendMessageW(hwnd_, m, m == WM_LBUTTONUP ? 0 : MK_LBUTTON, MAKELPARAM(x, static_cast<int>((r + 0.5f) * pitch))); };
+      const std::string where = " of row ";
+      for (int r = 0; r < rows; ++r) {
+        mouse(WM_LBUTTONDOWN, left, r);
+        const auto from = e.caret();
+        mouse(WM_LBUTTONUP, left, r);
+        mouse(WM_LBUTTONDOWN, left, r + 1);
+        const auto next = e.caret();
+        mouse(WM_LBUTTONUP, left, r + 1);
+        mouse(WM_LBUTTONDOWN, left, r);
+        mouse(WM_MOUSEMOVE, right, r);
+        mouse(WM_LBUTTONUP, right, r);
+        if (e.sel_start() != from || e.sel_end() != next) fail("a drag selects " + std::to_string(e.sel_start()) + "-" + std::to_string(e.sel_end()) + where + std::to_string(r));
+        mouse(WM_LBUTTONDOWN, right, r);
+        mouse(WM_MOUSEMOVE, right - 1, r);
+        mouse(WM_LBUTTONUP, right - 1, r);
+        if (row() != r) fail("a click right of the end" + where + std::to_string(r) + " leads to row " + std::to_string(row()));
+        if (e.has_selection()) fail("a click right of the end" + where + std::to_string(r) + " selects");
+      }
+      for (int start = 0; start + 1 < rows; ++start) {
+        mouse(WM_LBUTTONDOWN, right, start);
+        mouse(WM_LBUTTONUP, right, start);
+        const auto from = e.caret();
+        for (int r = start + 1; r < rows; ++r)
+          if (::SendMessageW(hwnd_, WM_KEYDOWN, VK_DOWN, 0), row() != r) fail("Down leads to row " + std::to_string(row()) + ", not " + std::to_string(r));
+        for (int r = rows - 1; r-- > start;)
+          if (::SendMessageW(hwnd_, WM_KEYDOWN, VK_UP, 0), row() != r) fail("Up leads to row " + std::to_string(row()) + ", not " + std::to_string(r));
+        if (e.caret() != from) fail("Up leads back to " + std::to_string(e.caret()) + ", not " + std::to_string(from));
+      }
     } else if (cmd == "expect-sideways") {  // characters that the text is moved by, or "some"
       const float by = view_.shift() / view_.char_width();
       if (arg == "some" ? by < 1 : std::abs(by - std::stof(arg)) > 0.6f) fail("moved by " + std::to_string(by));

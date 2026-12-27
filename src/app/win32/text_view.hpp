@@ -87,7 +87,9 @@ class TextView {
   uint64_t last_whole_line() const;  // self-test: as painted
 
   // Pointer mapping. x, y are client pixels.
-  uint64_t offset_at_point(int x, int y);
+  // The end of a wrapped row is the start of the next one, where the caret is drawn. Right of a row's end this leads
+  // before its last character, so that the caret stays in the row; with past_end, for a selection, behind it.
+  uint64_t offset_at_point(int x, int y, bool past_end = false);
   // The start of the character drawn under the point, if any: unlike offset_at_point it never moves to the
   // nearest caret gap, so the right half of a character or the end of a wrapped row stays on that character.
   std::optional<uint64_t> char_at_point(int x, int y);
@@ -215,6 +217,7 @@ class TextView {
   // Hit testing with the monospace fallback (see precise()). x, y are inside the layout, in DIPs.
   void pos_of(const Layout& l, uint32_t unit, float* x, float* y, float* h) const;
   uint32_t unit_at_xy(const Layout& l, float x, float y) const;
+  uint32_t unit_in_row(Layout& l, float x, float y);  // not past the row's last character
   void draw_figure(const Layout& l, float ly);
   void fill_units(const Layout& l, float ly, uint32_t us, uint32_t ue, ID2D1Brush* brush);
   bool wraps() const { return wrap_ && (hit_ok_ || wrap_anyway_); }
