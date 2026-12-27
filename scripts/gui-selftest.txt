@@ -1918,8 +1918,28 @@ word-drag <one|one
 expect-selection one 
 word-drag three|seven|<five
 expect-selection three 
+pause 700
 word-drag .three|seven
 expect-selection hree five s
+word-drag =three
+expect-selection one three five seven
+word-drag =three|正文
+expect-selection one three five seven\n中文，正文 end
+word-drag =正文|three
+expect-selection one three five seven\n中文，正文 end
+key shift+right
+expect-selection ne three five seven\n中文，正文 end
+word-drag =three|正文|five
+expect-selection one three five seven
+word-drag ^three
+expect-selection t
+word-drag three|正文
+word-drag .five|seven
+expect-selection ive s
+word-drag three|!Q|seven
+expect-selection 
+expect-text one Qfive seven\n中文，正文 end
+cmd undo
 word-drag 正文|three
 expect-selection three five seven\n中文，正文 
 answer no
