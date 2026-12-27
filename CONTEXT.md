@@ -111,6 +111,7 @@
 | 74 | 位置、统计、草稿恢复与异常记录的 111 个场景在虚拟机门禁中运行 | MKD-91 | [验收报告](docs/reports/mkd-91-native-restarts.md)，虚拟机已验 |
 | 75 | 超长行中候选窗仍在光标所在行 | MKD-90 | [验收报告](docs/reports/mkd-90-long-line-ime.md)，虚拟机已验 |
 | 76 | 光标、删除按字形簇；真实 DirectWrite 上光标与单击往返对应 | MKD-27 | [验收报告](docs/reports/mkd-27-graphemes.md)，虚拟机已验，微软拼音待实机 |
+| 77 | 512 MiB 内存上限下编辑 2 GiB 文件，逐字节核对 | MKD-50 | [验收报告](docs/reports/mkd-50-large-file-limit.md)，虚拟机通过，峰值 17 MiB |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包验收 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 基线与原生构建待开始，打包已实现、待实机 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
@@ -124,7 +125,7 @@
 - **虚拟机验收**：SSH 主机 `D` 上的 Windows 11 虚拟机是合入代码的必需门禁（[规则](docs/loop/README.md#必需门禁)）。试用说明第 13–31 项已在其中逐项试过（[记录](docs/reports/mkd-88-native-trial.md#试用记录)）。
 - **等待**：虚拟机做不到、须在实机确认的只剩：150% 与 200% 缩放、不同缩放比例的多显示器、微软拼音、浏览器与 Office 图片。
 - **下一步**：按[路线图](docs/plans/execution-plan-windows-first.md)做原生构建（MKD-71）、性能基线（MKD-70，物理机）与可靠性复验（MKD-27、52）。
-- **未结跟进**：MKD-83 首字节密集样本的查找耗时（[三轮候选均未保留](docs/reports/mkd-83-dense-search.md)，等用户裁决是否再试）；MKD-47 远端 Windows CI；MKD-70 / MKD-71 实机基线与原生构建。
+- **未结跟进**：MKD-92 很大的文档在首次编辑与保存时窗口无响应；MKD-83 首字节密集样本的查找耗时（[三轮候选均未保留](docs/reports/mkd-83-dense-search.md)，等用户裁决是否再试）；MKD-47 远端 Windows CI；MKD-70 / MKD-71 实机基线与原生构建。
 - **门禁**：按 [Loop 必需门禁](docs/loop/README.md#必需门禁)。
 - **环境**：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
 
