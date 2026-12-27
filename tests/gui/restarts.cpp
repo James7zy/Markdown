@@ -312,6 +312,12 @@ void recovery(Desk& k) {
   k.run("the draft of a file that was renamed", {"answer cancel", "start-recovery", "expect-message moved.md", "answer yes", "cmd recover", "expect-text Mtext", "answer no", "new"});
   same(k.root() / L"moved.md", "text");
 
+  write(k.root() / L"moving-large.md", times(1 << 20, "0123456789abcdef\n"));  // saved on a thread
+  killed({"start-recovery", "open " + file("moving-large.md"), "type M", "pause 1000", "external-move " + file("moving-large.md") + "|" + file("moved-large.md"), "slow-save 0 fail", "answer yes", "cmd save",
+          "expect-message 保存失败", "expect-title *moved-large.md - markdow", "pause 1000", "expect-dirty 1"});
+  k.run("the draft of a renamed file that could not be saved", {"answer cancel", "start-recovery", "expect-message moved-large.md", "answer yes", "cmd recover", "expect-dirty 1", "answer no", "new"});
+  fs::remove(k.root() / L"moved-large.md");
+
   k.run("closing without saving leaves no draft", {"start-recovery", "type draft", "answer cancel", "expect-close 0", "expect-dirty 1", "answer no", "expect-close 1"});
   count(0);
 
