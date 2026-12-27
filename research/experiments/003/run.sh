@@ -10,7 +10,7 @@ declare -A rev=([kmp]=1705c82 [first]=$first [rare]=dbc66d5 [wide]=)
 versions=(kmp first rare); [[ $1 == *-2 ]] && versions+=(wide)
 for v in "${versions[@]}"; do
   if [[ -n ${rev[$v]} ]]; then git show "${rev[$v]}:src/editor/literal_search.cpp" > "$R/$v.cpp"; else cp src/editor/literal_search.cpp "$R/$v.cpp"; fi
-  g++ -std=c++23 -O2 -DNDEBUG -Isrc -Ibenchmarks "$E/probe.cpp" "$R/$v.cpp" -Lbuild -lmarkdow_harness -lmarkdow_platform -lmarkdow_core -pthread -o "$R/probe-$v"
+  g++ -std=c++23 -O2 -DNDEBUG $([[ $v == kmp ]] && echo -DNO_FIND_ALL) -Isrc -Ibenchmarks "$E/probe.cpp" "$R/$v.cpp" -Lbuild -lmarkdow_harness -lmarkdow_platform -lmarkdow_core -pthread -o "$R/probe-$v"
 done
 if [[ $1 == main* ]]; then
   groups=("sparse-1|1|终点🙂|miss" "sparse-2|2|终点🙂|miss" "sparse-3|3|终点🙂|miss" "lead-1|1|的终点🙂|miss" "dense|ab|a终点🙂|miss" "dense-all|ab|abb|miss" "dense-end|ab-end|a终点🙂|end")
@@ -29,7 +29,7 @@ for g in "${groups[@]}"; do
     if [[ $text == ab* ]]; then "$R/probe-first" "$R/$text.md" "$text"; elif [[ $text == *-* ]]; then "$R/probe-first" "$R/$text.md" "${text%-*}" "${text##*-}"; else "$R/probe-first" "$R/$text.md" doc "$text"; fi
   fi
   for rep in 1 2 3 4 5 6 7; do
-    for v in "${versions[@]}"; do printf '%s\t%s\t%s\t%s\n' "$name" "$v" "$rep" "$("$R/probe-$v" "$R/$text.md" run "$needle" "$result")" >> "$R/$1.tsv"; done
+    for v in "${versions[@]}"; do [[ $v == kmp && $result == all ]] || printf '%s\t%s\t%s\t%s\n' "$name" "$v" "$rep" "$("$R/probe-$v" "$R/$text.md" run "$needle" "$result")" >> "$R/$1.tsv"; done
   done
 done
 python3 - "$R/$1.tsv" <<'PY'

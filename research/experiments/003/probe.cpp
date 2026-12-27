@@ -14,6 +14,12 @@
 
 using namespace markdow;
 
+#ifdef NO_FIND_ALL  // 1705c82 has none
+namespace markdow {
+FindState find_all_literals(const ByteSource&, uint64_t, std::string_view, bool, const std::atomic_bool&, std::vector<uint64_t>&) { return FindState::Invalid; }
+}
+#endif
+
 int main(int argc, char** argv) {
   if (argc < 3) return 2;
   constexpr uint64_t size = 100ull << 20;
