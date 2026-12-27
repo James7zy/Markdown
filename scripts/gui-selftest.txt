@@ -1936,6 +1936,18 @@ expect-selection t
 word-drag three|正文
 word-drag .five|seven
 expect-selection ive s
+word-drag =three|<中文
+expect-selection one three five seven\n中文，正文 end
+word-drag =three
+word-drag .three|seven
+expect-selection hree five s
+saveas @DIR@/out/drag.md
+word-drag three|$|seven
+expect-selection three five seven
+word-drag three|/|seven
+expect-mode reading
+reading
+expect-selection three 
 word-drag three|!Q|seven
 expect-selection 
 expect-text one Qfive seven\n中文，正文 end

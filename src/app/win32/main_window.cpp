@@ -2018,6 +2018,7 @@ bool MainWindow::save_to(const std::wstring& path) {
   if (reading_current) reading_revision_ = editor_->revision();
   if (styled_revision_ + 1 == editor_->revision()) styled_revision_ = editor_->revision();
   if (stats_revision_ + 1 == editor_->revision()) stats_revision_ = editor_->revision();
+  if (drag_editor_ == editor_.get() && drag_revision_ + 1 == editor_->revision()) drag_revision_ = editor_->revision();
   clear_drafts();
   update_title();
   ::InvalidateRect(hwnd_, nullptr, FALSE);
@@ -3459,16 +3460,24 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       }
       ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, MAKELPARAM(p.x, y));
     } else if (cmd == "word-drag") {  // "A|B|...": a double click inside the first A, then the pointer moves to each of the others
-      // "<A" means the left edge of A, ".A" a single click, "=A" a triple one, "^A" one whose third has Shift; "!x" types x.
+      // "<A" means the left edge of A, ".A" a single click, "=A" a triple one, "^A" one whose third has Shift; "!x" types x,
+      // "/" goes to the reading view, "$" saves. The first two end the drag.
       ::PostMessageW(hwnd_, WM_NULL, 0, 0);  // brings the message time up to now
       pump(20);
       const std::string shown = displayed().buffer().read(0, displayed().buffer().size());
       std::istringstream in(arg);
-      bool first = true;
+      bool first = true, ends = false;
       for (std::string text; std::getline(in, text, '|');) {
         const char kind = text[0];
         if (kind == '!') {
           ::SendMessageW(hwnd_, WM_CHAR, static_cast<WPARAM>(text[1]), 0);
+          ends = true;
+          continue;
+        }
+        if (text == "$" || text == "/") {
+          ::SendMessageW(hwnd_, WM_COMMAND, text == "$" ? ID_FILE_SAVE : ID_VIEW_READING, 0);
+          for (int i = 0; text == "/" && !reading_ && i < 100; ++i) pump(20);
+          ends = text == "/";
           continue;
         }
         if (std::string_view("<.=^").contains(kind)) text.erase(0, 1);
@@ -3496,6 +3505,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         ::SendMessageW(hwnd_, WM_MOUSEMOVE, MK_LBUTTON, where);
         first = false;
       }
+      if (ends != !dragging_ || ends != (::GetCapture() != hwnd_)) fail(ends ? "still dragging" : "the drag has ended");
       ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, 0);
     } else if (cmd == "expect-at-row-end") {  // after expect-row-ends; nothing to see under Wine
       if (view_.wrapped_pitch() > 0 && view_.row_end() != displayed().caret()) fail("the caret is not at a row's end");
