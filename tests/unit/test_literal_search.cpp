@@ -1,6 +1,7 @@
 #include "editor/document_tasks.hpp"
 
 #include <chrono>
+#include <random>
 #include <thread>
 
 #include "buffer/piece_tree.hpp"
@@ -78,6 +79,45 @@ TEST(literal_search_cross_chunk_utf8_crlf_and_long_prefix) {
     auto r = find_literal(*src, {0, pos, pos}, pad + "a" + pad, true, forward, {});
     CHECK(r.state == F::Found && r.offset == pad.size());
   }
+}
+
+// Texts whose blocks are full of some bytes of the pattern and short of others, with whole and broken copies of it, many of
+// them over the borders of blocks, against a plain search.
+TEST(literal_search_skips_no_hit_in_dense_and_mixed_blocks) {
+  std::mt19937 rng(83);
+  const auto below = [&](size_t n) { return static_cast<size_t>(rng() % n); };
+  const std::string fills[] = {"ab", "a", "abb", "xyz ", "aAbB", "的", "a终"};
+  const std::string needles[] = {"a终点🙂", "abb", "bZ", "Zab", "aabZb", "终点", "abababababZ", "z a", "Ab"};
+  size_t found = 0;
+  for (int round = 0; round < 400; ++round) {
+    const std::string& needle = needles[below(std::size(needles))];
+    std::string text;
+    while (text.size() < 2 * chunk + 500) {
+      const std::string& fill = fills[below(std::size(fills))];
+      for (size_t end = text.size() + 1 + below(chunk); text.size() < end;) text += fill;
+      const size_t border = (text.size() / chunk + 1) * chunk;
+      if (below(2)) for (const size_t to = border - below(needle.size() + 2); text.size() < to;) text += 'q';
+      text += below(3) ? needle : needle.substr(0, 1);
+    }
+    const bool match_case = below(2);
+    const auto folded = [&](std::string s) {
+      if (!match_case) for (char& c : s) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+      return s;
+    };
+    const std::string in = folded(text), what = folded(needle);
+    std::vector<uint64_t> expected, hits;
+    for (size_t at = in.find(what); at != std::string::npos; at = in.find(what, at + what.size())) expected.push_back(at);
+    const auto src = memory_source(text);
+    CHECK(find_all_literals(*src, 0, needle, match_case, {}, hits) == (expected.empty() ? F::NotFound : F::Found));
+    CHECK(hits == expected);
+    found += hits.size();
+    const uint64_t from = below(text.size());
+    size_t at = in.find(what, from);
+    if (at == std::string::npos) at = in.find(what);
+    const auto r = find_literal(*src, {0, from, from}, needle, match_case, true, {});
+    CHECK(at == std::string::npos ? r.state == F::NotFound : r.state == F::Found && r.offset == at);
+  }
+  CHECK(found > 1000);
 }
 
 TEST(literal_search_nearby_hit_above_four_gib) {
