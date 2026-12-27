@@ -227,6 +227,14 @@ bool allow(const fs::path& p, const std::string& text) {
   ::LocalFree(sd);
   return ok;
 }
+std::string data_of(const fs::path& p) {  // asks for nothing but the data
+  const HANDLE h = ::CreateFileW(p.c_str(), FILE_READ_DATA, 7, nullptr, OPEN_EXISTING, 0, nullptr);
+  char text[16];
+  DWORD n = 0;
+  if (h == INVALID_HANDLE_VALUE || !::ReadFile(h, text, sizeof text, &n, nullptr)) n = 0;
+  ::CloseHandle(h);
+  return std::string(text, n);
+}
 std::string owner(const fs::path& p) { return sddl(p, OWNER_SECURITY_INFORMATION).substr(2); }
 platform::SaveResult save_text(const fs::path& p, const std::string& text) {
   return platform::save_file(utf8(p), text.size(), from(text), platform::file_version(utf8(p)));
@@ -256,12 +264,47 @@ TEST(save_keeps_windows_permissions) {
     return true;
   }).error == platform::SaveError::None);
   CHECK_EQ(during, sddl(a));
+  // Permissions that change meanwhile hold.
+  const std::string late = "D:P(A;;FA;;;" + me + ")(A;;FR;;;SY)";
+  CHECK(platform::save_file(utf8(a), text.size(), [&](uint64_t, std::span<char> out) {
+    CHECK(allow(a, late));
+    std::copy_n(text.data(), out.size(), out.data());
+    return true;
+  }).error == platform::SaveError::None);
+  CHECK_EQ(sddl(a), late);
   // One that is moved here keeps what it had: nothing is worked out anew from this folder.
-  put(d / "plain.md", "old");
-  const std::string plain = sddl(d / "plain.md");
-  CHECK(save_text(d / "plain.md", "new").error == platform::SaveError::None);
-  CHECK_EQ(sddl(d / "plain.md"), plain);
-  CHECK_EQ(entries(d), 2u);
+  fs::create_directory(d / "private");
+  CHECK(allow(d / "private", "D:P(A;OICI;FA;;;" + me + ")"));
+  put(d / "private" / "m.md", "old");
+  fs::rename(d / "private" / "m.md", d / "m.md");
+  const std::string moved = sddl(d / "m.md");
+  CHECK(moved != inherited);
+  CHECK(save_text(d / "m.md", "new").error == platform::SaveError::None);
+  CHECK_EQ(sddl(d / "m.md"), moved);
+  for (const std::string& access : {std::string("D:NO_ACCESS_CONTROL"), "D:P(D;;FW;;;BG)(A;;FA;;;" + me + ")"}) {
+    CHECK(allow(a, access));
+    CHECK(save_text(a, "new").error == platform::SaveError::None);
+    CHECK_EQ(sddl(a), access);
+  }
+  CHECK_EQ(entries(d), 3u);
+}
+
+TEST(save_asks_before_it_loses_permissions) {
+  if (in_wine()) return;
+  const fs::path d = fresh_dir("unknown"), a = d / "a.md";
+  put(a, "old");
+  const std::string inherited = sddl(a), me = owner(a);
+  CHECK(allow(a, "D:P(A;;0x1101bf;;;OW)(A;;0x1101bf;;;" + me + ")"));  // not even its owner may read or change them
+  CHECK_EQ(sddl(a), "none");
+  const auto r = save_text(a, "new");
+  CHECK(r.error == platform::SaveError::Unkept);
+  CHECK(r.detail.starts_with("访问权限：") && r.detail.size() > 20);
+  CHECK(data_of(a) == "old");
+  CHECK_EQ(entries(d), 1u);
+  CHECK(platform::save_file(utf8(a), 3, from("new"), platform::file_version(utf8(a)), true).error == platform::SaveError::None);
+  CHECK(slurp(a) == "new");
+  CHECK_EQ(sddl(a), inherited);
+  CHECK_EQ(entries(d), 1u);
 }
 
 TEST(save_refuses_a_file_that_may_not_be_written) {
@@ -313,6 +356,17 @@ TEST(save_keeps_windows_attributes_and_streams) {
   CHECK(slurp(a.wstring() + L":大") == big);
   CHECK(::GetFileAttributesW((a.wstring() + L":empty").c_str()) != INVALID_FILE_ATTRIBUTES);
   CHECK_EQ(entries(d), 1u);
+  // Data rights are enough, and a long path is no obstacle.
+  const fs::path deep = fs::path(L"\\\\?\\" + fs::absolute(d).make_preferred().wstring()) / std::wstring(120, L'长') / std::wstring(120, L'夹');
+  fs::create_directories(deep);
+  const fs::path b = deep / "b.md";
+  put(b, "old");
+  put(b.wstring() + L":note", "kept");
+  CHECK(allow(b, "D:P(A;;0x1700a7;;;" + owner(b) + ")"));  // read and write data and attributes, delete, permissions
+  CHECK(save_text(b, "new").error == platform::SaveError::None);
+  CHECK(data_of(b.wstring() + L":note") == "kept");
+  for (const fs::path& p : {b, deep, deep.parent_path()}) CHECK(fs::remove(p));  // also: no other file is left in there. The library lists
+                                                                                  // the wrong folder for a path this long and never ends removing it.
 }
 #else
 TEST(save_through_a_symlink_keeps_the_link) {  // S7 (gate-2 m4)

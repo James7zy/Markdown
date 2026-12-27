@@ -60,7 +60,7 @@ class MainWindow {
   bool save();
   bool save_as();
   bool save_to(const std::wstring& path);
-  std::optional<DocumentSave::Result> save_behind(const std::string& target, const platform::FileVersion& expected);
+  std::optional<DocumentSave::Result> save_behind(const std::string& target, const platform::FileVersion& expected, bool lossy);
   void test_while_saving(HWND panel, bool written);
   bool load(const std::wstring& path);
   bool adopt(const std::wstring& path, DocumentSource input, bool return_to_place);  // the shared end of a synchronous open

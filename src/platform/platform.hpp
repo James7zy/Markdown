@@ -80,17 +80,19 @@ class DraftFile {
 // the temp file removed. Replacing a file that open_file_source still holds keeps that source readable.
 // With an expected version, refuse stale targets before writing and again before replacing.
 // These metadata checks are not an atomic compare-and-swap across processes.
-enum class SaveError : uint8_t { None, CreateTemp, Read, Write, Replace, Conflict };
+// Unkept: the new file cannot get what the old one has besides its text (permissions, streams, ...); nothing is
+// replaced unless lossy says so.
+enum class SaveError : uint8_t { None, CreateTemp, Read, Write, Replace, Conflict, Unkept };
 struct SaveResult {
   SaveError error = SaveError::None;
-  std::string detail;  // OS error or conflict message, UTF-8
+  std::string detail;  // OS error or conflict message, UTF-8; for Unkept what would be lost, and why
 };
 inline SaveResult save_conflict() {
   return {SaveError::Conflict, "目标文件已变化或无法核对，请另存为"};
 }
 SaveResult save_file(const std::string& path, uint64_t size,
                      const std::function<bool(uint64_t offset, std::span<char> out)>& read,
-                     std::optional<FileVersion> expected = std::nullopt);
+                     std::optional<FileVersion> expected = std::nullopt, bool lossy = false);
 // Evicts the file's pages from the OS cache so the next read is cold. Returns false if unsupported.
 bool drop_file_cache(const std::string& path);
 // Peak memory of this process (spec MKD-68). Fields a platform cannot measure stay empty.

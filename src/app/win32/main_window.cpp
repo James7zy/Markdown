@@ -1870,13 +1870,13 @@ INT_PTR CALLBACK save_proc(HWND panel, UINT m, WPARAM w, LPARAM l) {
 
 // Saves from a snapshot on another thread. Meanwhile our windows take no input, so the text stays as it is, but they are
 // painted, and after half a second a dialog shows how far it is. Nothing if that is not possible.
-std::optional<DocumentSave::Result> MainWindow::save_behind(const std::string& target, const platform::FileVersion& expected) {
+std::optional<DocumentSave::Result> MainWindow::save_behind(const std::string& target, const platform::FileVersion& expected, bool lossy) {
   std::optional<DocumentSave> job;
   try {
     auto view = editor_->detached_snapshot(kFindSnapshotBytes);
     if (!view) return std::nullopt;
     if (save_wait_ms_ || save_fails_) view->source = std::make_shared<SlowSource>(std::move(view->source), save_wait_ms_, save_fails_);
-    job.emplace(target, std::move(view->source), expected);
+    job.emplace(target, std::move(view->source), expected, lossy);
   } catch (const std::exception&) {
     return std::nullopt;
   }
@@ -1983,16 +1983,22 @@ bool MainWindow::save_to(const std::wstring& path) {
   const auto revision = editor_->revision();
   platform::SaveResult r;
   platform::FileVersion written;
-  if (auto behind = b.size() >= kSaveBehindBytes ? save_behind(target, bound ? saved_disk_ : disk) : std::nullopt) {
-    if (behind->cancelled) return false;
-    r = std::move(behind->save);
-    if (editor_->revision() == revision) written = behind->written;  // else it is not the text of the file
-  } else {
-    const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
-    r = platform::save_file(target, b.size(), [&](uint64_t off, std::span<char> out) { return b.read_exact(off, out); },
-                            bound ? saved_disk_ : disk);
-    if (r.error == platform::SaveError::None) written = verified_version(target, b);
-    ::SetCursor(old);
+  for (bool lossy = false;; lossy = true) {
+    if (auto behind = b.size() >= kSaveBehindBytes ? save_behind(target, bound ? saved_disk_ : disk, lossy) : std::nullopt) {
+      if (behind->cancelled) return false;
+      r = std::move(behind->save);
+      if (editor_->revision() == revision) written = behind->written;  // else it is not the text of the file
+    } else {
+      const HCURSOR old = ::SetCursor(::LoadCursorW(nullptr, IDC_WAIT));
+      r = platform::save_file(target, b.size(), [&](uint64_t off, std::span<char> out) { return b.read_exact(off, out); },
+                              bound ? saved_disk_ : disk, lossy);
+      if (r.error == platform::SaveError::None) written = verified_version(target, b);
+      ::SetCursor(old);
+    }
+    if (r.error != platform::SaveError::Unkept || lossy) break;
+    if (message(L"保存后无法保留原文件的" + to_wide(r.detail) + L"\n" + path +
+                L"\n\n仍要保存吗？" + (r.detail.starts_with("访问权限") ? L"保存后的文件使用所在文件夹的权限，能访问它的人可能变多。" : L""), MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES)
+      return false;
   }
   if (r.error == platform::SaveError::Conflict && bound)
     return resolve_change(platform::file_version(to_utf8(path_)), true);

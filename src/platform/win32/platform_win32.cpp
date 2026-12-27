@@ -295,13 +295,29 @@ std::vector<unsigned char> access_of(HANDLE h) {
   return sd;
 }
 
+// The same entries in the same order, and as much or as little open to those of the folder.
+bool same_access(std::vector<unsigned char> a, std::vector<unsigned char> b) {
+  const auto list = [](std::vector<unsigned char>& sd, SECURITY_DESCRIPTOR_CONTROL& control) -> std::optional<std::string_view> {
+    BOOL present = FALSE, byDefault = FALSE;
+    PACL acl = nullptr;
+    DWORD revision = 0;
+    if (sd.empty() || !::GetSecurityDescriptorDacl(sd.data(), &present, &acl, &byDefault) ||
+        !::GetSecurityDescriptorControl(sd.data(), &control, &revision)) return std::nullopt;
+    return present && acl ? std::string_view(reinterpret_cast<const char*>(acl), acl->AclSize) : std::string_view();
+  };
+  SECURITY_DESCRIPTOR_CONTROL ca = 0, cb = 0;
+  const auto x = list(a, ca), y = list(b, cb);
+  return x && y && *x == *y && !((ca ^ cb) & SE_DACL_PROTECTED);
+}
+
 // What a file has besides its text, for the one that replaces it (spec MKD-44 keep-metadata).
 struct Kept {
-  DWORD error = 0;  // ERROR_ACCESS_DENIED: the user may not write to the file
+  bool denied = false;  // the user may not write to the file
+  DWORD unknown = 0;    // it has permissions, but this kept them from being read
   DWORD attributes = 0;
   FILETIME created{};
-  bool has_access = false, has_streams = false;  // what the volume knows
-  std::vector<unsigned char> access;
+  bool has_streams = false;
+  std::vector<unsigned char> access;  // empty: none, or unknown
 
   explicit Kept(const std::wstring& path) {
     constexpr DWORD kShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
@@ -309,37 +325,42 @@ struct Kept {
       return ::CreateFileW(path.c_str(), rights, kShareAll, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     };
     HANDLE h = open(FILE_WRITE_DATA);
-    if (h == INVALID_HANDLE_VALUE) {
-      error = ::GetLastError();
-      if (error != ERROR_SHARING_VIOLATION) return;  // that says nothing about permission: replacing decides
-    } else {
-      ::CloseHandle(h);
-    }
+    if (h != INVALID_HANDLE_VALUE) ::CloseHandle(h);
+    else denied = ::GetLastError() == ERROR_ACCESS_DENIED;  // any other reason: replacing it decides
+    if (denied) return;
     h = open(READ_CONTROL | FILE_READ_ATTRIBUTES);
-    error = h == INVALID_HANDLE_VALUE ? ::GetLastError() : 0;
-    if (error) return;
+    if (h == INVALID_HANDLE_VALUE) {
+      unknown = ::GetLastError();
+      h = open(FILE_READ_ATTRIBUTES);
+      if (h == INVALID_HANDLE_VALUE) return;
+    }
     BY_HANDLE_FILE_INFORMATION info{};
+    if (::GetFileInformationByHandle(h, &info)) {
+      attributes = info.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ENCRYPTED | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED);
+      created = info.ftCreationTime;
+    }
     DWORD flags = 0;
-    if (!::GetFileInformationByHandle(h, &info) || !::GetVolumeInformationByHandleW(h, nullptr, 0, nullptr, nullptr, &flags, nullptr, 0))
-      error = ::GetLastError();
-    attributes = info.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ENCRYPTED | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED);
-    created = info.ftCreationTime;
-    has_access = flags & FILE_PERSISTENT_ACLS;
-    has_streams = flags & FILE_NAMED_STREAMS;
-    if (has_access) access = access_of(h);
+    const bool told = ::GetVolumeInformationByHandleW(h, nullptr, 0, nullptr, nullptr, &flags, nullptr, 0);  // some shares do not
+    has_streams = !told || (flags & FILE_NAMED_STREAMS);
+    if (!unknown && (!told || (flags & FILE_PERSISTENT_ACLS))) {
+      access = access_of(h);
+      if (access.empty()) unknown = ::GetLastError();
+    }
+    if (!(flags & FILE_PERSISTENT_ACLS)) unknown = 0;
     ::CloseHandle(h);
   }
 };
 
 bool copy_stream(const std::wstring& from, const std::wstring& to, std::vector<char>& chunk) {
   constexpr DWORD kShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
-  const HANDLE in = ::CreateFileW(from.c_str(), GENERIC_READ, kShareAll, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  const HANDLE in = ::CreateFileW(from.c_str(), FILE_READ_DATA, kShareAll, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (in == INVALID_HANDLE_VALUE) return false;
-  const HANDLE out = ::CreateFileW(to.c_str(), GENERIC_WRITE, kShareAll, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+  const HANDLE out = ::CreateFileW(to.c_str(), FILE_WRITE_DATA, kShareAll, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
   bool ok = out != INVALID_HANDLE_VALUE;
   for (DWORD n = 1, put = 0; ok && n;)
     ok = ::ReadFile(in, chunk.data(), static_cast<DWORD>(chunk.size()), &n, nullptr) &&
          (!n || (::WriteFile(out, chunk.data(), n, &put, nullptr) && put == n));
+  ok = ok && ::FlushFileBuffers(out);
   const DWORD error = ::GetLastError();
   if (out != INVALID_HANDLE_VALUE) ::CloseHandle(out);
   ::CloseHandle(in);
@@ -351,7 +372,10 @@ bool copy_stream(const std::wstring& from, const std::wstring& to, std::vector<c
 bool copy_streams(const std::wstring& from, const std::wstring& to, std::vector<char>& chunk) {
   WIN32_FIND_STREAM_DATA item;
   const HANDLE find = ::FindFirstStreamW(from.c_str(), FindStreamInfoStandard, &item, 0);
-  if (find == INVALID_HANDLE_VALUE) return ::GetLastError() == ERROR_HANDLE_EOF;
+  if (find == INVALID_HANDLE_VALUE) {
+    const DWORD error = ::GetLastError();
+    return error == ERROR_HANDLE_EOF || error == ERROR_NOT_SUPPORTED || error == ERROR_INVALID_FUNCTION || error == ERROR_INVALID_PARAMETER;
+  }
   const auto name = [](const std::wstring& file, const wchar_t* stream) {
     return win32::sibling_path(file, file.substr(file.find_last_of(L'\\') + 1) + stream);
   };
@@ -464,21 +488,22 @@ FileVersion file_version(const std::string& path) {
 
 SaveResult save_file(const std::string& path, uint64_t size,
                      const std::function<bool(uint64_t, std::span<char>)>& read,
-                     std::optional<FileVersion> expected) {
+                     std::optional<FileVersion> expected, bool lossy) {
   const std::wstring target = win32::to_win_path(path);
   const auto changed = [&] { return expected && !expected->matches(probe_version(target, true)); };
   if (expected && (invalid_target(path) || changed())) return save_conflict();
   if (target.empty()) return {SaveError::CreateTemp, "invalid path"};
   const size_t slash = target.find_last_of(L'\\');
   const std::wstring name = slash == std::wstring::npos ? target : target.substr(slash + 1);
+  constexpr auto kDenied = "没有写入此文件的权限";
   std::optional<Kept> kept;
   const DWORD attrs = ::GetFileAttributesW(target.c_str());
   if (attrs != INVALID_FILE_ATTRIBUTES) {  // refuse before touching anything (gate-2 B1, M1)
     if (attrs & FILE_ATTRIBUTE_DIRECTORY) return {SaveError::Replace, "目标是一个文件夹"};
     if (attrs & FILE_ATTRIBUTE_READONLY) return {SaveError::Replace, "目标文件是只读的"};
     kept.emplace(target);
-    if (kept->error == ERROR_ACCESS_DENIED) return {SaveError::Replace, "没有写入此文件的权限"};
-    if (kept->error) return {SaveError::Replace, last_error_text(kept->error)};
+    if (kept->denied) return {SaveError::Replace, kDenied};
+    if (kept->unknown && !lossy) return {SaveError::Unkept, "访问权限：" + last_error_text(kept->unknown)};
   }
   SaveDirectories dirs;
   if (expected && !dirs.hold(target)) return save_conflict();
@@ -501,7 +526,7 @@ SaveResult save_file(const std::string& path, uint64_t size,
       return ::CreateFileW(tmp_path.c_str(), GENERIC_WRITE | DELETE | more, 0, nullptr, CREATE_NEW,
                            FILE_ATTRIBUTE_NORMAL | (kept ? kept->attributes & FILE_ATTRIBUTE_ENCRYPTED : 0), nullptr);
     };
-    h = create(kept && kept->has_access ? WRITE_DAC : 0);
+    h = create(kept && !kept->access.empty() ? WRITE_DAC : 0);
     err = ::GetLastError();
     if (h == INVALID_HANDLE_VALUE && err == ERROR_ACCESS_DENIED && kept) h = create(0), err = ::GetLastError();  // a share may refuse only that
     if (h == INVALID_HANDLE_VALUE && err != ERROR_FILE_EXISTS && err != ERROR_ALREADY_EXISTS) break;
@@ -520,19 +545,24 @@ SaveResult save_file(const std::string& path, uint64_t size,
     remove_temp();
     return SaveResult{e, what + last_error_text(code)};
   };
+  const auto set_access = [&](std::vector<unsigned char>& access) {
+    return access.empty() || same_access(access_of(h), access) || ::SetKernelObjectSecurity(h, DACL_SECURITY_INFORMATION, access.data());
+  };
   if (kept) {  // before the text, which must never be open to more people than the file was
-    if (kept->has_access) {
-      if (kept->access.empty() || (access_of(h) != kept->access &&
-                                   !::SetKernelObjectSecurity(h, DACL_SECURITY_INFORMATION, kept->access.data())))
-        return fail(SaveError::Replace, ::GetLastError(), "无法保留原文件的权限：");
-    }
-    if (kept->has_streams && !copy_streams(target, tmp_path, chunk))
-      return fail(SaveError::Replace, ::GetLastError(), "无法保留原文件的附加数据：");
+    if (!set_access(kept->access) && !lossy) return fail(SaveError::Unkept, ::GetLastError(), "访问权限：");
+    if (kept->has_streams && !copy_streams(target, tmp_path, chunk) && !lossy)
+      return fail(SaveError::Unkept, ::GetLastError(), "附加数据：");
+    BY_HANDLE_FILE_INFORMATION got{};
+    if ((kept->attributes & FILE_ATTRIBUTE_ENCRYPTED) && !lossy &&
+        !(::GetFileInformationByHandle(h, &got) && (got.dwFileAttributes & FILE_ATTRIBUTE_ENCRYPTED)))
+      return fail(SaveError::Unkept, ERROR_NOT_SUPPORTED, "加密：");
+    const DWORD others = kept->attributes & ~static_cast<DWORD>(FILE_ATTRIBUTE_ENCRYPTED);
     FILE_BASIC_INFO info{};  // zero: unchanged
     info.CreationTime.LowPart = kept->created.dwLowDateTime;
     info.CreationTime.HighPart = static_cast<LONG>(kept->created.dwHighDateTime);
-    info.FileAttributes = kept->attributes | FILE_ATTRIBUTE_ARCHIVE;
-    ::SetFileInformationByHandle(h, FileBasicInfo, &info, sizeof info);
+    info.FileAttributes = others | FILE_ATTRIBUTE_ARCHIVE;
+    if (!::SetFileInformationByHandle(h, FileBasicInfo, &info, sizeof info) && others && !lossy)
+      return fail(SaveError::Unkept, ::GetLastError(), "隐藏等属性：");
   }
   for (uint64_t off = 0; off < size;) {
     const DWORD n = static_cast<DWORD>(std::min<uint64_t>(chunk.size(), size - off));
@@ -546,6 +576,11 @@ SaveResult save_file(const std::string& path, uint64_t size,
     remove_temp();
     return save_conflict();
   };
+  if (kept && !lossy) {  // they may have been tightened while a long text was written
+    Kept now(target);
+    if (now.denied) return fail(SaveError::Replace, ERROR_ACCESS_DENIED);  // no longer theirs to write
+    if (!same_access(now.access, kept->access) && !set_access(now.access)) return fail(SaveError::Unkept, ::GetLastError(), "访问权限：");
+  }
   if (changed()) {
     ::CloseHandle(h);
     return conflict();

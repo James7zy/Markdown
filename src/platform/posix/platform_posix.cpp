@@ -155,7 +155,7 @@ FileVersion file_version(const std::string& path) {
 
 SaveResult save_file(const std::string& requested, uint64_t size,
                      const std::function<bool(uint64_t, std::span<char>)>& read,
-                     std::optional<FileVersion> expected) {
+                     std::optional<FileVersion> expected, bool) {
   const auto changed = [&](const std::string& name) { return expected && !expected->matches(file_version(name)); };
   if (changed(requested)) return save_conflict();
   std::string path = requested;

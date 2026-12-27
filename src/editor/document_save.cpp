@@ -6,8 +6,8 @@
 
 namespace markdow {
 
-DocumentSave::DocumentSave(std::string path, std::shared_ptr<const ByteSource> text, platform::FileVersion expected)
-    : path_(std::move(path)), text_(std::move(text)), expected_(expected), worker_([this] { run(); }) {}
+DocumentSave::DocumentSave(std::string path, std::shared_ptr<const ByteSource> text, platform::FileVersion expected, bool lossy)
+    : path_(std::move(path)), text_(std::move(text)), expected_(expected), lossy_(lossy), worker_([this] { run(); }) {}
 
 DocumentSave::~DocumentSave() {
   cancel();
@@ -36,7 +36,7 @@ void DocumentSave::run() {
       if (!read(at, out)) return false;
       written_ = at + out.size();
       return true;
-    }, expected_);
+    }, expected_, lossy_);
     result_.cancelled = stopped;
     if (result_.save.error == platform::SaveError::None)
       result_.written = verified_version(path_, text_->size(), [&](uint64_t at, std::span<char> out) {
