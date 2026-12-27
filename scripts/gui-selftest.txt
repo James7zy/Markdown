@@ -1891,6 +1891,35 @@ answer no
 new
 # End MKD-52 rows
 
+# MKD-52: after a double click a drag selects whole words, and an unsteady hand changes nothing
+new
+type one three five seven\n中文，正文 end
+word-drag three
+expect-selection three 
+word-drag three|hree
+expect-selection three 
+word-drag three|seven
+expect-selection three five seven
+word-drag seven
+expect-selection seven
+word-drag three|one
+expect-selection one three 
+word-drag three|seven|one|hree
+expect-selection three 
+word-drag 正文|three
+expect-selection three five seven\n中文，正文 
+answer no
+new
+type **one** three five
+reading
+word-drag three|one
+cmd copy
+expect-clip one three 
+reading
+answer no
+new
+# End MKD-52 words
+
 # MKD-27: one step for what is drawn as one character, and a click where the caret stands leads back there. Under
 # Wine, whose hit test is a stub, this only proves the number of steps.
 answer no
@@ -2631,6 +2660,16 @@ drop - @DIR@/照 片/b.png
 await-open 1
 expect-title preview.md - markdow
 expect-dirty 0
+new
+# Down after a drop starts at the caret, behind the new link
+new
+type 甲\n乙\n0123456789012345678901234567890123456789012345678901234567890123456789
+saveas @DIR@/drop/column.md
+key up
+drop 乙 @DIR@/照 片/b.png
+expect-line-column 2 21
+key down
+expect-line-column 3 21
 new
 # End MKD-76b
 

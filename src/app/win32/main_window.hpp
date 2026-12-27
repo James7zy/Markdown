@@ -163,6 +163,8 @@ class MainWindow {
   std::optional<platform::FileVersion> notified_disk_;
   bool dragging_ = false;
   bool drag_from_text_ = false;  // not from the line numbers
+  std::optional<std::pair<uint64_t, uint64_t>> drag_word_;  // from a double click on this word: by whole words
+  std::pair<uint64_t, uint64_t> word_at(uint64_t offset);  // with the blanks behind it, within the line; moves the caret
   bool arriving_ = false;     // a link was followed and its reading view is still to come: no editing in between
   bool return_used_ = false;  // the Enter that is down was for reading mode: nothing of it is text
   wchar_t high_surrogate_ = 0;

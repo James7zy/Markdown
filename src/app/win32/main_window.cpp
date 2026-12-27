@@ -684,6 +684,19 @@ LRESULT CALLBACK MainWindow::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
   return self ? self->handle(m, w, l) : ::DefWindowProcW(h, m, w, l);
 }
 
+std::pair<uint64_t, uint64_t> MainWindow::word_at(uint64_t offset) {
+  Editor& e = displayed();
+  const auto after = [&](uint64_t from, void (Editor::*move)(bool)) {
+    e.set_caret(from, false);
+    (e.*move)(false);
+    return e.caret();
+  };
+  const uint64_t begin = after(offset, &Editor::move_line_start), end = after(offset, &Editor::move_line_end);
+  const uint64_t start = std::max(begin, after(after(offset, &Editor::move_word_right), &Editor::move_word_left));
+  if (start > offset) return {offset, offset};
+  return {start, std::min(end, after(start, &Editor::move_word_right))};
+}
+
 bool MainWindow::key_down(int vk) const {
   if (quiet_) return (vk == VK_CONTROL && (test_mods_ & 1)) || (vk == VK_SHIFT && (test_mods_ & 2));
   return ::GetKeyState(vk) < 0;
@@ -903,18 +916,14 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       dragging_ = true;
       drag_from_text_ = static_cast<float>(GET_X_LPARAM(l)) * 96.0f / view_.dpi() >= view_.text_left();
       view_.reset_preferred_x();
+      drag_word_.reset();
       uint64_t off = view_.offset_at_point(GET_X_LPARAM(l), GET_Y_LPARAM(l));
       displayed().set_caret(off, m == WM_LBUTTONDOWN && (w & MK_SHIFT));
       if (m == WM_LBUTTONDBLCLK) {  // select the word under the pointer
         if (view_.row_end() == off) displayed().move_left(false), off = displayed().caret();  // not the next row's first
-        displayed().move_word_right(false);
-        displayed().move_word_left(false);
-        const uint64_t s = displayed().caret();
-        displayed().set_caret(off, false);
-        if (s <= off) {
-          displayed().set_caret(s, false);
-          displayed().move_word_right(true);
-        }
+        drag_word_ = word_at(off);
+        displayed().set_caret(drag_word_->first, false);
+        displayed().set_caret(drag_word_->second, true);
       }
       after_edit(false);
       return 0;
@@ -928,7 +937,15 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
         if (y > rc.bottom - static_cast<int>(view_.line_height_px() * 2)) view_.scroll_rows(1);
         const float x = static_cast<float>(GET_X_LPARAM(l)) * 96.0f / view_.dpi(), left = view_.text_left();
         if ((x < left && drag_from_text_) || x > left + view_.text_width()) view_.scroll_columns(x < left ? -2 : 2);
-        displayed().set_caret(view_.offset_at_point(GET_X_LPARAM(l), y), true);
+        const uint64_t off = view_.offset_at_point(GET_X_LPARAM(l), y);
+        if (drag_word_) {
+          const auto [from, to] = *drag_word_;
+          const auto word = off < from || off > to ? word_at(off) : *drag_word_;
+          displayed().set_caret(off < from ? to : from, false);
+          displayed().set_caret(off < from ? word.first : off == word.first ? off : std::max(to, word.second), true);
+        } else {
+          displayed().set_caret(off, true);
+        }
         after_edit(false);
       }
       return 0;
@@ -2216,7 +2233,7 @@ void MainWindow::on_drop(HDROP drop) {
       offset = view_.offset_at_point(at.x, at.y);
       view_.set_row_end(end);  // the caret is not there yet
     }
-    if (insert_image_files(files, offset)) after_edit();
+    if (insert_image_files(files, offset)) view_.reset_preferred_x(), after_edit();
   }
 }
 
@@ -3408,6 +3425,31 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         pump(5);
       }
       ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, MAKELPARAM(p.x, y));
+    } else if (cmd == "word-drag") {  // "A|B|...": a double click inside the first A, then the pointer moves to each of the others
+      const std::string shown = displayed().buffer().read(0, displayed().buffer().size());
+      std::istringstream in(arg);
+      bool first = true;
+      for (std::string text; std::getline(in, text, '|');) {
+        const auto at = shown.find(text);
+        if (at == std::string::npos) {
+          fail("text not shown");
+          break;
+        }
+        const auto anchor = displayed().anchor(), caret = displayed().caret();
+        displayed().set_caret(at + 1, false);
+        view_.reset_preferred_x();
+        ::InvalidateRect(hwnd_, nullptr, FALSE);
+        ::UpdateWindow(hwnd_);
+        const POINT p = view_.caret_point_px();
+        displayed().set_caret(anchor, false);
+        displayed().set_caret(caret, true);
+        const LPARAM where = MAKELPARAM(p.x + 1, p.y + static_cast<int>(view_.line_height_px() / 2));
+        if (first)
+          for (const UINT m : {WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK}) ::SendMessageW(hwnd_, m, m == WM_LBUTTONUP ? 0 : MK_LBUTTON, where);
+        ::SendMessageW(hwnd_, WM_MOUSEMOVE, MK_LBUTTON, where);
+        first = false;
+      }
+      ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, 0);
     } else if (cmd == "expect-at-row-end") {  // after expect-row-ends; nothing to see under Wine
       if (view_.wrapped_pitch() > 0 && view_.row_end() != displayed().caret()) fail("the caret is not at a row's end");
     } else if (cmd == "expect-row-ends") {
