@@ -1740,16 +1740,16 @@ cmd wrap
 goto 1
 key end
 compose
-expect-system-caret edge
+expect-system-caret
 goto 2
 key end
 compose
-expect-system-caret edge
+expect-system-caret
 goto 2
 key end
 key left
 compose
-expect-system-caret edge
+expect-system-caret
 goto 3
 key end
 compose
@@ -1761,11 +1761,72 @@ compose
 expect-system-caret
 key end
 compose
-expect-system-caret edge
+expect-system-caret
 answer no
 cmd wrap
 new
 # End MKD-90
+# MKD-52: without wrapping the view moves sideways with the caret and the wheel
+new
+cmd wrap
+type ab
+wheel-sideways 3
+expect-sideways 0
+new
+type-words 180
+expect-sideways some
+expect-caret-in-view
+type 中文🙂\t尾
+expect-caret-in-view
+key left
+key left
+expect-caret-in-view
+cmd undo
+expect-caret-in-view
+key home
+expect-sideways 0
+expect-caret-in-view
+wheel-sideways 2
+expect-sideways 12
+wheel-sideways -1
+expect-sideways 6
+wheel-sideways shift 1
+expect-sideways 12
+expect-caret 0
+wheel-sideways -9
+expect-sideways 0
+key end
+wheel-sideways 90
+wheel-sideways 90
+expect-caret-in-view
+key ctrl+home
+type 短\n
+key down
+key end
+expect-caret-in-view
+key up
+expect-sideways 0
+expect-caret-in-view
+key ctrl+end
+type needle
+key ctrl+home
+find needle
+expect-selection needle
+expect-caret-in-view
+cmd wrap
+cmd wrap
+expect-sideways some
+expect-caret-in-view
+reading
+expect-sideways 0
+reading
+expect-sideways some
+expect-caret-in-view
+open @DIR@/long.md
+expect-sideways 0
+cmd wrap
+new
+# End MKD-52 sideways
 
 # MKD-27: one step for what is drawn as one character, and a click where the caret stands leads back there. Under
 # Wine, whose hit test is a stub, this only proves the number of steps.

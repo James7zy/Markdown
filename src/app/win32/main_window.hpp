@@ -42,6 +42,7 @@ class MainWindow {
   void on_key(WPARAM vk);
   void on_char(wchar_t ch, bool typed);  // or committed by an input method
   void after_edit(bool scroll = true);
+  void scroll_sideways(int delta);  // of a wheel, positive to the right
   std::wstring document_name() const;
   void update_title();
   void update_scrollbar();
@@ -195,6 +196,7 @@ class MainWindow {
   bool style_timer_ = false, styling_ = false;
   uint64_t source_line_ = 0;
   uint32_t source_row_ = 0;
+  float source_shift_ = 0;
   bool source_unfilled_ = false;  // that was in a minimized window, which had no page to fill
   struct Returning {  // to the reading view that the file was left in; the source shows meanwhile, and can be edited
     Spot reading;     // where to go in it
@@ -232,6 +234,7 @@ class MainWindow {
   bool quiet_confirm_delete_ = false;
   int quiet_answer_ = IDNO;  // self-test: the reply to a save prompt ("answer yes|no|cancel")
   int wheel_rest_ = 0;  // wheel delta not yet turned into rows (precision touchpads send small steps)
+  int side_rest_ = 0;   // and into columns
   std::wstring last_message_;
   HWND stats_dlg_ = nullptr;
   bool counting_ = false;  // until the task's end was collected, also after the panel closed

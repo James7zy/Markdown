@@ -56,7 +56,7 @@ inline constexpr uint64_t kMaxRenderedLineBytes = 32u << 10;
 class TextView {
  public:
   bool init(HWND hwnd);
-  void set_editor(Editor* e) { ed_ = e, runs_ = {}; }
+  void set_editor(Editor* e) { ed_ = e, runs_ = {}, shift_ = 0; }
   void resize(UINT width_px, UINT height_px);
   void set_dpi(UINT dpi);
   UINT dpi() const { return dpi_; }
@@ -74,6 +74,9 @@ class TextView {
   void fill_page();  // scrolls back if there is less than a page below the top
   uint32_t top_row() const { return top_row_; }
   void ensure_caret_visible();
+  void scroll_columns(int columns);  // to the right, while rows do not wrap (MKD-52)
+  void set_shift(float shift) { shift_ = shift; }  // as shift() gave it
+  float shift() const { return wraps() ? 0 : shift_; }  // how far the text is moved to the left, in DIPs
   // Where the row of that offset is: 0 all on screen, -1 above, 1 below, if only in part.
   int side_of(uint64_t offset, uint32_t* row = nullptr);
   uint64_t top_line() const { return top_line_; }
@@ -198,9 +201,11 @@ class TextView {
     float height = 0;  // DIPs
   };
   bool create_device();
-  bool make_layout(uint64_t line, Layout* out);
+  bool make_layout(uint64_t line, Layout* out, uint64_t reach = 0);  // unwrapped, at least up to that offset
   float window_width() const { return static_cast<float>(width_px_) * 96.0f / static_cast<float>(dpi_); }
   float layout_width() const;
+  float text_x() const { return text_left() - shift(); }  // of the start of a line, perhaps left of the window
+  void follow_caret();
   float first_baseline(const Layout& l) const;
   std::vector<uint32_t> row_starts(const Layout& l);  // first unit of each visual row
   std::vector<float> row_tops(Layout& l);  // y of each visual row inside the layout
@@ -260,6 +265,7 @@ class TextView {
   bool hit_ok_ = true;
   uint64_t top_line_ = 0;
   uint32_t top_row_ = 0;  // visual row inside top_line_
+  float shift_ = 0;
   std::vector<Layout> visible_;  // from the last paint
   std::vector<float> visible_y_;
   float preferred_x_ = 0;

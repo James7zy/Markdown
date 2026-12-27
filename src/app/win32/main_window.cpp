@@ -936,6 +936,8 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       const int delta = GET_WHEEL_DELTA_WPARAM(w);
       if (GET_KEYSTATE_WPARAM(w) & MK_CONTROL) {
         zoom(delta > 0 ? 1 : -1);
+      } else if (GET_KEYSTATE_WPARAM(w) & MK_SHIFT) {
+        scroll_sideways(-delta);
       } else {
         wheel_rest_ += delta * 3;  // three rows per notch, kept exact for partial notches
         const int rows = wheel_rest_ / WHEEL_DELTA;
@@ -946,6 +948,9 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       return 0;
     }
+    case WM_MOUSEHWHEEL:
+      if (!opening_ || preview_) scroll_sideways(GET_WHEEL_DELTA_WPARAM(w));
+      return 0;
     case WM_VSCROLL: {
       if (opening_ && !preview_) return 0;
       SCROLLINFO si{};
@@ -1053,6 +1058,13 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       return 0;
   }
   return ::DefWindowProcW(hwnd_, m, w, l);
+}
+
+void MainWindow::scroll_sideways(int delta) {
+  side_rest_ += delta * 6;  // six characters per notch
+  view_.scroll_columns(side_rest_ / WHEEL_DELTA);
+  side_rest_ %= WHEEL_DELTA;
+  ::InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void MainWindow::after_edit(bool scroll) {
@@ -3045,6 +3057,7 @@ void MainWindow::enter_reading() {
   }
   source_line_ = view_.top_line();
   source_row_ = view_.top_row();
+  source_shift_ = view_.shift();
   source_unfilled_ = ::IsIconic(hwnd_) && filled_ && filled_->shown == editor_.get() && filled_->revision == editor_->revision();
   view_.set_editor(reading_.get());
   view_.set_reading(reading_runs_);
@@ -3063,6 +3076,7 @@ void MainWindow::leave_reading() {
   view_.set_editor(editor_.get());
   view_.set_source_runs(style_runs_);
   view_.scroll_to_line(source_line_, source_row_);
+  view_.set_shift(source_shift_);
   if (std::exchange(source_unfilled_, false)) view_.fill_page();
   view_.reset_preferred_x();
   reading_.reset();
@@ -3356,6 +3370,24 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
           view_.max_visible_layout_width() <= 0)
         fail("missing visible preview; " + std::string(!opening_ ? "open ended" : preview_ ? "wrong text or no paint" : "none") +
              ", queued input " + std::to_string(queued));
+    } else if (cmd == "wheel-sideways") {  // notches to the right; "shift N": with the usual wheel
+      const bool shift = arg.starts_with("shift ");
+      const int notches = std::stoi(shift ? arg.substr(6) : arg);
+      if (shift) ::SendMessageW(hwnd_, WM_MOUSEWHEEL, MAKEWPARAM(MK_SHIFT, -notches * WHEEL_DELTA), 0);
+      else ::SendMessageW(hwnd_, WM_MOUSEHWHEEL, MAKEWPARAM(0, notches * WHEEL_DELTA), 0);
+      pump(30);
+    } else if (cmd == "expect-sideways") {  // characters that the text is moved by, or "some"
+      const float by = view_.shift() / view_.char_width();
+      if (arg == "some" ? by < 1 : std::abs(by - std::stof(arg)) > 0.6f) fail("moved by " + std::to_string(by));
+    } else if (cmd == "expect-caret-in-view") {  // where it is painted, a click leads back to it; the numbers stay
+      pump(50);
+      const POINT p = view_.caret_point_px();
+      RECT rc;
+      ::GetClientRect(hwnd_, &rc);
+      if (p.x < 0 || p.x >= rc.right || std::ranges::none_of(std::array{0, -2, 2}, [&](int dx) { return view_.offset_at_point(p.x + dx, p.y + 2) == displayed().caret(); }))
+        fail("a click at " + std::to_string(p.x) + " leads to " + std::to_string(view_.offset_at_point(p.x, p.y + 2)) + ", the caret is at " + std::to_string(displayed().caret()));
+      for (const auto& n : view_.drawn_numbers())
+        if (n.left < 0 || n.right > view_.text_left()) fail("number " + std::to_string(n.line) + " is at " + std::to_string(n.left));
     } else if (cmd == "expect-scrolled") {
       if (!view_.top_line()) fail("expected a scrolled viewport");
     } else if (cmd == "await-open") {

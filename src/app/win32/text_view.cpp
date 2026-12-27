@@ -294,6 +294,7 @@ void TextView::set_dpi(UINT dpi) {
 void TextView::set_wrap(bool on) {
   wrap_ = on;
   top_row_ = 0;
+  shift_ = 0;
   visible_.clear();
 }
 
@@ -367,7 +368,7 @@ int TextView::page_rows() const {
   return std::max(1, static_cast<int>(area_height() / line_height_));
 }
 
-bool TextView::make_layout(uint64_t line, Layout* out) {
+bool TextView::make_layout(uint64_t line, Layout* out, uint64_t reach) {
   const TextBuffer& b = ed_->buffer();
   const auto raw_start = b.line_start(line);
   if (!raw_start) return false;
@@ -379,11 +380,11 @@ bool TextView::make_layout(uint64_t line, Layout* out) {
   }
   out->line = line;
   out->start = start;
-  // Without wrapping there is no horizontal scrolling, so about three window widths of text are enough; Wine
+  // Without wrapping, about three window widths of text from where the view is moved to are enough; Wine
   // draws nothing for glyph runs wider than ~16k px, and the fallback hit test is quadratic in the line length.
   const bool want_wrap = wraps();
-  const uint64_t cells = static_cast<uint64_t>(layout_width() / std::max(1.0f, char_width_));
-  const uint64_t cap = want_wrap ? kMaxRenderedLineBytes : std::clamp<uint64_t>(3 * cells + 64, 256, kMaxRenderedLineBytes);
+  const uint64_t cells = static_cast<uint64_t>((shift() + layout_width()) / std::max(1.0f, char_width_));
+  const uint64_t cap = want_wrap ? kMaxRenderedLineBytes : std::clamp<uint64_t>(std::max(3 * cells, reach > start ? reach - start : 0) + 64, 256, kMaxRenderedLineBytes);
   out->truncated = end - start > cap;
   out->shown_end = out->truncated ? start + cap : end;
   std::string bytes = b.read(start, out->shown_end);
@@ -463,7 +464,7 @@ void TextView::draw_figure(const Layout& l, float ly) {
                                  picture.size.width * 4, props, bitmap.put())))
       return;
   }
-  const float top = ly - static_cast<float>(l.line - at->first) * at->row, left = text_left() + at->x;
+  const float top = ly - static_cast<float>(l.line - at->first) * at->row, left = text_x() + at->x;
   rt_->DrawBitmap(bitmap.p, D2D1::RectF(left, top, left + at->w, top + at->h), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
   const auto rows = figures_[at->index].rows;
   drawn_.push_back({picture.size, at->h <= static_cast<float>(rows) * at->row + 0.01f && at->x + at->w <= layout_width() + 0.01f,
@@ -728,12 +729,12 @@ uint32_t TextView::unit_at_xy(const Layout& l, float x, float y) const {
 
 void TextView::fill_units(const Layout& l, float ly, uint32_t us, uint32_t ue, ID2D1Brush* brush) {
   UINT32 n = 0;
-  if (hit_ok_) l.layout->HitTestTextRange(us, ue - us, text_left(), ly, nullptr, 0, &n);
+  if (hit_ok_) l.layout->HitTestTextRange(us, ue - us, text_x(), ly, nullptr, 0, &n);
   std::vector<DWRITE_HIT_TEST_METRICS> hm(n);
-  if (n && SUCCEEDED(l.layout->HitTestTextRange(us, ue - us, text_left(), ly, hm.data(), n, &n))) {
+  if (n && SUCCEEDED(l.layout->HitTestTextRange(us, ue - us, text_x(), ly, hm.data(), n, &n))) {
     for (const auto& r : hm) rt_->FillRectangle(D2D1::RectF(r.left, r.top, r.left + r.width, r.top + r.height), brush);
   } else {
-    rt_->FillRectangle(D2D1::RectF(text_left() + cells_x(l, us), ly, text_left() + cells_x(l, ue), ly + line_height_), brush);
+    rt_->FillRectangle(D2D1::RectF(text_x() + cells_x(l, us), ly, text_x() + cells_x(l, ue), ly + line_height_), brush);
   }
 }
 
@@ -759,7 +760,8 @@ void TextView::paint() {
   backs_.clear();
   drawn_numbers_.clear();
   painted_left_ = text_left();
-  const bool numbered = number_columns() > 0;
+  const bool numbered = number_columns() > 0, clipped = shift() > 0;
+  const auto text_box = D2D1::RectF(text_left() - 1, 0, window_width(), area_h);  // moved text stays off the numbers
   const uint64_t sel_s = ed_->sel_start(), sel_e = ed_->sel_end(), caret = ed_->caret(), caret_line = ed_->caret_line();
   const uint64_t lines = b.line_count();
   if (top_line_ >= lines) top_line_ = lines - 1, top_row_ = 0;
@@ -773,6 +775,7 @@ void TextView::paint() {
       if (top_row_ >= tops.size()) top_row_ = static_cast<uint32_t>(tops.size() - 1);
       ly -= tops[top_row_];
     }
+    if (clipped) rt_->PushAxisAlignedClip(text_box, D2D1_ANTIALIAS_MODE_ALIASED);
     if (!reading_ && !runs_.empty()) draw_code_back(l, ly);
     // Selection inside this line (and a marker for a selected line break).
     if (sel_s < sel_e && sel_s <= l.shown_end && sel_e > l.start) {
@@ -785,16 +788,17 @@ void TextView::paint() {
         float x = 0, cy = 0, hh = 0;
         pos_of(l, static_cast<uint32_t>(l.text.text.size()), &x, &cy, &hh);
         const auto edges = row_edges(l);  // the whole row, so that spaced rows show no gaps
-        rt_->FillRectangle(D2D1::RectF(text_left() + x, ly + edges[edges.size() - 2], text_left() + x + char_width_ / 2, ly + edges.back()), sel_brush_.p);
+        rt_->FillRectangle(D2D1::RectF(text_x() + x, ly + edges[edges.size() - 2], text_x() + x + char_width_ / 2, ly + edges.back()), sel_brush_.p);
       }
     }
-    rt_->DrawTextLayout(D2D1::Point2F(text_left(), ly), l.layout.p, text_brush_.p);
+    rt_->DrawTextLayout(D2D1::Point2F(text_x(), ly), l.layout.p, text_brush_.p);
+    if (clipped) rt_->PopAxisAlignedClip();
     if (numbered) draw_number(line, ly + std::max(0.0f, first_baseline(l) - baseline_), line == caret_line);
     if (!figures_.empty()) draw_figure(l, ly);
     if (caret >= l.start && caret <= l.shown_end && line == caret_line) {
       float x = 0, cy = 0, h = 0;
       pos_of(l, unit_at(l, caret), &x, &cy, &h);
-      rt_->FillRectangle(D2D1::RectF(text_left() + x, ly + cy, text_left() + x + 1.5f, ly + cy + h), caret_brush_.p);
+      if (x >= shift()) rt_->FillRectangle(D2D1::RectF(text_x() + x, ly + cy, text_x() + x + 1.5f, ly + cy + h), caret_brush_.p);
     }
     y = ly + l.height;
     visible_y_.push_back(ly);
@@ -961,12 +965,31 @@ int TextView::side_of(uint64_t offset, uint32_t* at_row) {
 
 void TextView::ensure_caret_visible() {
   uint32_t row = 0;
-  const int side = side_of(ed_->caret(), &row);
-  if (!side) return;
-  top_line_ = ed_->caret_line();
-  top_row_ = row;
+  if (const int side = side_of(ed_->caret(), &row)) {
+    top_line_ = ed_->caret_line();
+    top_row_ = row;
+    visible_.clear();
+    if (side > 0) scroll_rows(1 - rows_that_fit(true));
+  }
+  follow_caret();
+}
+
+void TextView::follow_caret() {
+  Layout l;
+  if (wraps() || !make_layout(ed_->caret_line(), &l, ed_->caret())) return;
+  float x = 0, cy = 0, h = 0;
+  pos_of(l, unit_at(l, ed_->caret()), &x, &cy, &h);
+  const float wide = layout_width(), room = std::min(10 * char_width_, wide / 4);
+  if (x >= shift_ && x <= shift_ + wide) return;
+  shift_ = std::max(0.0f, x < shift_ ? x - room : x - wide + room);
   visible_.clear();
-  if (side > 0) scroll_rows(1 - rows_that_fit(true));
+}
+
+void TextView::scroll_columns(int columns) {
+  if (wraps()) return;
+  if (visible_.empty()) paint();
+  const float most = std::max(shift_, max_visible_layout_width() + char_width_ - layout_width());  // never back
+  shift_ = std::clamp(shift_ + static_cast<float>(columns) * char_width_, 0.0f, std::max(0.0f, most));
 }
 
 std::vector<float> TextView::row_edges(Layout& l) {
@@ -1004,18 +1027,18 @@ uint64_t TextView::offset_at_point(int x_px, int y_px) {
   size_t i = 0;
   while (i + 1 < visible_.size() && y >= visible_y_[i] + visible_[i].height) ++i;
   Layout& l = visible_[i];
-  return offset_at(l, unit_at_xy(l, x - text_left(), std::max(0.0f, y - visible_y_[i])));
+  return offset_at(l, unit_at_xy(l, x - text_x(), std::max(0.0f, y - visible_y_[i])));
 }
 
 std::optional<uint64_t> TextView::char_at_point(int x_px, int y_px) {
   if (visible_.empty()) paint();
   if (visible_.empty()) return std::nullopt;
-  const float x = static_cast<float>(x_px) * 96.0f / static_cast<float>(dpi_) - text_left();
+  const float x = static_cast<float>(x_px) * 96.0f / static_cast<float>(dpi_) - text_x();
   const float y = static_cast<float>(y_px) * 96.0f / static_cast<float>(dpi_);
   size_t i = 0;
   while (i + 1 < visible_.size() && y >= visible_y_[i] + visible_[i].height) ++i;
   const Layout& l = visible_[i];
-  if (x < 0 || y < visible_y_[i] || y >= visible_y_[i] + l.height) return std::nullopt;
+  if (x < shift() || y < visible_y_[i] || y >= visible_y_[i] + l.height) return std::nullopt;
   const auto n = static_cast<uint32_t>(l.text.text.size());
   if (hit_ok_) {
     BOOL trailing = FALSE, inside = FALSE;
@@ -1040,7 +1063,7 @@ POINT TextView::caret_point_px() {
     float x = 0, cy = 0, hh = 0;
     pos_of(l, unit_at(l, ed_->caret()), &x, &cy, &hh);
     const float k = static_cast<float>(dpi_) / 96.0f;
-    x = std::max(text_left(), std::min(text_left() + x, window_width() - kMargin));  // it may be right of the window
+    x = std::max(text_left(), std::min(text_x() + x, window_width() - kMargin));  // it may be right of the window
     return POINT{static_cast<LONG>(x * k), static_cast<LONG>((visible_y_[i] + cy) * k)};
   }
   return POINT{0, 0};
