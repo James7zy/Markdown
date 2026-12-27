@@ -86,7 +86,7 @@ constexpr uint64_t kDraftBehindBytes = 8ull << 20;  // the first draft of a larg
 constexpr UINT kStyleDelayMs = 150;
 constexpr uint64_t kFindSnapshotBytes = 72ull << 20;
 constexpr const wchar_t* kClass = kWindowClass;
-constexpr UINT kOpenExpected = WM_APP + 1, kShowUp = WM_APP + 2, kDraftDone = WM_APP + 3;
+constexpr UINT kOpenExpected = WM_APP + 1, kShowUp = WM_APP + 2, kDraftDone = WM_APP + 3, kCheckDisk = WM_APP + 4;
 constexpr wchar_t kAppName[] = L"markdow";
 
 std::string to_utf8(const std::wstring& w) {
@@ -822,8 +822,12 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       collect_draft();
       return 0;
     case WM_ACTIVATEAPP:
-      if (w) check_disk();
+      // Not now: a question would break off the activation, and what is typed after it would go to another program.
+      if (w) ::PostMessageW(hwnd_, kCheckDisk, 0, 0);
       break;
+    case kCheckDisk:
+      check_disk();
+      return 0;
     case WM_SETFOCUS:
       caret_height_ = 0;
       update_ime();
