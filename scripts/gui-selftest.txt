@@ -1875,7 +1875,11 @@ new
 # MKD-52: rows of wrapped text; the rows end at different places, with and without a space
 new
 type one two three four five six seven eight nine ten eleven twelve thirteen fourteen xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx one two three four five six seven eight nine ten eleven twelve thirteen fourteen xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty\n
+saveas @DIR@/out/rows.md
 expect-row-ends 3
+expect-at-row-end
+cmd save
+expect-at-row-end
 answer no
 new
 type 光标在折行的末尾时按上下键应当逐行移动，不能跳过一行，也不能停在原处。这一段没有空格，所以每一行都在字与字之间折开，行尾的位置与下一行开头是同一个位置。English混排也要成立，长度不同的行交替出现，直到这一段足够占满四行以上的宽度为止，因此这里再多写几句话，让它确实够长，并且带上表情🙂和标点。光标在折行的末尾时按上下键应当逐行移动，不能跳过一行，也不能停在原处。这一段没有空格，所以每一行都在字与字之间折开，直到写满。\n

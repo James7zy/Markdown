@@ -892,8 +892,8 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
         const auto under = view_.char_at_point(GET_X_LPARAM(l), GET_Y_LPARAM(l));
         if (under && reading_info_ && *under <= UINT32_MAX &&
             md::link_at(*reading_info_, static_cast<uint32_t>(*under))) {
-          displayed().set_caret(view_.offset_at_point(GET_X_LPARAM(l), GET_Y_LPARAM(l)), false);
           view_.reset_preferred_x();
+          displayed().set_caret(view_.offset_at_point(GET_X_LPARAM(l), GET_Y_LPARAM(l)), false);
           after_edit(false);
           activate_link(*under);
           return 0;
@@ -1296,7 +1296,7 @@ void MainWindow::on_command(int id) {
       if (!places_key_ || forget_places(places_key_)) message(L"已清除所有文件的位置记录。\n以后关闭文件时会重新记录。", MB_ICONINFORMATION);
       else message(L"无法清除位置记录，请稍后重试。");
       return;
-    case ID_FILE_SAVE: save(); break;
+    case ID_FILE_SAVE: save(); after_edit(); return;  // the caret stays where it is drawn
     case ID_FILE_SAVE_AS: save_as(); break;
     case ID_FILE_EXIT: ::SendMessageW(hwnd_, WM_CLOSE, 0, 0); return;
     case ID_EDIT_UNDO: if (!e.undo()) ::MessageBeep(MB_OK); break;
@@ -2212,7 +2212,9 @@ void MainWindow::on_drop(HDROP drop) {
     uint64_t offset = editor_->caret();
     if (inside && !late && !::IsIconic(hwnd_) && view_.status_at(at.x, at.y) == TextView::StatusPart::None) {
       ::RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);  // lay out the text as it is now
+      const auto end = view_.row_end();
       offset = view_.offset_at_point(at.x, at.y);
+      view_.set_row_end(end);  // the caret is not there yet
     }
     if (insert_image_files(files, offset)) after_edit();
   }
@@ -3406,6 +3408,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         pump(5);
       }
       ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, MAKELPARAM(p.x, y));
+    } else if (cmd == "expect-at-row-end") {  // after expect-row-ends; nothing to see under Wine
+      if (view_.wrapped_pitch() > 0 && view_.row_end() != displayed().caret()) fail("the caret is not at a row's end");
     } else if (cmd == "expect-row-ends") {
       // In the first line on screen, over that many wrapped rows (nothing to see under Wine, which does not wrap): a
       // click right of a row's end leads behind its last character with the caret in the row, and selects nothing when
@@ -3414,7 +3418,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       ::UpdateWindow(hwnd_);
       Editor& e = displayed();
       const float pitch = view_.wrapped_pitch() * view_.dpi() / 96.0f;
-      const int rows = pitch > 0 ? std::stoi(arg) : 0, right = static_cast<int>((view_.text_left() + view_.text_width() - 2) * view_.dpi() / 96.0f),
+      const int rows = pitch > 0 ? std::stoi(arg) : 0, right = static_cast<int>((view_.text_left() + view_.text_width() + view_.char_width()) * view_.dpi() / 96.0f),  // a space may hang over the edge
                 left = static_cast<int>(view_.text_left() * view_.dpi() / 96.0f) + 1;
       const auto row = [&] { uint32_t r = 0; view_.side_of(e.caret(), &r); return static_cast<int>(r); };
       const auto mouse = [&](UINT m, int x, int r) { ::SendMessageW(hwnd_, m, m == WM_LBUTTONUP ? 0 : MK_LBUTTON, MAKELPARAM(x, static_cast<int>((r + 0.5f) * pitch))); };
@@ -3425,6 +3429,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         mouse(WM_LBUTTONUP, left, r);
         mouse(WM_LBUTTONDOWN, left, r + 1);
         const auto next = e.caret();
+        if (row() != r + 1) fail("a click at the start" + where + std::to_string(r + 1) + " leads to row " + std::to_string(row()));
         mouse(WM_LBUTTONUP, left, r + 1);
         mouse(WM_LBUTTONDOWN, left, r);
         mouse(WM_MOUSEMOVE, right, r);
@@ -3458,6 +3463,13 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
           if (::SendMessageW(hwnd_, WM_KEYDOWN, VK_DOWN, 0), row() != r) fail("Down leads to row " + std::to_string(row()) + ", not " + std::to_string(r));
         for (int r = rows - 1; r-- > start;)
           if (::SendMessageW(hwnd_, WM_KEYDOWN, VK_UP, 0), row() != r) fail("Up leads to row " + std::to_string(row()) + ", not " + std::to_string(r));
+        if (start == 0) {  // leaving the row's end and coming back leads to the next row's start
+          if (row() != 0) fail("not at the row's end");
+          ::SendMessageW(hwnd_, WM_KEYDOWN, VK_RIGHT, 0), ::SendMessageW(hwnd_, WM_KEYDOWN, VK_LEFT, 0);
+          if (row() != 1) fail("Right and Left lead to row " + std::to_string(row()));
+          mouse(WM_LBUTTONDOWN, right, start);
+          mouse(WM_LBUTTONUP, right, start);
+        }
         if (e.caret() != from) fail("Up leads back to " + std::to_string(e.caret()) + ", not " + std::to_string(from));
       }
     } else if (cmd == "expect-sideways") {  // characters that the text is moved by, or "some"
