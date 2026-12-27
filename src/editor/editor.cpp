@@ -111,6 +111,13 @@ std::expected<DocumentSnapshot, SnapshotError> Editor::snapshot(
   return DocumentSnapshot(std::move(*bytes), revision_, saved_disk);
 }
 
+std::expected<BufferSnapshot, SnapshotError> Editor::draft_snapshot(uint64_t budget) {
+  if (!draft_snapshot_.expired()) return std::unexpected(SnapshotError::Busy);
+  auto bytes = buf_->snapshot(budget);
+  if (bytes) draft_snapshot_ = bytes->source;
+  return bytes;
+}
+
 bool Editor::is_current(const DocumentSnapshot& view, std::optional<platform::FileVersion> disk_now) const {
   if (view.revision() != revision_ || !view.bytes().source || active_snapshot_.lock() != view.bytes().source)
     return false;

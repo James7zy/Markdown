@@ -80,6 +80,8 @@ void use_font_dialog_soon() {
 constexpr UINT_PTR kOpenTimer = 2;
 constexpr UINT_PTR kTaskTimer = 1;
 constexpr UINT_PTR kStyleTimer = 3;
+constexpr UINT_PTR kDraftTimer = 4;
+constexpr uint64_t kDraftBehindBytes = 8ull << 20;  // the first draft of a larger text is written in the background
 constexpr UINT kStyleDelayMs = 150;
 constexpr uint64_t kFindSnapshotBytes = 72ull << 20;
 constexpr const wchar_t* kClass = kWindowClass;
@@ -827,6 +829,11 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       if (w == kOpenTimer) pump_open();
       if (w == kTaskTimer) pump_tasks();
       if (w == kStyleTimer) request_styles();
+      if (w == kDraftTimer && ::IsWindowEnabled(hwnd_)) {  // no message on top of another
+        const auto result = journal_ ? journal_->poll() : JournalResult::Unchanged;
+        if (result != JournalResult::Pending) ::KillTimer(hwnd_, kDraftTimer);
+        draft_written(result);
+      }
       return 0;
     case WM_KEYDOWN: {
       if (w == VK_PROCESSKEY && !opening_) begin_composition();  // Sogou starts the composition only with the text
@@ -1359,7 +1366,7 @@ void MainWindow::sync_draft() {
   if (!journal_ || !editor_->last_edit() || draft_revision_ == editor_->revision()) return;
   draft_revision_ = editor_->revision();
   if (!editor_->dirty() && !writer_) return;
-  bool ok = false;
+  auto result = JournalResult::Failed;
   try {
     if (!writer_) writer_ = platform::DraftFile::create(draft_root_);
     if (writer_) {
@@ -1370,15 +1377,23 @@ void MainWindow::sync_draft() {
         origin.path = platform::win32::from_utf16(platform::win32::to_win_path(to_utf8(path_)));
         origin.disk = saved_disk_;
       }
-      const auto result = journal_->sync(origin, [&](bool full, const RecoveryJournal::Emit& emit) {
-        return writer_->commit(full, emit);
-      });
-      ok = result == JournalResult::Checkpoint || result == JournalResult::Delta;
+      const auto store = [file = writer_.get()](bool full, const RecoveryJournal::Emit& emit) { return file->commit(full, emit); };
+      result = editor_->buffer().size() < kDraftBehindBytes ? journal_->sync(origin, store)
+                                                            : journal_->sync_behind(origin, store, kFindSnapshotBytes);
     }
   } catch (const std::bad_alloc&) {
     journal_->reset();
   }
-  if (ok) {
+  if (result == JournalResult::Pending && !::SetTimer(hwnd_, kDraftTimer, 50, nullptr)) {
+    journal_->reset();  // nobody would collect it
+    result = JournalResult::Failed;
+  }
+  draft_written(result);
+}
+
+void MainWindow::draft_written(JournalResult result) {
+  if (result == JournalResult::Pending || result == JournalResult::Unchanged) return;
+  if (result != JournalResult::Failed) {
     draft_failed_ = false;
     forget(recovery_);  // The replacement has been committed, even if the original no longer exists.
   } else if (!draft_failed_) {

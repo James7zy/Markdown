@@ -49,6 +49,7 @@ class MainWindow {
 
   void check_drafts(bool startup);
   void sync_draft();
+  void draft_written(JournalResult result);
   void clear_drafts();
   void forget(platform::DraftFile::Handle& file);
   bool confirm_discard();  // true when it is fine to drop the current document
@@ -138,8 +139,8 @@ class MainWindow {
   bool deferred_recovery_ = false;
   bool opened_ = false;  // last asynchronous result for --self-test
   std::string draft_root_;
-  std::optional<RecoveryJournal> journal_;
   platform::DraftFile::Handle writer_, recovery_;
+  std::optional<RecoveryJournal> journal_;  // after writer_, which its thread may use until it is gone
   std::optional<DraftOrigin> recovered_from_;
   std::optional<uint64_t> end_session_revision_;
   uint64_t draft_revision_ = 0;

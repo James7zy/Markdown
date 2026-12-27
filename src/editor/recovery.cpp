@@ -4,6 +4,8 @@
 #include <array>
 #include <atomic>
 #include <new>
+#include <thread>
+#include <vector>
 
 #include "buffer/hash.hpp"
 #include "buffer/piece_tree.hpp"
@@ -90,17 +92,179 @@ bool read_blocks(const ByteSource& src, uint64_t at, std::span<char> out) {
 
 }  // namespace
 
+// The checkpoint that a thread writes, and the edits made since.
+struct RecoveryJournal::Job {
+  DraftOrigin origin;
+  Store store;
+  uint64_t budget;
+  std::shared_ptr<const ByteSource> text;
+  uint64_t revision;
+  // Records without their hashes, which follow from that of the checkpoint.
+  std::string edits;
+  std::vector<size_t> ends;
+  uint64_t last_revision, added = 0;
+  bool again = false;  // an edit could not be queued: begin with the text as it is then
+
+  uint64_t hash = 0;
+  bool written = false;
+  std::atomic_bool stop{false}, ready{false};
+  std::thread worker;
+
+  void run(const std::string& header) {
+    try {
+      bool emitted = false;
+      const bool committed = store(true, [&](const Write& write) {
+        auto sum = kFnvOffset;
+        const auto send = [&](std::string_view bytes) {
+          sum = fnv1a64(bytes, sum);
+          return write(bytes) && !stop;
+        };
+        if (!send(header)) return false;
+        std::string_view path = origin.path;
+        for (; !path.empty(); path.remove_prefix(std::min<uint64_t>(path.size(), kBlock)))
+          if (!send(path.substr(0, kBlock))) return false;
+        std::array<char, kBlock> block;
+        for (uint64_t at = 0; at < text->size();) {
+          const auto part = std::span(block).first(std::min<uint64_t>(kBlock, text->size() - at));
+          if (!text->read_at(at, part)) return false;
+          const std::string_view bytes(part.data(), part.size());
+          if (bytes.find('\0') != std::string_view::npos || !send(bytes)) return false;
+          at += part.size();
+        }
+        std::string footer;
+        put(footer, sum);
+        hash = sum;
+        return emitted = write(footer);
+      });
+      written = committed && emitted;
+    } catch (...) {
+      written = false;
+    }
+    ready = true;
+  }
+  ~Job() {
+    stop = true;
+    if (worker.joinable()) worker.join();
+  }
+};
+
+RecoveryJournal::RecoveryJournal(Editor& editor) : editor_(editor) {}
+RecoveryJournal::~RecoveryJournal() = default;
+
+void RecoveryJournal::reset() {
+  job_.reset();
+  revision_ = 0;
+}
+
+// Whether the last edit alone leads from that state to the present one, within the limits of a log.
+bool RecoveryJournal::follows(const DraftOrigin& origin, const DraftOrigin& previous, uint64_t revision, uint64_t count, uint64_t added) const {
+  const auto& change = editor_.last_edit();
+  return revision && revision + 1 == editor_.revision() && change && origin == previous && count < kMaxEdits &&
+         change->inserted <= kMaxAdded - added;
+}
+
+JournalResult RecoveryJournal::sync_behind(const DraftOrigin& origin, Store store, uint64_t budget) {
+  if (job_) return queue(origin);
+  if (!valid_origin(origin) || (revision_ == editor_.revision() && origin == origin_) ||
+      follows(origin, origin_, revision_, count_, added_)) return sync(origin, store);
+  return start(origin, std::move(store), budget);
+}
+
+JournalResult RecoveryJournal::start(const DraftOrigin& origin, Store store, uint64_t budget) {
+  try {
+    if (auto view = editor_.draft_snapshot(budget)) {
+      auto job = std::make_unique<Job>();
+      job->origin = origin;
+      job->store = store;
+      job->budget = budget;
+      job->text = std::move(view->source);
+      job->revision = job->last_revision = editor_.revision();
+      job->worker = std::thread([job = job.get(), header = checkpoint_header(editor_, origin)] { job->run(header); });
+      job_ = std::move(job);
+      return JournalResult::Pending;
+    }
+  } catch (const std::exception&) {  // no memory, or no thread
+  }
+  return sync(origin, store);
+}
+
+JournalResult RecoveryJournal::queue(const DraftOrigin& origin) {
+  auto& job = *job_;
+  const auto rev = editor_.revision();
+  if (rev == job.last_revision && origin == job.origin) return JournalResult::Pending;
+  if (!job.again && follows(origin, job.origin, job.last_revision, job.ends.size(), job.added)) {
+    try {
+      const auto span = *editor_.last_edit();
+      std::string record = edit_header(rev, span), text(span.inserted, ' ');
+      if (editor_.buffer().read_exact(span.start, text) && text.find('\0') == std::string::npos) {
+        job.edits.append(record += text);
+        job.ends.push_back(job.edits.size());
+        job.last_revision = rev;
+        job.added += span.inserted;
+        return JournalResult::Pending;
+      }
+    } catch (const std::bad_alloc&) {
+    }
+  }
+  job.again = job.stop = true;
+  try {
+    // Only read by the thread until it is ready: kept beside it, as the next origin.
+    next_origin_ = origin;
+  } catch (const std::bad_alloc&) {
+    reset();
+    return JournalResult::Failed;
+  }
+  return JournalResult::Pending;
+}
+
+JournalResult RecoveryJournal::poll() try {
+  if (!job_) return JournalResult::Unchanged;
+  if (!job_->ready) return JournalResult::Pending;
+  job_->worker.join();
+  const auto job = std::move(job_);
+  job->text.reset();
+  revision_ = 0;
+  if (job->again) return start(next_origin_, std::move(job->store), job->budget);
+  if (!job->written) return JournalResult::Failed;
+  if (!job->ends.empty()) {
+    const bool committed = job->store(false, [&](const Write& write) {
+      size_t at = 0;
+      for (const size_t end : job->ends) {
+        for (; at < end;) {
+          const auto part = std::string_view(job->edits).substr(at, std::min<uint64_t>(kBlock, end - at));
+          job->hash = fnv1a64(part, job->hash);
+          if (!write(part)) return false;
+          at += part.size();
+        }
+        std::string footer;
+        put(footer, job->hash);
+        if (!write(footer)) return false;
+      }
+      return true;
+    });
+    if (!committed) return JournalResult::Failed;
+  }
+  origin_ = std::move(job->origin);
+  revision_ = job->last_revision;
+  hash_ = job->hash;
+  count_ = job->ends.size();
+  added_ = job->added;
+  return JournalResult::Checkpoint;
+} catch (const std::bad_alloc&) {
+  reset();
+  return JournalResult::Failed;
+}
+
 JournalResult RecoveryJournal::sync(const DraftOrigin& origin, const Store& store) try {
+  if (job_) return queue(origin);
   const auto rev = editor_.revision();
   if (revision_ == rev && origin == origin_) return JournalResult::Unchanged;
   if (!valid_origin(origin)) {
     reset();
     return JournalResult::Failed;
   }
-  const auto& change = editor_.last_edit();
-  const bool full = !revision_ || revision_ + 1 != rev || !change || origin != origin_ ||
-                    count_ >= kMaxEdits || change->inserted > kMaxAdded - added_;
-  const auto span = full ? Editor::EditSpan{0, 0, editor_.buffer().size()} : *change;
+  const bool full = !follows(origin, origin_, revision_, count_, added_);
+  const auto span = full ? Editor::EditSpan{0, 0, editor_.buffer().size()} : *editor_.last_edit();
   DraftOrigin pending;
   if (full) pending = origin;
   const std::string header = full ? checkpoint_header(editor_, pending) : edit_header(rev, span);

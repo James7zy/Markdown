@@ -31,7 +31,7 @@ struct RecoveredDraft {
 // The log must stay immutable for the lifetime of the recovered view.
 std::expected<RecoveredDraft, DraftError> recover_draft(std::shared_ptr<const ByteSource> log);
 
-enum class JournalResult { Unchanged, Checkpoint, Delta, Failed };
+enum class JournalResult { Unchanged, Checkpoint, Delta, Pending, Failed };
 
 class RecoveryJournal {
  public:
@@ -42,16 +42,29 @@ class RecoveryJournal {
   using Emit = std::function<bool(const Write&)>;
   using Store = std::function<bool(bool checkpoint, const Emit& emit)>;
 
-  explicit RecoveryJournal(const Editor& editor) : editor_(editor) {}
+  explicit RecoveryJournal(Editor& editor);
+  ~RecoveryJournal();
   RecoveryJournal(const RecoveryJournal&) = delete;
   RecoveryJournal& operator=(const RecoveryJournal&) = delete;
   JournalResult sync(const DraftOrigin& origin, const Store& store);
-  void reset() { revision_ = 0; }
+  // Likewise, but a checkpoint is written by a thread of its own, from a snapshot within that budget: Pending. Later edits wait in
+  // memory until poll() finds it done and appends them. Meanwhile only that thread calls the store, which must stay
+  // valid; once pending() is false it is the caller's again. Without a snapshot or a thread this is sync().
+  JournalResult sync_behind(const DraftOrigin& origin, Store store, uint64_t budget);
+  JournalResult poll();
+  bool pending() const { return job_ != nullptr; }
+  void reset();  // Waits for the thread, which stops at its next block.
 
  private:
-  const Editor& editor_;
-  DraftOrigin origin_;
+  struct Job;
+  bool follows(const DraftOrigin& origin, const DraftOrigin& previous, uint64_t revision, uint64_t count, uint64_t added) const;
+  JournalResult start(const DraftOrigin& origin, Store store, uint64_t budget);
+  JournalResult queue(const DraftOrigin& origin);
+
+  Editor& editor_;
+  DraftOrigin origin_, next_origin_;
   uint64_t revision_ = 0, hash_ = 0, count_ = 0, added_ = 0;
+  std::unique_ptr<Job> job_;
 };
 
 }  // namespace markdow

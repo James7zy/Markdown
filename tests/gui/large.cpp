@@ -70,6 +70,8 @@ struct Edited {
 // It keeps no limit of memory: there only the steps can be tried.
 bool in_wine() { return ::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr; }
 
+std::string number(uint64_t n) { return std::to_string(n); }
+
 unsigned long long mib(uint64_t bytes) { return bytes >> 20; }
 
 uint64_t disk_free(const fs::path& at) { return fs::space(at).available; }
@@ -118,6 +120,7 @@ void run(Desk& k, const char* name, const Steps& steps, uint64_t before, size_t 
   const auto start = last;
   size_t seen = 0;
   bool kept = false;
+  std::string slow;
   for (bool ended = false; !ended;) {
     ended = ::WaitForSingleObject(p.h, 100) == WAIT_OBJECT_0;
     least = std::min(least, disk_free(k.root()));
@@ -126,6 +129,7 @@ void run(Desk& k, const char* name, const Steps& steps, uint64_t before, size_t 
     const auto now = ::GetTickCount64();
     for (size_t end; (end = log.find('\n', seen)) != std::string::npos; seen = end + 1) {
       const auto line = log.substr(seen, end - seen);
+      if (line.starts_with("ok   type ") && now - last > 1000) slow = line.substr(5, 5) + number(now - last) + " ms";
       if (!line.starts_with("ok ")) std::printf("     %s\n", cut(line, 0, 200).c_str());
       else if (now - last > 1000) std::printf("     %.1f s: %s\n", static_cast<double>(now - last) / 1000, cut(line, 5, 60).c_str());
       last = now;
@@ -140,11 +144,10 @@ void run(Desk& k, const char* name, const Steps& steps, uint64_t before, size_t 
   std::printf("     memory at most %llu MiB committed, %llu MiB resident; disk at most %llu MiB more than before\n",
               mib(memory.PeakPagefileUsage), mib(memory.PeakWorkingSetSize), mib(before > least ? before - least : 0));
   if (rc || count_lines(k.log(), "PASS: ") != 1) fail(std::string(name) + ": ended with " + std::to_string(rc));
+  if (!slow.empty()) fail(std::string(name) + ": the window did not answer while typing: " + slow);
   if (!kept) fail(std::string(name) + ": the last edit was not in a draft meanwhile");
   std::printf("ok   %s, in %llu s\n", name, (::GetTickCount64() - start) / 1000);
 }
-
-std::string number(uint64_t n) { return std::to_string(n); }
 
 void check(const fs::path& exe, const fs::path& root, uint64_t size, size_t limit) {
   const Sample sample{size / kLine};

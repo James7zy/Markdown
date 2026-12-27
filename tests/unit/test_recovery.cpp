@@ -1,8 +1,11 @@
 #include "editor/recovery.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <limits>
 #include <new>
+#include <thread>
 
 #include "buffer/hash.hpp"
 #include "buffer/piece_tree.hpp"
@@ -278,6 +281,132 @@ TEST(recovery_edit_during_write_never_certifies_mixed_revisions) {
       check_log(store, e, {});
     }
   }
+}
+
+namespace {
+// Holds the thread at its first block, or before that block number `hold_at`, until it is let go.
+struct SlowStore {
+  MemoryStore store;
+  std::atomic<bool> held{false}, go{false};
+  unsigned blocks = 0, hold_at = 0;
+  bool fail_append = false;
+  bool operator()(bool checkpoint, const RecoveryJournal::Emit& emit) {
+    if (!checkpoint) return !fail_append && store(false, emit);
+    return store(true, [&](const RecoveryJournal::Write& write) {
+      return emit([&](std::string_view part) {
+        if (blocks++ == hold_at) {
+          held = true;
+          while (!go) std::this_thread::yield();
+        }
+        return write(part);
+      });
+    });
+  }
+  void wait() { while (!held) std::this_thread::yield(); }
+};
+JournalResult collect(RecoveryJournal& journal) {
+  for (;;) {
+    const auto r = journal.poll();
+    if (r != JournalResult::Pending) return r;
+    std::this_thread::yield();
+  }
+}
+constexpr uint64_t kBudget = 64u << 20;
+}  // namespace
+
+TEST(recovery_checkpoint_behind_takes_the_edits_made_meanwhile) {
+  auto e = make_editor();
+  std::string big;
+  for (int i = 0; i < 40000; ++i) big += "一行正文🙂\r\n";
+  CHECK(e.open(memory_source("\xef\xbb\xbf" + big)));
+  e.move_doc_end(false);
+  CHECK_EQ(e.insert("首"), EditResult::Ok);
+  RecoveryJournal journal(e);
+  SlowStore slow;
+  slow.hold_at = 3;
+  CHECK_EQ(journal.sync_behind(named, std::ref(slow), kBudget), JournalResult::Pending);
+  slow.wait();
+  CHECK(journal.pending() && journal.poll() == JournalResult::Pending);
+  // Others may still read the document.
+  CHECK(e.snapshot(kBudget, std::nullopt));
+  const auto step = [&] { CHECK_EQ(journal.sync_behind(named, std::ref(slow), kBudget), JournalResult::Pending); };
+  e.move_doc_start(false); CHECK_EQ(e.insert("甲\r\n乙"), EditResult::Ok); step();
+  CHECK(e.undo()); step();
+  CHECK(e.redo()); step();
+  step();  // nothing new
+  CHECK_EQ(e.backspace(), EditResult::Ok); step();
+  e.move_doc_end(false); CHECK_EQ(e.insert(std::string(200000, 'z')), EditResult::Ok); step();
+  slow.go = true;
+  CHECK_EQ(collect(journal), JournalResult::Checkpoint);
+  CHECK(!journal.pending() && journal.poll() == JournalResult::Unchanged);
+  CHECK(slow.store.largest <= 65536);
+  check_log(slow.store, e, named);
+  CHECK_EQ(slow.store.calls, 2u);  // and from now on small records again, at once
+  CHECK_EQ(e.insert("尾"), EditResult::Ok);
+  CHECK_EQ(journal.sync_behind(named, std::ref(slow), kBudget), JournalResult::Delta);
+  check_log(slow.store, e, named);
+}
+
+TEST(recovery_checkpoint_behind_starts_again_when_it_cannot_go_on) {
+  for (int why = 0; why < 3; ++why) {
+    auto e = make_editor();
+    CHECK_EQ(e.insert("A"), EditResult::Ok);
+    RecoveryJournal journal(e);
+    SlowStore slow;
+    CHECK_EQ(journal.sync_behind({}, std::ref(slow), kBudget), JournalResult::Pending);
+    slow.wait();
+    DraftOrigin origin;
+    CHECK_EQ(e.insert("B"), EditResult::Ok);
+    if (why == 0) CHECK_EQ(e.insert("C"), EditResult::Ok);  // one that the journal was not told of
+    if (why == 1) origin = named;
+    if (why == 2) CHECK_EQ(e.insert(std::string((16u << 20) + 1, 'x')), EditResult::Ok);
+    CHECK_EQ(journal.sync_behind(origin, std::ref(slow), kBudget), JournalResult::Pending);
+    CHECK_EQ(e.insert("D"), EditResult::Ok);
+    CHECK_EQ(journal.sync_behind(origin, std::ref(slow), kBudget), JournalResult::Pending);
+    slow.go = true;
+    CHECK_EQ(collect(journal), JournalResult::Checkpoint);
+    check_log(slow.store, e, origin);
+  }
+}
+
+TEST(recovery_checkpoint_behind_fails_and_stops_without_harm) {
+  auto e = make_editor();
+  CHECK_EQ(e.insert("old"), EditResult::Ok);
+  RecoveryJournal journal(e);
+  SlowStore slow;
+  slow.go = true;
+  CHECK_EQ(journal.sync({}, std::ref(slow)), JournalResult::Checkpoint);
+  const auto kept = slow.store.log;
+  const auto begin = [&] {
+    CHECK_EQ(e.insert("n"), EditResult::Ok);
+    journal.reset();
+    CHECK_EQ(journal.sync_behind({}, std::ref(slow), kBudget), JournalResult::Pending);
+  };
+  slow.store.fail_commit = true;
+  begin();
+  CHECK_EQ(collect(journal), JournalResult::Failed);
+  CHECK_EQ(slow.store.log, kept);
+  slow.store.fail_commit = false;
+  slow.held = slow.go = false;  // stopped in the middle
+  slow.blocks = 0;
+  begin();
+  slow.wait();
+  std::thread later([&] { std::this_thread::sleep_for(std::chrono::milliseconds(20)); slow.go = true; });
+  journal.reset();
+  CHECK(slow.go && !journal.pending());
+  later.join();
+  CHECK_EQ(slow.store.log, kept);
+  slow.held = slow.go = false;  // the edits made meanwhile cannot be added
+  slow.blocks = 0;
+  begin();
+  slow.wait();
+  CHECK_EQ(e.insert("m"), EditResult::Ok);
+  CHECK_EQ(journal.sync_behind({}, std::ref(slow), kBudget), JournalResult::Pending);
+  slow.fail_append = slow.go = true;
+  CHECK_EQ(collect(journal), JournalResult::Failed);
+  slow.fail_append = false;
+  CHECK_EQ(journal.sync_behind({}, std::ref(slow), 0), JournalResult::Checkpoint);  // no snapshot: at once
+  check_log(slow.store, e, {});
 }
 
 TEST(recovery_restore_keeps_byte_semantics_and_starts_dirty) {
