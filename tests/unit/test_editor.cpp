@@ -1133,7 +1133,6 @@ TEST(undo_steps_end_where_something_else_happens) {
   };
   between([](Editor& e) { e.move_left(false), e.move_right(false); }, {"ab", ""});
   between([](Editor& e) { e.set_caret(2, false); }, {"ab", ""});
-  between([](Editor& e) { e.move_up(false), e.move_down(false); }, {"ab", ""});
   between([](Editor& e) { e.select_all(), e.set_caret(2, false); }, {"ab", ""});
   between([](Editor& e) { e.undo(), e.redo(); }, {"ab", ""});
   between([](Editor& e) { e.mark_saved(); }, {"ab", ""});
@@ -1145,6 +1144,14 @@ TEST(undo_steps_end_where_something_else_happens) {
   between([](Editor& e) { e.type("("), e.type(")"); }, {"ab()", "ab", ""});
   between([](Editor& e) { e.type("("), e.backspace_pair(); }, {"ab", "ab()", "ab", ""});
   between([](Editor& e) { e.find("a", true, true), e.set_caret(2, false); }, {"ab", ""});
+  Editor column = open_text("xx\n");  // up and down between two lines; in a single one they go to its ends
+  column.move_doc_end(false);
+  type_all(column, "ab");
+  column.move_up(false);
+  column.move_down(false);
+  CHECK_EQ(column.caret(), 5u);
+  type_all(column, "c");
+  CHECK(steps(column) == (Steps{"xx\nab", "xx\n"}));
 }
 
 TEST(undo_steps_start_with_the_replaced_selection) {
