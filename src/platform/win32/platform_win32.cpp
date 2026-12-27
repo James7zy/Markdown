@@ -364,6 +364,7 @@ SaveResult save_file(const std::string& path, uint64_t size,
     return win32::sibling_path(target, L"." + name + L"." + std::to_wstring(::GetCurrentProcessId()) + L"-" +
                                            std::to_wstring(counter++) + kind);
   };
+  std::vector<char> chunk(1u << 20);  // before there is a file that would be left
   std::wstring tmp_path;
   HANDLE h = INVALID_HANDLE_VALUE;
   DWORD err = 0;
@@ -380,7 +381,6 @@ SaveResult save_file(const std::string& path, uint64_t size,
     ::DeleteFileW(tmp_path.c_str());
     return SaveResult{e, last_error_text(code)};
   };
-  std::vector<char> chunk(1u << 20);
   for (uint64_t off = 0; off < size;) {
     const DWORD n = static_cast<DWORD>(std::min<uint64_t>(chunk.size(), size - off));
     if (!read(off, std::span<char>(chunk.data(), n))) return fail(SaveError::Read, ERROR_READ_FAULT);

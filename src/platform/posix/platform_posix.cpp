@@ -178,6 +178,7 @@ SaveResult save_file(const std::string& requested, uint64_t size,
     ~Directory() { if (fd >= 0) ::close(fd); }
   } dir{::open(parent.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC)};
   if (dir.fd < 0) return {SaveError::CreateTemp, errno_text(errno)};
+  std::vector<char> chunk(1u << 20);  // before there is a file that would be left
   // Unique temp name: a stale one from a crashed run (possibly with our pid) never blocks a save.
   static std::atomic<unsigned> counter{0};
   std::filesystem::path tmp;
@@ -196,7 +197,6 @@ SaveResult save_file(const std::string& requested, uint64_t size,
   };
   struct stat st{};
   if (::stat(path.c_str(), &st) == 0) ::fchmod(fd, st.st_mode & 07777);  // S5: keep the permission bits
-  std::vector<char> chunk(1u << 20);
   for (uint64_t off = 0; off < size;) {
     const size_t n = static_cast<size_t>(std::min<uint64_t>(chunk.size(), size - off));
     if (!read(off, std::span<char>(chunk.data(), n))) return fail(SaveError::Read, EIO);

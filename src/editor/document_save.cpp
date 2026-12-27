@@ -20,6 +20,7 @@ DocumentSave::Result DocumentSave::finish() {
 }
 
 void DocumentSave::run() {
+  result_.save = {platform::SaveError::Write, "内存不足"};  // if save_file() does not come to its end
   try {
     bool stopped = false;
     result_.save = platform::save_file(path_, text_->size(), [&](uint64_t at, std::span<char> out) {
@@ -36,7 +37,6 @@ void DocumentSave::run() {
         return true;
       });
   } catch (const std::bad_alloc&) {
-    if (result_.save.error == platform::SaveError::None && !written_) result_.save = {platform::SaveError::Write, "内存不足"};
   }
   ready_ = true;
 }

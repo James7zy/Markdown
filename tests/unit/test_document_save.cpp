@@ -1,6 +1,9 @@
 #include "editor/document_save.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <fstream>
+#include <new>
 
 #include "test.hpp"
 #include "test_temp.hpp"
@@ -121,10 +124,23 @@ TEST(document_save_reports_what_went_wrong) {
     const auto gate = std::make_shared<Gate>(sample('a'), 5);
     DocumentSave job(path, gate, platform::file_version(path));
     gate->wait();
-    CHECK(platform::write_file(path, "again"));
+    CHECK(static_cast<bool>(std::ofstream(path, std::ios::binary | std::ios::trunc) << "again" << std::flush));  // it is open for the comparison
     gate->go = true;
     const auto r = job.finish();
     CHECK(r.save.error == platform::SaveError::None && r.written.state != platform::FileState::Present);
   }
   CHECK_EQ(files_like("save-wrong"), 1u);
+  {  // no memory while it is written: the file is the old one, and nothing else may be said
+    struct NoMemory : ByteSource {
+      uint64_t size() const override { return kSize; }
+      bool read_at(uint64_t at, std::span<char> out) const override {
+        if (at) throw std::bad_alloc();
+        std::ranges::fill(out, 'x');
+        return true;
+      }
+    };
+    DocumentSave job(path, std::make_shared<NoMemory>(), platform::file_version(path));
+    CHECK(job.finish().save.error == platform::SaveError::Write);
+    CHECK(content(path) == "again");
+  }
 }

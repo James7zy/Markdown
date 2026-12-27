@@ -762,6 +762,8 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
     }
     return 0;
   }
+  // The text stays as it is while it is saved, also if another program sends us keys or commands.
+  if (saving_ && (m == WM_COMMAND || m == WM_KEYDOWN || m == WM_CHAR || m == WM_IME_CHAR)) return 0;
   switch (m) {
     case WM_CREATE:
       if (!view_.init(hwnd_)) return -1;
@@ -1798,8 +1800,11 @@ std::optional<DocumentSave::Result> MainWindow::save_behind(const std::string& t
   for (const auto start = ::GetTickCount64(); !job->ready();) {
     ::MsgWaitForMultipleObjectsEx(0, nullptr, 15, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     for (MSG msg; ::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE);) {
+      const bool key = msg.message >= WM_KEYFIRST && msg.message <= WM_KEYLAST;
       if (msg.message == WM_QUIT) {
         quit = static_cast<int>(msg.wParam);
+      } else if (key && (!panel || msg.wParam != VK_ESCAPE)) {
+        // Who types on after Ctrl+S must not press "取消" with a space.
       } else if (!panel || !::IsDialogMessageW(panel, &msg)) {
         ::TranslateMessage(&msg);
         ::DispatchMessageW(&msg);
@@ -1856,6 +1861,9 @@ void MainWindow::test_while_saving(HWND panel, bool written) {
   if (what == "escape") ::PostMessageW(::GetDlgItem(panel, IDCANCEL), WM_KEYDOWN, VK_ESCAPE, 0);
   if (what == "close") ::SendMessageW(hwnd_, WM_CLOSE, 0, 0);
   if (what == "endsession") save_heard_ += ::SendMessageW(hwnd_, WM_QUERYENDSESSION, 0, ENDSESSION_LOGOFF) ? " agreed" : " refused";
+  if (what == "type") ::SendMessageW(hwnd_, WM_CHAR, L'z', 0), ::SendMessageW(hwnd_, WM_COMMAND, ID_FILE_SAVE, 0), ::SendMessageW(hwnd_, WM_COMMAND, ID_EDIT_UNDO, 0);
+  if (what == "space")
+    for (const UINT m : {WM_KEYDOWN, WM_KEYUP}) ::PostMessageW(::GetDlgItem(panel, IDCANCEL), m, VK_SPACE, 0);
   if (what == "activate") ::SendMessageW(hwnd_, WM_ACTIVATEAPP, TRUE, 0);
 }
 
@@ -2080,7 +2088,7 @@ void MainWindow::show_up() {
 }
 
 void MainWindow::check_disk() {
-  if (opening_ || path_.empty() || !::IsWindowEnabled(hwnd_)) return;
+  if (opening_ || saving_ || path_.empty() || !::IsWindowEnabled(hwnd_)) return;
   const auto disk = platform::file_version(to_utf8(path_));
   if (saved_disk_.matches(disk)) notified_disk_.reset();
   else if (notified_disk_ != disk) resolve_change(disk, false);

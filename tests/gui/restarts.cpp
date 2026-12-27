@@ -418,6 +418,11 @@ void saving(Desk& k) {
   k.run("too late to cancel", {open, "type x", slow, "save-meanwhile late-cancel", "cmd save", "expect-save-meanwhile cancel shown fixed", "expect-dirty 0", "expect-no-message"});
   same(file, edited);
   fresh();
+  for (const std::string what : {"type", "space"}) {
+    k.run("typing meanwhile changes nothing: " + what, {open, "type x", slow, "save-meanwhile " + what, "cmd save", "expect-save-meanwhile " + what + " shown cancel", "expect-dirty 0", "expect-no-message", "cmd undo", "expect-dirty 1", "answer no"});
+    same(file, edited);
+    fresh();
+  }
   k.run("the window is asked to close meanwhile", {open, "type x", slow, "save-meanwhile close", "cmd save", "expect-save-meanwhile close shown cancel", "expect-dirty 0"});
   same(file, edited);
   fresh();
