@@ -301,10 +301,23 @@ TEST(save_asks_before_it_loses_permissions) {
   CHECK(r.detail.starts_with("访问权限：") && r.detail.size() > 20);
   CHECK(data_of(a) == "old");
   CHECK_EQ(entries(d), 1u);
-  CHECK(platform::save_file(utf8(a), 3, from("new"), platform::file_version(utf8(a)), true).error == platform::SaveError::None);
+  CHECK(platform::save_file(utf8(a), 3, from("new"), platform::file_version(utf8(a)), platform::kLostAccess).error == platform::SaveError::None);
   CHECK(slurp(a) == "new");
   CHECK_EQ(sddl(a), inherited);
   CHECK_EQ(entries(d), 1u);
+  // Two losses are named together, and agreeing to one is not agreeing to the other.
+  put(a.wstring() + L":note", "kept");
+  CHECK(allow(a, "D:P(A;;0x1101be;;;OW)(A;;0x1101be;;;" + me + ")"));  // nor read the data
+  constexpr uint8_t both = platform::kLostAccess | platform::kLostStreams;
+  for (const uint8_t accepted : {uint8_t{0}, uint8_t{platform::kLostAccess}, uint8_t{platform::kLostStreams}, both}) {
+    const auto two = platform::save_file(utf8(a), 5, from("newer"), platform::file_version(utf8(a)), accepted);
+    CHECK(two.error == (accepted == both ? platform::SaveError::None : platform::SaveError::Unkept));
+    if (accepted != both) CHECK_EQ(two.lost, both);
+    if (accepted != both) CHECK(two.detail.find("\n附加数据：") != std::string::npos);
+    CHECK_EQ(entries(d), 1u);
+  }
+  CHECK(slurp(a) == "newer");
+  CHECK(::GetFileAttributesW((a.wstring() + L":note").c_str()) == INVALID_FILE_ATTRIBUTES);
 }
 
 TEST(save_refuses_a_file_that_may_not_be_written) {

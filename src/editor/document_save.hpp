@@ -16,7 +16,7 @@ class DocumentSave {
   };
 
   // Throws if there is no thread.
-  DocumentSave(std::string path, std::shared_ptr<const ByteSource> text, platform::FileVersion expected, bool lossy = false);
+  DocumentSave(std::string path, std::shared_ptr<const ByteSource> text, platform::FileVersion expected, uint8_t accepted = 0);
   ~DocumentSave();
   DocumentSave(const DocumentSave&) = delete;
   DocumentSave& operator=(const DocumentSave&) = delete;
@@ -35,7 +35,7 @@ class DocumentSave {
   const std::string path_;
   const std::shared_ptr<const ByteSource> text_;
   const platform::FileVersion expected_;
-  const bool lossy_;
+  const uint8_t accepted_;  // SaveLoss
   std::atomic_bool stop_{}, ready_{};
   std::atomic<uint64_t> written_{}, compared_{};
   Result result_;
