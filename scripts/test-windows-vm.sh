@@ -27,7 +27,7 @@ work=$(mktemp -d)
 mine=
 trap 'rm -rf "$work"; [[ -z $mine ]] || on_host "rm -r $box"' EXIT
 mkdir -p "$work/bin" "$work/fx"
-cp build-win/markdow{,-unit,-replace-allocation,-source-runs-allocation,-starts${large:+,-large}}.exe "$work/bin/" || fail "a program is missing"
+cp build-win/markdow{,-unit,-replace-allocation,-source-runs-allocation,-starts}.exe ${large:+build-win/markdow-large.exe} "$work/bin/" || fail "a program is missing"
 bash scripts/gui-fixtures.sh "$work/fx" || fail "fixtures"
 while read -r rule; do  # a rule that no longer finds its line would hide a changed check
   [[ $(sed -n "$rule;t hit;b;:hit;p" scripts/gui-selftest.txt | wc -l) -gt 0 ]] || fail "gui-selftest-windows.sed: nothing matches $rule"
