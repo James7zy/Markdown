@@ -902,10 +902,11 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       ::SetCapture(hwnd_);
       dragging_ = true;
       drag_from_text_ = static_cast<float>(GET_X_LPARAM(l)) * 96.0f / view_.dpi() >= view_.text_left();
-      const uint64_t off = view_.offset_at_point(GET_X_LPARAM(l), GET_Y_LPARAM(l));
-      drag_from_end_ = view_.offset_at_point(GET_X_LPARAM(l), GET_Y_LPARAM(l), true) != off;
+      view_.reset_preferred_x();
+      uint64_t off = view_.offset_at_point(GET_X_LPARAM(l), GET_Y_LPARAM(l));
       displayed().set_caret(off, m == WM_LBUTTONDOWN && (w & MK_SHIFT));
       if (m == WM_LBUTTONDBLCLK) {  // select the word under the pointer
+        if (view_.row_end() == off) displayed().move_left(false), off = displayed().caret();  // not the next row's first
         displayed().move_word_right(false);
         displayed().move_word_left(false);
         const uint64_t s = displayed().caret();
@@ -915,7 +916,6 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
           displayed().move_word_right(true);
         }
       }
-      view_.reset_preferred_x();
       after_edit(false);
       return 0;
     }
@@ -928,10 +928,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
         if (y > rc.bottom - static_cast<int>(view_.line_height_px() * 2)) view_.scroll_rows(1);
         const float x = static_cast<float>(GET_X_LPARAM(l)) * 96.0f / view_.dpi(), left = view_.text_left();
         if ((x < left && drag_from_text_) || x > left + view_.text_width()) view_.scroll_columns(x < left ? -2 : 2);
-        // Over a row's end the last character is selected too, but not by a click there with an unsteady hand.
-        const uint64_t in_row = view_.offset_at_point(GET_X_LPARAM(l), y);
-        const bool still = drag_from_end_ && in_row == displayed().anchor();
-        displayed().set_caret(still ? in_row : view_.offset_at_point(GET_X_LPARAM(l), y, true), true);
+        displayed().set_caret(view_.offset_at_point(GET_X_LPARAM(l), y), true);
         after_edit(false);
       }
       return 0;
@@ -1201,8 +1198,12 @@ void MainWindow::on_key(WPARAM vk) {
       view_.scroll_rows(vk == VK_PRIOR ? -rows : rows);
       // Higher rows on the new page leave room for fewer: then the caret gives way, not the page.
       while (shown && view_.side_of(e.caret()) > 0) {
+        const auto end = view_.row_end();
         const auto up = view_.offset_rows_away(e.caret(), -1);
-        if (up == e.caret() || view_.side_of(up) < 0) break;  // a row higher than the page stays at the top
+        if (up == e.caret() || view_.side_of(up) < 0) {  // a row higher than the page stays at the top
+          view_.set_row_end(end);
+          break;
+        }
         e.set_caret(up, shift);
       }
       vertical = true;
@@ -2211,7 +2212,7 @@ void MainWindow::on_drop(HDROP drop) {
     uint64_t offset = editor_->caret();
     if (inside && !late && !::IsIconic(hwnd_) && view_.status_at(at.x, at.y) == TextView::StatusPart::None) {
       ::RedrawWindow(hwnd_, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);  // lay out the text as it is now
-      offset = view_.offset_at_point(at.x, at.y, true);
+      offset = view_.offset_at_point(at.x, at.y);
     }
     if (insert_image_files(files, offset)) after_edit();
   }
@@ -3407,8 +3408,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, MAKELPARAM(p.x, y));
     } else if (cmd == "expect-row-ends") {
       // In the first line on screen, over that many wrapped rows (nothing to see under Wine, which does not wrap): a
-      // click right of a row's end stays in the row, and then selects nothing when the hand moves; a drag from the
-      // row's start over its end selects all of it; Down and Up from there go row by row and back to the same place.
+      // click right of a row's end leads behind its last character with the caret in the row, and selects nothing when
+      // the hand moves; drags from the row's start to there, back, and Shift+click select all of it; Down and Up from there go row by row and back to the same place.
       ::InvalidateRect(hwnd_, nullptr, FALSE);
       ::UpdateWindow(hwnd_);
       Editor& e = displayed();
@@ -3432,8 +3433,22 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         mouse(WM_LBUTTONDOWN, right, r);
         mouse(WM_MOUSEMOVE, right - 1, r);
         mouse(WM_LBUTTONUP, right - 1, r);
+        if (e.caret() != next) fail("a click right of the end" + where + std::to_string(r) + " leads to " + std::to_string(e.caret()) + ", not " + std::to_string(next));
+        if (view_.caret_point_px().x < left + 20) fail("the caret is drawn at the left edge" + where + std::to_string(r));
         if (row() != r) fail("a click right of the end" + where + std::to_string(r) + " leads to row " + std::to_string(row()));
         if (e.has_selection()) fail("a click right of the end" + where + std::to_string(r) + " selects");
+        mouse(WM_LBUTTONDOWN, right, r);
+        mouse(WM_MOUSEMOVE, left, r);
+        mouse(WM_LBUTTONUP, left, r);
+        if (e.sel_start() != from || e.sel_end() != next) fail("a drag back selects " + std::to_string(e.sel_start()) + "-" + std::to_string(e.sel_end()) + where + std::to_string(r));
+        mouse(WM_LBUTTONDOWN, left, r);
+        mouse(WM_LBUTTONUP, left, r);
+        ::SendMessageW(hwnd_, WM_LBUTTONDOWN, MK_LBUTTON | MK_SHIFT, MAKELPARAM(right, static_cast<int>((r + 0.5f) * pitch)));
+        mouse(WM_LBUTTONUP, right, r);
+        if (e.sel_start() != from || e.sel_end() != next) fail("Shift+click selects " + std::to_string(e.sel_start()) + "-" + std::to_string(e.sel_end()) + where + std::to_string(r));
+        ::SendMessageW(hwnd_, WM_LBUTTONDBLCLK, MK_LBUTTON, MAKELPARAM(right, static_cast<int>((r + 0.5f) * pitch)));
+        mouse(WM_LBUTTONUP, right, r);
+        if (!e.has_selection() || e.sel_start() >= next || e.sel_end() <= from) fail("a double click selects " + std::to_string(e.sel_start()) + "-" + std::to_string(e.sel_end()) + where + std::to_string(r));
       }
       for (int start = 0; start + 1 < rows; ++start) {
         mouse(WM_LBUTTONDOWN, right, start);

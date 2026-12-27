@@ -727,16 +727,25 @@ uint32_t TextView::unit_at_xy(const Layout& l, float x, float y) const {
   return best;
 }
 
-uint32_t TextView::unit_in_row(Layout& l, float x, float y) {
+uint64_t TextView::offset_in_row(Layout& l, float x, float y) {
   const uint32_t unit = unit_at_xy(l, x, y);
+  const uint64_t offset = offset_at(l, unit);
   const auto tops = row_tops(l);
   const auto starts = row_starts(l);
   size_t row = 0;
   while (row + 1 < tops.size() && tops[row + 1] <= y) ++row;
-  if (!hit_ok_ || row + 1 >= starts.size() || unit < starts[row + 1]) return unit;
-  float px = 0, py = 0;
+  row_end_.reset();
+  if (hit_ok_ && row + 1 < starts.size() && unit == starts[row + 1]) row_end_ = offset;
+  return offset;
+}
+
+void TextView::caret_pos(const Layout& l, uint64_t offset, float* x, float* y, float* h) const {
+  const uint32_t unit = unit_at(l, offset);
   DWRITE_HIT_TEST_METRICS m{};
-  return SUCCEEDED(l.layout->HitTestTextPosition(starts[row + 1] - 1, FALSE, &px, &py, &m)) ? m.textPosition : unit;
+  if (!hit_ok_ || row_end_ != offset || !unit || FAILED(l.layout->HitTestTextPosition(unit - 1, TRUE, x, y, &m)))
+    return pos_of(l, unit, x, y, h);
+  *x = std::min(*x, l.layout->GetMaxWidth());  // spaces at the end hang over the edge
+  *h = std::min(m.height > 0 ? m.height : line_height_, l.height);
 }
 
 void TextView::fill_units(const Layout& l, float ly, uint32_t us, uint32_t ue, ID2D1Brush* brush) {
@@ -809,7 +818,7 @@ void TextView::paint() {
     if (!figures_.empty()) draw_figure(l, ly);
     if (caret >= l.start && caret <= l.shown_end && line == caret_line) {
       float x = 0, cy = 0, h = 0;
-      pos_of(l, unit_at(l, caret), &x, &cy, &h);
+      caret_pos(l, caret, &x, &cy, &h);
       if (x >= shift()) rt_->FillRectangle(D2D1::RectF(text_x() + x, ly + cy, text_x() + x + 1.5f, ly + cy + h), caret_brush_.p);
     }
     y = ly + l.height;
@@ -955,7 +964,7 @@ int TextView::side_of(uint64_t offset, uint32_t* at_row) {
   Layout l;
   if (!make_layout(at, &l)) return 0;
   float x = 0, cy = 0, hh = 0;
-  pos_of(l, unit_at(l, offset), &x, &cy, &hh);
+  caret_pos(l, offset, &x, &cy, &hh);
   const auto own = row_edges(l);
   uint32_t row = 0;
   while (row + 2 < own.size() && own[row + 1] <= cy + 0.5f) ++row;
@@ -1036,7 +1045,7 @@ int TextView::rows_that_fit(bool up) {
   return std::max(1, rows + static_cast<int>((area - y) / line_height_));  // as if the document went on
 }
 
-uint64_t TextView::offset_at_point(int x_px, int y_px, bool past_end) {
+uint64_t TextView::offset_at_point(int x_px, int y_px) {
   if (visible_.empty()) paint();
   if (visible_.empty()) return 0;
   float x = static_cast<float>(x_px) * 96.0f / static_cast<float>(dpi_);
@@ -1045,8 +1054,7 @@ uint64_t TextView::offset_at_point(int x_px, int y_px, bool past_end) {
   size_t i = 0;
   while (i + 1 < visible_.size() && y >= visible_y_[i] + visible_[i].height) ++i;
   Layout& l = visible_[i];
-  const float lx = x - text_x(), ly = std::max(0.0f, y - visible_y_[i]);
-  return offset_at(l, past_end ? unit_at_xy(l, lx, ly) : unit_in_row(l, lx, ly));
+  return offset_in_row(l, x - text_x(), std::max(0.0f, y - visible_y_[i]));
 }
 
 std::optional<uint64_t> TextView::char_at_point(int x_px, int y_px) {
@@ -1080,7 +1088,7 @@ POINT TextView::caret_point_px() {
     Layout& l = visible_[i];
     if (ed_->caret() < l.start || ed_->caret_line() != l.line) continue;  // past shown_end: where the drawn part ends
     float x = 0, cy = 0, hh = 0;
-    pos_of(l, unit_at(l, ed_->caret()), &x, &cy, &hh);
+    caret_pos(l, ed_->caret(), &x, &cy, &hh);
     const float k = static_cast<float>(dpi_) / 96.0f;
     x = std::max(text_left(), std::min(text_x() + x, window_width() - kMargin));  // it may be right of the window
     return POINT{static_cast<LONG>(x * k), static_cast<LONG>((visible_y_[i] + cy) * k)};
@@ -1094,7 +1102,7 @@ uint64_t TextView::offset_rows_away(uint64_t offset, int rows) {
   Layout l;
   if (!make_layout(line, &l)) return offset;
   float x = 0, cy = 0, hh = 0;
-  pos_of(l, unit_at(l, offset), &x, &cy, &hh);
+  caret_pos(l, offset, &x, &cy, &hh);
   if (!preferred_x_valid_) {
     preferred_x_ = x;
     preferred_x_valid_ = true;
@@ -1117,7 +1125,7 @@ uint64_t TextView::offset_rows_away(uint64_t offset, int rows) {
     if (!make_layout(line, &l)) return offset;
     tops = row_tops(l);
   }
-  return offset_at(l, unit_in_row(l, preferred_x_, tops[row] + 1.0f));
+  return offset_in_row(l, preferred_x_, tops[row] + 1.0f);
 }
 
 }  // namespace markdow::app

@@ -87,9 +87,11 @@ class TextView {
   uint64_t last_whole_line() const;  // self-test: as painted
 
   // Pointer mapping. x, y are client pixels.
-  // The end of a wrapped row is the start of the next one, where the caret is drawn. Right of a row's end this leads
-  // before its last character, so that the caret stays in the row; with past_end, for a selection, behind it.
-  uint64_t offset_at_point(int x, int y, bool past_end = false);
+  uint64_t offset_at_point(int x, int y);
+  // The end of a wrapped row and the start of the next are one offset. offset_at_point and offset_rows_away note here
+  // when they mean the end; while the caret has that offset, it is drawn there. reset_preferred_x forgets it.
+  std::optional<uint64_t> row_end() const { return row_end_; }
+  void set_row_end(std::optional<uint64_t> offset) { row_end_ = offset; }
   // The start of the character drawn under the point, if any: unlike offset_at_point it never moves to the
   // nearest caret gap, so the right half of a character or the end of a wrapped row stays on that character.
   std::optional<uint64_t> char_at_point(int x, int y);
@@ -99,7 +101,7 @@ class TextView {
 
   // Visual-row caret movement (soft wrap aware); keeps the preferred x across calls.
   uint64_t offset_rows_away(uint64_t offset, int rows);
-  void reset_preferred_x() { preferred_x_valid_ = false; }
+  void reset_preferred_x() { preferred_x_valid_ = false, row_end_.reset(); }
 
   void set_wrap(bool on);
   bool wrap() const { return wrap_; }
@@ -217,7 +219,8 @@ class TextView {
   // Hit testing with the monospace fallback (see precise()). x, y are inside the layout, in DIPs.
   void pos_of(const Layout& l, uint32_t unit, float* x, float* y, float* h) const;
   uint32_t unit_at_xy(const Layout& l, float x, float y) const;
-  uint32_t unit_in_row(Layout& l, float x, float y);  // not past the row's last character
+  uint64_t offset_in_row(Layout& l, float x, float y);  // sets row_end_
+  void caret_pos(const Layout& l, uint64_t offset, float* x, float* y, float* h) const;  // minds row_end_
   void draw_figure(const Layout& l, float ly);
   void fill_units(const Layout& l, float ly, uint32_t us, uint32_t ue, ID2D1Brush* brush);
   bool wraps() const { return wrap_ && (hit_ok_ || wrap_anyway_); }
@@ -274,6 +277,7 @@ class TextView {
   std::vector<float> visible_y_;
   float preferred_x_ = 0;
   bool preferred_x_valid_ = false;
+  std::optional<uint64_t> row_end_;
   static constexpr float kMargin = 6.0f;
   static constexpr float kStatusHeight = 22.0f;
   static constexpr float kStatusPad = 10.0f, kStatusGap = 16.0f;
