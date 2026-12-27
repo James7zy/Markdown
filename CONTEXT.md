@@ -131,7 +131,7 @@
 - **虚拟机验收**：SSH 主机 `D` 上的 Windows 11 虚拟机是合入代码的必需门禁（[规则](docs/loop/README.md#必需门禁)）。试用说明第 13–31 项已在其中逐项试过（[记录](docs/reports/mkd-88-native-trial.md#试用记录)）。
 - **等待**：虚拟机做不到、须在实机确认的只剩：150% 与 200% 缩放、不同缩放比例的多显示器、微软拼音、浏览器与 Office 图片、注销与关机、OneDrive 目录。
 - **下一步**：按[路线图](docs/plans/execution-plan-windows-first.md)做原生构建（MKD-71）、性能基线（MKD-70，物理机）与可靠性复验（MKD-27、52）。
-- **未结跟进**：MKD-83 首字节密集样本的查找耗时（[三轮候选均未保留](docs/reports/mkd-83-dense-search.md)，等用户裁决是否再试）；MKD-47 远端 Windows CI；MKD-70 / MKD-71 实机基线与原生构建。 不区分大小写查找 1 GiB 末尾需 2.4 秒，超过候选目标 1 秒，与 MKD-83 同一段代码；空白窗口私有内存 41 MiB，超过候选目标 30 MiB，须物理机复测（[证据](docs/reports/mkd-49-vm-evidence.md)）。
+- **未结跟进**：MKD-83 首字节密集样本的查找耗时（[三轮候选均未保留](docs/reports/mkd-83-dense-search.md)，等用户裁决是否再试）；MKD-47 远端 Windows CI；MKD-70 / MKD-71 实机基线与原生构建。 不区分大小写查找 1 GiB 末尾需 2.4 秒，超过候选目标 1 秒，与 MKD-83 同一段代码（[证据](docs/reports/mkd-49-vm-evidence.md)）。
 - **门禁**：按 [Loop 必需门禁](docs/loop/README.md#必需门禁)。
 - **环境**：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
 
