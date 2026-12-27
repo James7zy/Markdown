@@ -1,4 +1,5 @@
 // MKD-27: characters as a reader sees them, docs/specs/mkd-27-graphemes.md.
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -34,6 +35,13 @@ TEST(graphemes_are_one_character) {
   CHECK_EQ(grapheme_end("🇨🇳🇺🇸"), 8u);                  // two flags
   CHECK_EQ(grapheme_end("👨👩"), 4u);                   // no joiner
   CHECK_EQ(grapheme_end("क\u094D\u200Cष"), 9u);        // kept apart on purpose
+}
+
+TEST(graphemes_join_consonants_by_a_virama) {
+  for (const std::string one : {"क\u094Dष", "ক\u09CDষ", "ક\u0ACDષ", "କ\u0B4Dଷ", "క\u0C4Dష", "ക\u0D4D\u0D3A"}) CHECK_EQ(grapheme_end(one), 9u);
+  CHECK_EQ(grapheme_end("किष"), 6u);  // a vowel sign, no virama
+  CHECK_EQ(grapheme_end("क\u0941ष"), 6u);
+  CHECK_EQ(grapheme_end("क\u094Da"), 6u);
 }
 
 TEST(graphemes_as_perl_cuts_them) {
@@ -113,6 +121,30 @@ TEST(editor_long_clusters_end_somewhere_between_characters) {
     CHECK(between());
   }
   CHECK(steps < 20);
+}
+
+TEST(editor_word_moves_are_quick_and_end_between_characters) {
+  std::string line;
+  for (int i = 0; i < 1000000; ++i) line += "中";
+  Editor e = open_text("a " + line + " b");
+  const auto start = std::chrono::steady_clock::now();
+  e.move_doc_end(false);
+  for (const uint64_t at : {uint64_t{3000003}, uint64_t{2}, uint64_t{0}}) {
+    e.move_word_left(false);
+    CHECK_EQ(e.caret(), at);
+  }
+  for (const uint64_t at : {uint64_t{2}, uint64_t{3000003}, uint64_t{3000004}}) {
+    e.move_word_right(false);
+    CHECK_EQ(e.caret(), at);
+  }
+  CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(3));  // cluster by cluster: 12 s and more
+  // The mark belongs to the space, the sign to the keycap.
+  Editor m = open_text("ab \u0301cd #️⃣ x");
+  std::vector<uint64_t> right, left;
+  while (m.caret() < m.buffer().size()) m.move_word_right(false), right.push_back(m.caret());
+  while (m.caret()) m.move_word_left(false), left.push_back(m.caret());
+  for (const auto& stops : {right, left})
+    for (const uint64_t at : stops) CHECK(at != 3 && at != 9 && at != 12);
 }
 
 TEST(editor_vertical_moves_do_not_stop_inside) {

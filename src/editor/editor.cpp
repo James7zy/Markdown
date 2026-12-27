@@ -220,26 +220,35 @@ void Editor::move_right(bool select) {
   place(next_char(caret_), select);
 }
 
+// Words are found by their bytes, in blocks: a line of Chinese text is one word and may be very long. Only where that ends is
+// it brought to the edge of a character, as in a space with a mark on it.
 void Editor::move_word_left(bool select) {
   uint64_t p = caret_;
-  while (p > content_start_) {  // skip separators, then the word
-    const uint64_t q = prev_char(p);
-    if (is_word(buf_->read(q, q + 1)[0])) break;
-    p = q;
+  for (bool word = false, found = false; p > content_start_ && !found;) {  // skip separators, then the word
+    const uint64_t from = std::max(content_start_, p > kScanChunk ? p - kScanChunk : 0);
+    const std::string s = buf_->read(from, p);
+    for (size_t i = s.size(); i > 0; --i, --p) {
+      if (is_word(s[i - 1])) word = true;
+      else if (word && (found = true)) break;
+    }
   }
-  while (p > content_start_) {
-    const uint64_t q = prev_char(p);
-    if (!is_word(buf_->read(q, q + 1)[0])) break;
-    p = q;
-  }
-  place(p, select);
+  place(p < caret_ ? prev_char(next_char(p)) : p, select);
 }
 
 void Editor::move_word_right(bool select) {
   const uint64_t size = buf_->size();
   uint64_t p = caret_;
-  while (p < size && is_word(buf_->read(p, p + 1)[0])) p = next_char(p);
-  while (p < size && !is_word(buf_->read(p, p + 1)[0])) p = next_char(p);
+  for (bool gap = false, found = false; p < size && !found;) {  // skip the word, then separators
+    const std::string s = buf_->read(p, std::min(size, p + kScanChunk));
+    for (size_t i = 0; i < s.size(); ++i, ++p) {
+      if (!is_word(s[i])) gap = true;
+      else if (gap && (found = true)) break;
+    }
+  }
+  if (p < size) {
+    const uint64_t next = next_char(p);
+    if (prev_char(next) != p) p = next;
+  }
   place(p, select);
 }
 

@@ -1705,36 +1705,36 @@ cmd wrap
 new
 # End MKD-90
 
-# MKD-27: one step for what is drawn as one character, and a click where the caret stands leads back there. The hit test of
-# Wine is a stub, so the steps are only taken on Windows (gui-selftest-windows.sed).
+# MKD-27: one step for what is drawn as one character, and a click where the caret stands leads back there. Under
+# Wine, whose hit test is a stub, this only proves the number of steps.
 answer no
 new
 type abc 中文
-# on Windows: expect-caret-steps 6
+expect-caret-steps 6
 answer no
 new
 type a👨‍👩‍👧b👍🏽c
-# on Windows: expect-caret-steps 5
+expect-caret-steps 5
 answer no
 new
 type a🇨🇳b1️⃣c❤️
-# on Windows: expect-caret-steps 6
+expect-caret-steps 6
 answer no
 new
 type aébậ
-# on Windows: expect-caret-steps 4
+expect-caret-steps 4
 answer no
 new
 type aक्षिbกำ
-# on Windows: expect-caret-steps 4
+expect-caret-steps 4
 answer no
 new
 type abc שלום def
-# on Windows: expect-caret-steps 12
+expect-caret-steps 12
 answer no
 new
 type abc سلام def
-# on Windows: expect-caret-steps 12
+expect-caret-steps 12
 answer no
 new
 type a👨‍👩‍👧b

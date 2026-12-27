@@ -20,7 +20,8 @@ Kind kind_of(uint32_t c) {
   return it != std::begin(kRanges) && c <= std::prev(it)->last ? std::prev(it)->kind : Kind::Other;
 }
 
-// Indic consonants that a virama joins (Unicode 15.1, InCB): the blocks of these six scripts have the same layout.
+// Indic consonants that a virama joins, as rule GB9c of Unicode 15.1 and later: the blocks of these six scripts have the same
+// layout. Any mark but U+200C may stand between them.
 bool virama(uint32_t c) { return c == 0x94D || c == 0x9CD || c == 0xACD || c == 0xB4D || c == 0xC4D || c == 0xD4D; }
 bool consonant(uint32_t c) {
   if (c < 0x900 || c >= 0xD80) return false;
