@@ -663,6 +663,7 @@ bool MainWindow::go_to_saved_place() {
   if (!place) return false;
   const bool same = same_content(*place, saved_disk_);
   show_spot(*editor_, place->source, same);
+  view_.show_caret_sideways();
   if (place->in_reading) {
     request_reading();
     if (reading_pending_)
@@ -923,6 +924,8 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
         ::GetClientRect(hwnd_, &rc);
         if (y < 0) view_.scroll_rows(-1);
         if (y > rc.bottom - static_cast<int>(view_.line_height_px() * 2)) view_.scroll_rows(1);
+        const float x = static_cast<float>(GET_X_LPARAM(l)) * 96.0f / view_.dpi(), left = view_.text_left();
+        if (x < left || x > left + view_.text_width()) view_.scroll_columns(x < left ? -2 : 2);
         displayed().set_caret(view_.offset_at_point(GET_X_LPARAM(l), y), true);
         after_edit(false);
       }
@@ -1304,6 +1307,7 @@ void MainWindow::on_command(int id) {
     case ID_EDIT_GOTO: cmd_goto_line(); return;
     case ID_VIEW_WRAP: {
       view_.set_wrap(!view_.wrap());
+      if (reading_) source_shift_.reset();
       save_setting(L"Wrap", view_.wrap());
       ::CheckMenuItem(menu_, ID_VIEW_WRAP, view_.wrap() ? MF_CHECKED : MF_UNCHECKED);
       break;
@@ -1588,7 +1592,9 @@ void MainWindow::end_preview(bool adopt) {
     editor_->set_caret(preview_->caret(), true);
   }
   if (!preview_ && !adopt) return;
+  const float shift = view_.shift();
   view_.set_editor(editor_.get());
+  if (adopt && preview_) view_.set_shift(shift);
   if (adopt && !preview_) view_.scroll_to_line(0);
   else if (adopt) view_.scroll_to_line(view_.top_line(), view_.top_row());
   else view_.scroll_to_line(previous_line_, previous_row_);
@@ -1714,6 +1720,7 @@ bool MainWindow::adopt(const std::wstring& path, DocumentSource input, bool retu
   clear_drafts();
   notified_disk_.reset();
   view_.scroll_to_line(0);
+  view_.set_shift(0);
   view_.reset_preferred_x();
   after_edit(!return_to_place || !go_to_saved_place());  // the caret may have been left out of sight
   return true;
@@ -3076,7 +3083,8 @@ void MainWindow::leave_reading() {
   view_.set_editor(editor_.get());
   view_.set_source_runs(style_runs_);
   view_.scroll_to_line(source_line_, source_row_);
-  view_.set_shift(source_shift_);
+  view_.set_shift(source_shift_.value_or(0));
+  if (!source_shift_) view_.show_caret_sideways();
   if (std::exchange(source_unfilled_, false)) view_.fill_page();
   view_.reset_preferred_x();
   reading_.reset();
@@ -3376,6 +3384,22 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (shift) ::SendMessageW(hwnd_, WM_MOUSEWHEEL, MAKEWPARAM(MK_SHIFT, -notches * WHEEL_DELTA), 0);
       else ::SendMessageW(hwnd_, WM_MOUSEHWHEEL, MAKEWPARAM(0, notches * WHEEL_DELTA), 0);
       pump(30);
+    } else if (cmd == "wheel-small") {  // "N DELTA": N small steps of a touchpad, without a paint in between
+      std::istringstream in(arg);
+      int n = 0, delta = 0;
+      for (in >> n >> delta; n > 0; --n) ::SendMessageW(hwnd_, WM_MOUSEHWHEEL, MAKEWPARAM(0, delta), 0);
+      pump(30);
+    } else if (cmd == "drag-sideways") {  // N: from the caret beyond the left (N < 0) or right edge, in |N| moves
+      const POINT p = view_.caret_point_px();
+      RECT rc;
+      ::GetClientRect(hwnd_, &rc);
+      const int n = std::stoi(arg), y = p.y + 2;
+      ::SendMessageW(hwnd_, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(p.x, y));
+      for (int i = 0; i < std::abs(n); ++i) {
+        ::SendMessageW(hwnd_, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(n < 0 ? -5 : rc.right + 5, y));
+        pump(5);
+      }
+      ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, MAKELPARAM(p.x, y));
     } else if (cmd == "expect-sideways") {  // characters that the text is moved by, or "some"
       const float by = view_.shift() / view_.char_width();
       if (arg == "some" ? by < 1 : std::abs(by - std::stof(arg)) > 0.6f) fail("moved by " + std::to_string(by));

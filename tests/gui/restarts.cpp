@@ -76,6 +76,15 @@ void places(Desk& k) {
   run("rows of a wrapped line", {"wrap-anyway 1", open("wide.md"), "expect-top-row 0", "scroll-rows 12", "expect-top-row 12", close});
   run("rows again", {"wrap-anyway 1", open("wide.md"), "expect-top-line 0", "expect-top-row 12", "expect-caret 0"});
 
+  // Without wrapping (MKD-52) the view also goes sideways to the caret, and back when there is less text.
+  const auto wide = open("wide.md");
+  run("a long line, not wrapped", {"cmd wrap", wide, "key end", "expect-sideways some", "expect-caret-in-view", "cmd wrap", close});
+  run("a long line again", {"cmd wrap", wide, "expect-sideways some", "expect-caret-in-view", "external-write tiny", "answer yes", "activate", "expect-text tiny", "expect-sideways 0",
+      "expect-caret-in-view", "cmd wrap", close});
+  write(docs / L"side.md", times(4500, "w ") + "\n" + lines(60000));
+  run("a long line in a preview", {"cmd wrap", "begin-open " + k.doc("side.md"), "expect-preview w w", "key end", "expect-sideways some", "await-open 1", "expect-sideways some", "expect-caret-in-view",
+      "cmd wrap", close});
+
   run("large file", {big, "goto 50000", "scroll-to 41000", close});
   run("large file again", {big, "expect-top-line 41000", "expect-line-column 50000 0"});
   const auto begin = "begin-open " + k.doc("big.md");

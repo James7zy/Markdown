@@ -768,7 +768,7 @@ void TextView::paint() {
   float y = 0;
   for (uint64_t line = top_line_; line < lines && y < area_h; ++line) {
     Layout l;
-    if (!make_layout(line, &l)) break;
+    if (!make_layout(line, &l, line == caret_line ? caret : 0)) break;  // joined emoji have many bytes per column
     float ly = y;
     if (line == top_line_) {
       const auto tops = row_tops(l);
@@ -974,6 +974,10 @@ void TextView::ensure_caret_visible() {
   follow_caret();
 }
 
+void TextView::show_caret_sideways() {
+  if (!side_of(ed_->caret())) follow_caret();
+}
+
 void TextView::follow_caret() {
   Layout l;
   if (wraps() || !make_layout(ed_->caret_line(), &l, ed_->caret())) return;
@@ -1022,7 +1026,8 @@ int TextView::rows_that_fit(bool up) {
 uint64_t TextView::offset_at_point(int x_px, int y_px) {
   if (visible_.empty()) paint();
   if (visible_.empty()) return 0;
-  const float x = static_cast<float>(x_px) * 96.0f / static_cast<float>(dpi_);
+  float x = static_cast<float>(x_px) * 96.0f / static_cast<float>(dpi_);
+  if (!wraps()) x = std::clamp(x, text_left(), text_left() + layout_width());  // not on text that is out of view
   const float y = static_cast<float>(y_px) * 96.0f / static_cast<float>(dpi_);
   size_t i = 0;
   while (i + 1 < visible_.size() && y >= visible_y_[i] + visible_[i].height) ++i;

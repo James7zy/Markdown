@@ -75,6 +75,7 @@ class TextView {
   uint32_t top_row() const { return top_row_; }
   void ensure_caret_visible();
   void scroll_columns(int columns);  // to the right, while rows do not wrap (MKD-52)
+  void show_caret_sideways();  // if its row is in view
   void set_shift(float shift) { shift_ = shift; }  // as shift() gave it
   float shift() const { return wraps() ? 0 : shift_; }  // how far the text is moved to the left, in DIPs
   // Where the row of that offset is: 0 all on screen, -1 above, 1 below, if only in part.

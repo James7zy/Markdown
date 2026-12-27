@@ -196,7 +196,7 @@ class MainWindow {
   bool style_timer_ = false, styling_ = false;
   uint64_t source_line_ = 0;
   uint32_t source_row_ = 0;
-  float source_shift_ = 0;
+  std::optional<float> source_shift_;  // none: wrapping changed meanwhile
   bool source_unfilled_ = false;  // that was in a minimized window, which had no page to fill
   struct Returning {  // to the reading view that the file was left in; the source shows meanwhile, and can be edited
     Spot reading;     // where to go in it

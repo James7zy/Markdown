@@ -1822,6 +1822,36 @@ expect-sideways 0
 reading
 expect-sideways some
 expect-caret-in-view
+reading
+cmd wrap
+cmd wrap
+reading
+expect-caret-in-view
+answer no
+# A click on a number goes to the left edge of what is shown; a drag beyond an edge moves the view
+new
+type-words 400
+expect-caret-in-view
+click-number 1
+expect-caret-in-view
+expect-sideways some
+key home
+drag-sideways 30
+expect-sideways 60
+expect-caret-in-view
+key end
+drag-sideways -400
+expect-sideways 0
+expect-caret 0
+key home
+wheel-small 12 10
+expect-sideways 6
+cmd wrap
+wrap-anyway 1
+wheel-sideways 2
+expect-sideways 0
+wrap-anyway 0
+cmd wrap
 open @DIR@/long.md
 expect-sideways 0
 cmd wrap
