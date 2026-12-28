@@ -1,5 +1,5 @@
 // Experiment 003. One process per warm, case-sensitive forward search.
-//   probe FILE doc SEED | words SEED | csv SEED | ab | ab-end     write 100 MiB
+//   probe FILE doc SEED | words SEED | csv SEED | log SEED (added for 004) | ab | ab-end     write 100 MiB
 //   probe FILE run NEEDLE miss|end|fold|all    fold: a miss that ignores case; all: every hit, up to the limit of 1M. FNV of file and needle, ns, peak RSS in KiB
 #include <chrono>
 #include <cstdio>
@@ -38,6 +38,15 @@ int main(int argc, char** argv) {
         if (mode == "words") doc.append(words[rng() % std::size(words)]).append(rng() % 12 ? " " : ". The ");
         else doc.append(std::to_string(rng() % 100000)).append(rng() % 8 ? "," : "\n");
       }
+      doc.resize(size);
+    } else if (mode == "log") {
+      static constexpr std::string_view levels[] = {"INFO", "INFO", "INFO", "DEBUG", "WARN", "ERROR"}, parts[] = {"net.http", "db.pool", "auth", "cache", "worker"};
+      std::mt19937_64 rng(std::stoull(argv[3]));
+      const auto two = [&](uint64_t v) { return std::string{static_cast<char>('0' + v / 10 % 10), static_cast<char>('0' + v % 10)}; };
+      while (doc.size() < size)
+        doc.append("2026-12-").append(two(1 + rng() % 28)).append("T").append(two(rng() % 24)).append(":").append(two(rng() % 60)).append(":").append(two(rng() % 60))
+            .append("Z ").append(levels[rng() % std::size(levels)]).append(" [").append(parts[rng() % std::size(parts)]).append("] request id=")
+            .append(std::to_string(rng() % 1000000)).append(" took ").append(std::to_string(rng() % 900)).append(" ms\n");
       doc.resize(size);
     } else {
       while (doc.size() < size) doc += "ab";
