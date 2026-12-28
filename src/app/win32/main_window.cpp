@@ -1935,7 +1935,10 @@ std::optional<DocumentSave::Result> MainWindow::save_behind(const std::string& t
     }
     ::SetDlgItemTextW(panel, kSaveNote, note.c_str());
     if (std::exchange(shown, note).empty()) ::ShowWindow(panel, SW_SHOW);
-    if (!save_meanwhile_.empty()) test_while_saving(panel, written);
+    if (!save_meanwhile_.empty()) {
+      test_while_saving(panel, written);
+      if (const auto ms = ::GetTickCount64() - start; ms < 500) save_heard_ += " after " + std::to_string(ms) + " ms";
+    }
   }
   auto result = job->finish();
   for (const HWND w : disabled) ::EnableWindow(w, TRUE);  // before the dialog goes, or another program comes to the front
@@ -1966,6 +1969,7 @@ void MainWindow::test_while_saving(HWND panel, bool written) {
   if (what == "space")
     for (const UINT m : {WM_KEYDOWN, WM_KEYUP}) ::PostMessageW(::GetDlgItem(panel, IDCANCEL), m, VK_SPACE, 0);
   if (what == "activate") ::SendMessageW(hwnd_, WM_ACTIVATEAPP, TRUE, 0);
+  if (what == "quit") ::PostQuitMessage(7);
 }
 
 bool MainWindow::save_to(const std::wstring& path) {
@@ -3345,11 +3349,14 @@ std::string unescape(std::string_view s) {
   return out;
 }
 
+std::optional<WPARAM> quit_heard;  // by the self-test, which goes on
+
 void pump(DWORD ms) {
   const DWORD end = ::GetTickCount() + ms;
   do {
     MSG msg;
     while (::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+      if (msg.message == WM_QUIT) quit_heard = msg.wParam;
       ::TranslateMessage(&msg);
       ::DispatchMessageW(&msg);
     }
@@ -3477,7 +3484,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       }
       ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, MAKELPARAM(p.x, y));
     } else if (cmd == "word-drag") {  // "A|B|...": a double click inside the first A, then the pointer moves to each of the others
-      // "<A" means the left edge of A, ".A" a single click, "=A" a triple one, "^A" one whose third has Shift; "!x" types x,
+      // "<A" means the left edge of A, ".A" a single click, "=A" a triple one, "^A" one whose third has Shift,
+      // "~A" one with a Q typed before the third, "_A" one with the view a line further down by then; "!x" types x,
       // "/" goes to the reading view, "$" saves, "$-" too, and the button is let go meanwhile, "%" disables the window for a moment, as a
       // message box does. All but "$" end the drag; "$-" only if the window was disabled.
       ::PostMessageW(hwnd_, WM_NULL, 0, 0);  // brings the message time up to now
@@ -3511,7 +3519,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
           ends = ends || text == "/";
           continue;
         }
-        if (std::string_view("<.=^").contains(kind)) text.erase(0, 1);
+        if (std::string_view("<.=^~_").contains(kind)) text.erase(0, 1);
         const auto at = shown.find(text);
         if (at == std::string::npos) {
           fail("text not shown");
@@ -3529,8 +3537,10 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         if (first && kind == '.') ::SendMessageW(hwnd_, WM_LBUTTONDOWN, MK_LBUTTON, where);
         else if (first)
           for (const UINT m : {WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK}) ::SendMessageW(hwnd_, m, m == WM_LBUTTONUP ? 0 : MK_LBUTTON, where);
-        if (first && (kind == '=' || kind == '^')) {
+        if (first && std::string_view("=^~_").contains(kind)) {
           ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, where);
+          if (kind == '~') ::SendMessageW(hwnd_, WM_CHAR, L'Q', 0);
+          if (kind == '_') view_.scroll_to_line(view_.top_line() + 1), ::UpdateWindow(hwnd_);
           ::SendMessageW(hwnd_, WM_LBUTTONDOWN, MK_LBUTTON | (kind == '^' ? MK_SHIFT : 0), where);
         }
         ::SendMessageW(hwnd_, WM_MOUSEMOVE, MK_LBUTTON, where);
@@ -3655,6 +3665,9 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
     } else if (cmd == "expect-save-meanwhile") {
       if (save_heard_ != arg || !save_meanwhile_.empty()) fail("it was: " + save_heard_);
       if (saving_ || !::IsWindowEnabled(hwnd_) || ::GetFocus() != hwnd_) fail("the window is not back");
+    } else if (cmd == "expect-quit") {  // our own loop would have ended there
+      pump(20);
+      if (quit_heard != std::stoull(arg)) fail("no such message");
     } else if (cmd == "forget-message") {
       last_message_.clear();
     } else if (cmd == "expect-meanwhile") {  // windows when it closed

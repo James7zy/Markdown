@@ -519,6 +519,9 @@ void saving(Desk& k) {
   k.run("the session ends meanwhile", {open, "type x", slow, "save-meanwhile endsession", "cmd save", "expect-save-meanwhile endsession shown cancel refused", "expect-dirty 0", "expect-endsession 1"});
   same(file, edited);
   fresh();
+  k.run("the program is to quit meanwhile", {open, "type x", slow, "save-meanwhile quit", "cmd save", "expect-quit 7", "expect-save-meanwhile quit shown cancel", "expect-dirty 0"});
+  same(file, edited);
+  fresh();
   k.run("the window becomes active when the file is new already", {open, "type x", slow, "save-meanwhile late-activate", "cmd save", "expect-save-meanwhile activate shown fixed", "expect-dirty 0", "expect-no-message", "activate", "expect-no-message"});
   same(file, edited);
   fresh();

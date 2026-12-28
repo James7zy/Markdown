@@ -1976,6 +1976,25 @@ expect-clip one three
 reading
 answer no
 new
+type one three five
+word-drag ~three
+expect-text one Qfive
+expect-selection 
+answer no
+new
+type first line\nsecond line
+type-lines 100
+scroll-to 0
+word-drag _first
+expect-top-line 1
+expect-selection 
+key shift+end
+expect-selection econd line
+scroll-to 0
+word-drag =first
+expect-selection first line
+answer no
+new
 # End MKD-52 words
 
 # MKD-27: one step for what is drawn as one character, and a click where the caret stands leads back there. Under
