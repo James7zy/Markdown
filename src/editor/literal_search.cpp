@@ -1,6 +1,7 @@
 #include "editor/literal_search.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <vector>
 
 #include "buffer/utf8.hpp"
@@ -32,8 +33,23 @@ FindResult search(const ByteSource& source, FindOrigin origin, std::string_view 
   for (size_t i = 1; i < n; ++i) prefix[i] = advance(prefix[i - 1], pattern[i]);
 
   // Candidate starts in [lo, hi) need bytes [lo, hi + n - 1). Keep KMP state across reads.
-  const bool skip = forward && (match_case || pattern.front() < 'a' || pattern.front() > 'z');
   char block[65536];
+  // Where in the pattern the byte is that this block holds least of, to skip to; nothing if all of them are common in it, as
+  // skipping to every other byte takes longer than looking at each (experiment 003: it pays up to a share of about one half). A byte requiring case folding cannot be looked for.
+  const auto rarest = [&](size_t count) -> std::optional<size_t> {
+    constexpr size_t kRuns = 4, kRun = 64;  // runs, not single bytes: text may repeat at any distance
+    uint16_t seen[256] = {};
+    if (count <= kRuns * kRun) return std::nullopt;
+    for (size_t r = 0; r < kRuns; ++r)
+      for (size_t i = 0; i < kRun; ++i) ++seen[static_cast<unsigned char>(block[r * (count - kRun) / (kRuns - 1) + i])];
+    std::optional<size_t> best;
+    const auto common = [&](size_t at) { return seen[static_cast<unsigned char>(pattern[at])]; };
+    for (size_t i = 0; i < std::min<size_t>(n, 64); ++i) {
+      if (!match_case && pattern[i] >= 'a' && pattern[i] <= 'z') continue;
+      if (common(i) <= kRuns * kRun * 3 / 8 && (!best || common(i) < common(*best))) best = i;
+    }
+    return best;
+  };
   const auto scan = [&](uint64_t lo, uint64_t hi) -> FindResult {
     if (lo == hi) return {FindState::NotFound};
     uint64_t end = hi + (n - 1);
@@ -45,11 +61,18 @@ FindResult search(const ByteSource& source, FindOrigin origin, std::string_view 
       const bool ok = source.read_at(base, {block, count});
       if (stop.load()) return {FindState::Cancelled};
       if (!ok) return {FindState::ReadFailed};
+      const auto rare = forward ? rarest(count) : std::nullopt;
+      const bool front = rare == 0u;
       for (size_t i = 0; i < count; ++i) {
-        // No partial match to carry. A byte requiring case folding cannot use an exact skip.
-        if (skip && !matched && block[i] != pattern.front()) {
+        // No partial match to carry: a match from here on has its rare byte that far behind its start, or in the next block.
+        if (front && !matched && block[i] != pattern.front()) {
           i = std::string_view(block, count).find(pattern.front(), i + 1);
           if (i == std::string_view::npos) break;
+        }
+        else if (rare && !front && !matched && i + *rare < count && block[i + *rare] != pattern[*rare]) {
+          const size_t next = std::string_view(block, count).find(pattern[*rare], i + *rare + 1);
+          i = std::min(next, count) - *rare;
+          if (i == count) break;
         }
         const size_t j = forward ? i : count - 1 - i;
         matched = advance(matched, match_case ? block[j] : lower(block[j]));
