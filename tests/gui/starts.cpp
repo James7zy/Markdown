@@ -408,7 +408,7 @@ int wmain(int argc, wchar_t** argv) {
     const auto start = ::GetTickCount64();
     const auto began = fs::file_time_type::clock::now();
     const struct { const char* name; void (*run)(Desk&); } groups[] = {{"open once", open_once}, {"new windows", new_windows}, {"many files", many_files},
-                                                                     {"places", places}, {"statistics", statistics}, {"recovery", recovery}, {"saving", saving}, {"crash records", crash_records}};
+                                                                     {"places", places}, {"statistics", statistics}, {"recovery", recovery}, {"saving", saving}, {"killed saves", killed_saves}, {"crash records", crash_records}};
     int ran = 0;
     for (const auto& group : groups) {
       if (!only.empty() && only != group.name) continue;

@@ -477,3 +477,56 @@ void saving(Desk& k) {
   k.run("find and draft meanwhile", {"start-recovery", open, "slow-draft 300", "type x", slow, "cmd save", "expect-dirty 0", "find 第 699999 行", "expect-selection 第 699999 行", "expect-no-message"});
   same(file, edited);
 }
+
+// Ended from outside at some moment of a save: the file is the old one or the new one, never anything else, and an edit
+// that did not get into it is in the draft (MKD-17).
+void killed_saves(Desk& k) {
+  const auto docs = k.docs(), file = docs / L"a.md", copy = docs / L"copy.md", folder = k.root() / L"test-local" / L"markdow" / L"recovery";
+  const auto open = "open " + k.doc("a.md");
+  fs::create_directories(k.root() / L"test-local");
+  const auto left = [&] {  // files that the save had not finished
+    size_t n = 0;
+    for (const auto& f : fs::directory_iterator(docs)) n += f.path().extension() == L".markdow-tmp";
+    return n;
+  };
+  const auto killed = [&](const std::string& text, Steps before, const std::function<void()>& moment) {
+    const auto name = std::to_string(text.size() >> 10) + " KiB";
+    for (const auto& f : fs::directory_iterator(docs)) fs::remove(f.path());
+    write(file, text);
+    before.insert(before.begin(), {"start-recovery", open, "type x"});
+    before.insert(before.end(), {"pause 1000", "expect-dirty 1", "cmd save", "pause 60000"});  // a draft of this size is complete by then
+    const auto p = k.self_test(L"a.txt", L"a.log", before);
+    for (const auto start = ::GetTickCount64(); !count_lines(k.log(), "ok   expect-dirty 1"); ::Sleep(1))
+      if (::GetTickCount64() - start > 30000) fail(name + ": the writer did not come to its save");
+    moment();
+    ::TerminateProcess(p.h, 1);
+    ::WaitForSingleObject(p.h, 10000);
+    const auto now = read(file);
+    const bool old = now == text, unfinished = left() > 0;
+    if (!old && now != "x" + text) fail(name + ": the file is neither the old nor the new one, but has " + std::to_string(now.size()) + " bytes");
+    size_t drafts = 0;
+    for (const auto& f : fs::directory_iterator(folder)) drafts += f.path().extension() == L".mkdr";
+    if (old && drafts != 1) fail(name + ": the edit is neither in the file nor in a draft");
+    if (drafts) {
+      const auto p2 = k.self_test(L"a.txt", L"b.log", {"answer yes", "start-recovery", "expect-dirty 1", "saveas " + k.doc("copy.md"), "expect-dirty 0", "expect-close 1"});
+      if (::WaitForSingleObject(p2.h, 60000) != WAIT_OBJECT_0 || count_lines(k.log(L"b.log"), "PASS: ") != 1) fail(name + ": the draft cannot be used");
+      same(copy, "x" + text);
+    }
+    return std::pair(old, unfinished);
+  };
+  const auto lines = [](int n) { return numbered(n, "第 ", " 行 some words 😀\n"); };
+  // On the window's thread, small and just below the limit, and on a thread of its own.
+  const struct { std::string text; int step; } sizes[] = {{lines(1200), 16}, {lines(400000), 80}, {lines(700000), 160}};
+  for (const auto& s : sizes) {
+    int old = 0, unfinished = 0;
+    for (int i = 0; i < 5; ++i) {
+      const auto [was_old, was_unfinished] = killed(s.text, {}, [&] { ::Sleep(static_cast<DWORD>(i * s.step)); });
+      old += was_old, unfinished += was_unfinished;
+    }
+    std::printf("ok   %zu KiB, ended 0 to %d ms after its save began: 5 times, %d with the old text, %d in the middle of writing\n", s.text.size() >> 10, 4 * s.step, old, unfinished);
+  }
+  // Certainly in the middle.
+  const auto [old, unfinished] = killed(sizes[2].text, {"slow-save 80"}, [&] { if (!until(20, [&] { return left() > 0; })) fail("the save did not begin"); ::Sleep(500); });
+  if (!old || !unfinished) fail("it was not ended while it wrote");
+  std::printf("ok   ended while it wrote\n");
+}
