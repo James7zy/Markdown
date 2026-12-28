@@ -35,7 +35,7 @@ void DocumentSave::run() {
     bool stopped = false;
     result_.save = platform::save_file(path_, text_->size(), [&](uint64_t at, std::span<char> out) {
       if ((stopped = stop_)) return false;
-      if (!read(at, out)) return false;
+      if (!read(at, out) || (stopped = stop_)) return false;
       written_ = extra_ + at + out.size();
       return true;
     }, expected_, accepted_, [&, copied = uint64_t{0}](uint64_t n) mutable {
