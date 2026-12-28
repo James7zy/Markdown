@@ -982,6 +982,9 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
         after_edit(false);
       }
       return 0;
+    case WM_CAPTURECHANGED:  // a dialog, or our window was disabled: nobody will tell us that the button was let go
+      if (reinterpret_cast<HWND>(l) != hwnd_) dragging_ = false;
+      return 0;
     case WM_LBUTTONUP:
       dragging_ = false;
       ::ReleaseCapture();
@@ -1881,6 +1884,7 @@ std::optional<DocumentSave::Result> MainWindow::save_behind(const std::string& t
     return std::nullopt;
   }
   saving_ = true;
+  const bool dragging = dragging_;  // disabling the window ends that
   const HWND focus = ::GetFocus();
   std::vector<HWND> disabled;
   for (const HWND w : {hwnd_, find_dlg_, stats_dlg_})
@@ -1937,6 +1941,11 @@ std::optional<DocumentSave::Result> MainWindow::save_behind(const std::string& t
   for (const HWND w : disabled) ::EnableWindow(w, TRUE);  // before the dialog goes, or another program comes to the front
   if (panel) ::DestroyWindow(panel);
   if (focus) ::SetFocus(focus);
+  const int button = ::GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;  // the key state is that of the real one
+  if (dragging && button_down_.value_or(::GetForegroundWindow() == hwnd_ && ::GetAsyncKeyState(button) < 0)) {
+    ::SetCapture(hwnd_);
+    dragging_ = true;
+  }
   saving_ = false;
   if (quit) ::PostQuitMessage(*quit);
   return result;
@@ -2093,7 +2102,7 @@ std::expected<std::string, std::wstring> MainWindow::store_link(std::span<const 
     case StoreError::Directory: return std::unexpected(L"无法在文档所在的文件夹中使用 assets 文件夹");
     case StoreError::Write: return std::unexpected(L"无法写入图片" + (detail.empty() ? L"" : L"（" + detail + L"）"));
     case StoreError::Unreadable:
-      return std::unexpected(L"此位置的图片无法在阅读模式中打开（例如网络位置，或 assets 是链接）");
+      return std::unexpected(L"此位置的图片无法在阅读模式中打开（例如 U 盘、网络位置，或 assets 是链接）");
     case StoreError::Kept: return std::unexpected(L"图片已存为 " + detail + L"，但无法读回核对，没有插入链接");
     case StoreError::Format: break;
   }
