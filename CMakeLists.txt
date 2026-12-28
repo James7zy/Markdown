@@ -88,6 +88,10 @@ if(WIN32)
   add_executable(markdow-large tests/gui/large.cpp)
   target_link_libraries(markdow-large PRIVATE shell32 ole32 user32)
   target_link_options(markdow-large PRIVATE -municode)
+  # Fills a small disk made for it, so it is no part of the gates (MKD-49).
+  add_executable(markdow-full tests/gui/full.cpp)
+  target_link_libraries(markdow-full PRIVATE shell32 ole32 user32)
+  target_link_options(markdow-full PRIVATE -municode)
 endif()
 
 # Neutral harness library (everything in benchmarks/buffer except main.cpp)
