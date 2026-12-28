@@ -926,6 +926,7 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       drag_from_text_ = static_cast<float>(GET_X_LPARAM(l)) * 96.0f / view_.dpi() >= view_.text_left();
       view_.reset_preferred_x();
       drag_unit_.reset();
+      const bool same_text = drag_editor_ == &displayed() && drag_revision_ == displayed().revision();
       drag_editor_ = &displayed();
       drag_revision_ = displayed().revision();
       const auto last = std::exchange(last_double_, std::nullopt);
@@ -933,16 +934,24 @@ LRESULT MainWindow::handle(UINT m, WPARAM w, LPARAM l) {
       now.time = static_cast<DWORD>(::GetMessageTime());
       now.pt = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
       if (m == WM_LBUTTONDBLCLK) last_double_ = now;
-      drag_lines_ = m == WM_LBUTTONDOWN && !(w & MK_SHIFT) && last && now.time - last->time <= ::GetDoubleClickTime() &&
+      drag_lines_ = m == WM_LBUTTONDOWN && !(w & MK_SHIFT) && last && same_text && now.time - last->time <= ::GetDoubleClickTime() &&
                     std::abs(now.pt.x - last->pt.x) <= ::GetSystemMetrics(SM_CXDOUBLECLK) / 2 &&
                     std::abs(now.pt.y - last->pt.y) <= ::GetSystemMetrics(SM_CYDOUBLECLK) / 2;
       uint64_t off = view_.offset_at_point(GET_X_LPARAM(l), GET_Y_LPARAM(l));
+      const uint64_t pressed = off;
       displayed().set_caret(off, m == WM_LBUTTONDOWN && (w & MK_SHIFT));
       if (m == WM_LBUTTONDBLCLK || drag_lines_) {
         if (view_.row_end() == off) displayed().move_left(false), off = displayed().caret();  // not the next row's first
         drag_unit_ = drag_lines_ ? line_at(off) : word_at(off);
-        displayed().set_caret(drag_unit_->first, false);
-        displayed().set_caret(drag_unit_->second, true);
+        if (drag_lines_ && (double_at_ < drag_unit_->first || double_at_ > drag_unit_->second)) {  // the view has moved meanwhile
+          drag_lines_ = false;
+          drag_unit_.reset();
+          displayed().set_caret(pressed, false);
+        } else {
+          double_at_ = off;
+          displayed().set_caret(drag_unit_->first, false);
+          displayed().set_caret(drag_unit_->second, true);
+        }
       }
       after_edit(false);
       return 0;

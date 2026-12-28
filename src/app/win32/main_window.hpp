@@ -170,6 +170,7 @@ class MainWindow {
   std::optional<Span> drag_unit_;  // from a double click on this word or a triple one in this line: by words or lines
   bool drag_lines_ = false;
   std::optional<MSG> last_double_;  // when and where: a third click soon and near takes the line
+  uint64_t double_at_ = 0;          // in the text; the line must still be this one
   // These two move the caret.
   Span word_at(uint64_t offset);  // with the blanks behind it, within the line
   Span line_at(uint64_t offset);  // without its break
