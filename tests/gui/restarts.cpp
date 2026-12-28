@@ -433,6 +433,11 @@ void saving(Desk& k) {
   k.run("saved, with nothing to be seen", {open, "type x", "cmd save", "expect-dirty 0", "expect-no-message", "type y", "cmd undo", "expect-dirty 0"});
   same(file, edited);
   fresh();
+  // By words, as there is a double click.
+  k.run("a drag goes on after saving", {open, "type x", "word-drag 第 2 行|$|第 4 行", "expect-dirty 0", "expect-selection 第 2 行 some words 😀\\n第 3 行 some words 😀\\n"});
+  fresh();
+  k.run("the button was let go meanwhile", {open, "type x", "word-drag 第 2 行|$-|第 4 行", "expect-dirty 0", "expect-selection 第 "});
+  fresh();
   for (const std::string how : {"cancel", "escape"}) {
     k.run("cancelled: " + how, {"start-recovery", open, "type x", slow, "save-meanwhile " + how, "cmd save", "expect-save-meanwhile " + how + " shown cancel", "expect-dirty 1", "expect-no-message",
           "type y", "slow-save 0", "expect-dirty 1", "answer no", "expect-close 1"});

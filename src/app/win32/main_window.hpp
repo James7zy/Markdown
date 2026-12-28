@@ -162,6 +162,7 @@ class MainWindow {
   platform::FileVersion saved_disk_;
   std::optional<platform::FileVersion> notified_disk_;
   bool dragging_ = false;
+  std::optional<bool> button_down_;  // self-test: instead of the real one
   bool drag_from_text_ = false;  // not from the line numbers
   const Editor* drag_editor_ = nullptr;  // the text it began in, and its revision
   uint64_t drag_revision_ = 0;

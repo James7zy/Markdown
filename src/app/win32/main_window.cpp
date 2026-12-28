@@ -3468,7 +3468,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, MAKELPARAM(p.x, y));
     } else if (cmd == "word-drag") {  // "A|B|...": a double click inside the first A, then the pointer moves to each of the others
       // "<A" means the left edge of A, ".A" a single click, "=A" a triple one, "^A" one whose third has Shift; "!x" types x,
-      // "/" goes to the reading view, "$" saves. The first two end the drag.
+      // "/" goes to the reading view, "$" saves, "$-" too, and the button is let go meanwhile, "%" disables the window for a moment, as a
+      // message box does. All but "$" end the drag; "$-" only if the window was disabled.
       ::PostMessageW(hwnd_, WM_NULL, 0, 0);  // brings the message time up to now
       pump(20);
       const std::string shown = displayed().buffer().read(0, displayed().buffer().size());
@@ -3481,7 +3482,20 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
           ends = true;
           continue;
         }
+        if (text == "%") {
+          ::EnableWindow(hwnd_, FALSE);
+          ::EnableWindow(hwnd_, TRUE);
+          ends = true;
+          continue;
+        }
+        if (text == "$-") {
+          button_down_ = false;
+          ::SendMessageW(hwnd_, WM_COMMAND, ID_FILE_SAVE, 0);
+          ends = true;
+          continue;
+        }
         if (text == "$" || text == "/") {
+          button_down_ = true;
           ::SendMessageW(hwnd_, WM_COMMAND, text == "$" ? ID_FILE_SAVE : ID_VIEW_READING, 0);
           for (int i = 0; text == "/" && !reading_ && i < 100; ++i) pump(20);
           ends = ends || text == "/";
@@ -3512,6 +3526,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         ::SendMessageW(hwnd_, WM_MOUSEMOVE, MK_LBUTTON, where);
         first = false;
       }
+      button_down_.reset();
       if (ends != !dragging_ || ends != (::GetCapture() != hwnd_)) fail(ends ? "still dragging" : "the drag has ended");
       ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, 0);
     } else if (cmd == "expect-at-row-end") {  // after expect-row-ends; nothing to see under Wine
