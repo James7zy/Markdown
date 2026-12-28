@@ -491,6 +491,20 @@ TEST(save_version_mutation_during_write_keeps_external_bytes) {
   }
 }
 
+TEST(save_version_target_that_goes_away_during_write_is_a_conflict) {
+  const fs::path d = fresh_dir("version-gone");
+  put(d / "a.md", "old");
+  const std::string text = "new";
+  const auto r = platform::save_file(utf8(d / "a.md"), text.size(), [&](uint64_t, std::span<char> out) {
+    fs::rename(d / "a.md", d / "b.md");
+    std::copy_n(text.data(), out.size(), out.data());
+    return true;
+  }, platform::file_version(utf8(d / "a.md")));
+  CHECK(r.error == platform::SaveError::Conflict);
+  CHECK(slurp(d / "b.md") == "old");
+  CHECK_EQ(entries(d), 1u);
+}
+
 TEST(save_version_unavailable_is_never_permission_to_replace) {
   const auto d = fresh_dir("version-unavailable");
   auto bad = platform::file_version(utf8(d));

@@ -1999,7 +1999,7 @@ bool MainWindow::save_to(const std::wstring& path) {
     if (message(L"保存后无法保留原文件的下列内容。\n" + path + L"\n\n" + to_wide(r.detail) +
                 L"\n\n仍要保存吗？" + (r.lost & platform::kLostAccess ? L"保存后的文件使用所在文件夹的权限，能访问它的人可能变多。" : L""), MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES)
       return false;
-    if (editor_->revision() != revision) return !editor_->dirty();  // the session was to end meanwhile, and it was saved then
+    if (editor_->revision() != revision) return bound && !editor_->dirty();  // the session was to end meanwhile: saved then, but to its own file
   }
   if (r.error == platform::SaveError::Conflict && bound)
     return resolve_change(platform::file_version(to_utf8(path_)), true);

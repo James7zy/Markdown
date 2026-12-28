@@ -362,6 +362,10 @@ bool copy_stream(const std::wstring& from, const std::wstring& to, std::vector<c
          (!n || (::WriteFile(out, chunk.data(), n, &put, nullptr) && put == n));
   ok = ok && ::FlushFileBuffers(out);
   const DWORD error = ::GetLastError();
+  if (!ok && out != INVALID_HANDLE_VALUE) {  // half of it would look whole, and it may be impossible to delete
+    ::SetFilePointer(out, 0, nullptr, FILE_BEGIN);
+    ::SetEndOfFile(out);
+  }
   if (out != INVALID_HANDLE_VALUE) ::CloseHandle(out);
   ::CloseHandle(in);
   ::SetLastError(error);
@@ -532,7 +536,7 @@ SaveResult save_file(const std::string& path, uint64_t size,
     h = create(kept && !kept->access.empty() ? WRITE_DAC : 0);
     err = ::GetLastError();
     if (h == INVALID_HANDLE_VALUE && err == ERROR_ACCESS_DENIED && kept) h = create(0), err = ::GetLastError();  // a share may refuse only that
-    if (h == INVALID_HANDLE_VALUE && kept && (kept->attributes & FILE_ATTRIBUTE_ENCRYPTED)) h = create(0, false), err = ::GetLastError();
+    if (h == INVALID_HANDLE_VALUE && kept && (kept->attributes & FILE_ATTRIBUTE_ENCRYPTED)) h = create(WRITE_DAC, false), err = ::GetLastError();
     if (h == INVALID_HANDLE_VALUE && err != ERROR_FILE_EXISTS && err != ERROR_ALREADY_EXISTS) break;
   }
   if (h == INVALID_HANDLE_VALUE) return {SaveError::CreateTemp, last_error_text(err)};
@@ -595,7 +599,7 @@ SaveResult save_file(const std::string& path, uint64_t size,
     remove_temp();
     return save_conflict();
   };
-  if (kept) {  // the permissions may have been tightened while a long text was written
+  if (kept && !changed()) {  // the permissions may have been tightened while a long text was written
     Kept now(target);
     if (now.denied) return fail(SaveError::Replace, ERROR_ACCESS_DENIED);  // no longer theirs to write
     if (now.unknown || !same_access(now.access, kept->access)) keep_access(now);
