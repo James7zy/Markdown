@@ -42,6 +42,8 @@ class Disk {
   explicit Disk(const fs::path& at) : folder_(at / L"markdow-full"), filler_(at / L"markdow-filler") {
     const auto size = fs::space(at).capacity;
     if (size > (1ull << 30) || size < (80ull << 20)) fail("not a disk of 80 MiB to 1 GiB: it has " + std::to_string(size >> 20) + " MiB");
+    // Pictures are only for these (ADR-0014), and nobody's stick is filled by mistake.
+    if (::GetDriveTypeW(at.root_path().c_str()) != DRIVE_FIXED) fail("not a fixed disk");
     if (fs::exists(folder_) || fs::exists(filler_)) fail("markdow-full or markdow-filler is on the disk already: if an earlier run was cut off, delete both");
     fs::create_directory(folder_);
   }
@@ -64,6 +66,7 @@ class Disk {
     return mine.QuadPart;
   }
   void empty() const { fs::remove(filler_); }
+  void empty(std::error_code& failed) const { fs::remove(filler_, failed); }
   void fill(uint64_t leave) const {
     for (int i = 0; i < 5; ++i) {  // once NTFS took 4 MiB for itself while this wrote
       fill_once(leave);
@@ -104,9 +107,9 @@ void check(Desk& k, const Disk& disk) {
     for (size_t at = 0; (at = log.find("FAIL ", at)) != log.npos; at += 5) std::printf("     %s\n", log.substr(at, std::min(std::min(log.find("\nok ", at), log.find("\nFAIL", at)) - at, size_t{400})).c_str());
     if (failed.empty()) failed = what;
     k.close_others();
-    disk.empty();
-    std::error_code none;
-    for (const auto& f : fs::directory_iterator(drafts, none)) fs::remove(f.path());
+    std::error_code none;  // what cannot be deleted now makes the later parts fail, not end
+    disk.empty(none);
+    for (const auto& f : fs::directory_iterator(drafts, none)) fs::remove(f.path(), none);
   };
   const auto part = [&](const std::function<void()>& body) {
     try {
