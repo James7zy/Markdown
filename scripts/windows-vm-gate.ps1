@@ -85,12 +85,12 @@ try {
       $ended = Run "$work\bin\markdow.exe" @('--self-test', "`"$work\dark.txt`"", "`"$work\dark.log`"", 'shown') 20 $null {
         $g.CopyFromScreen(400, 300, 0, 0, $b.Size)
         $script:light += (@(50, 300, 550) | ForEach-Object { $x = $_; 20, 150, 280 | ForEach-Object { $b.GetPixel($x, $_).G } } | Measure-Object -Maximum).Maximum
+        if ($light.Count -eq 1 -and $light[0] -notin 0, 30) { $b.Save("$share\out\covered-$try.png") }
         if ($light.Count -eq 10) { $script:over = Owner ([Gate.Front]::GetForegroundWindow()) }
       } 5
-      # Once more only if nothing was seen, neither light nor dark: every picture is of the same other thing, another program was
-      # in front meanwhile, and ours ended well.
-      if ("$ended" -ne '0' -or -not $over -or $over -eq 'markdow' -or $light[0] -in 0, 30 -or @($light | Sort-Object -Unique).Count -ne 1) { break }
-      $s = New-Object Drawing.Bitmap 1280, 800; $c = [Drawing.Graphics]::FromImage($s); $c.CopyFromScreen(0, 0, 0, 0, $s.Size); $s.Save("$share\out\covered-$try.png"); $c.Dispose(); $s.Dispose()
+      # Once more only if the first picture, taken while ours is still starting, is neither of black nor of the dark window: something
+      # else was above them. A light window of ours comes after black, or is there again the second time.
+      if ("$ended" -ne '0' -or $light[0] -in 0, 30) { break }
       Say "covered at the dark start: brightness $($light[0]), black was in front $front, in front meanwhile $over"; $black.Close()
     }
     Say "dark start rc $ended, first $($light[0]), brightest $(($light | Measure-Object -Maximum).Maximum), pictures $($light.Count), of the window $(@($light | Where-Object { $_ -eq 30 }).Count)"
