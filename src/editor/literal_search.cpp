@@ -35,7 +35,8 @@ FindResult search(const ByteSource& source, FindOrigin origin, std::string_view 
   // Candidate starts in [lo, hi) need bytes [lo, hi + n - 1). Keep KMP state across reads.
   char block[65536];
   // Where in the pattern the byte is that this block holds least of, to skip to; nothing if all of them are common in it, as
-  // skipping to every other byte takes longer than looking at each (experiment 003: it pays up to a share of about one half). A byte requiring case folding cannot be looked for.
+  // skipping to every other byte takes longer than looking at each. That was measured with case (experiment 003); without it a
+  // block full of spaces would still be searched faster by skipping (004). A byte requiring case folding cannot be looked for.
   const auto rarest = [&](size_t count) -> std::optional<size_t> {
     constexpr size_t kRuns = 4, kRun = 64;  // runs, not single bytes: text may repeat at any distance
     uint16_t seen[256] = {};
