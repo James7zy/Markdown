@@ -351,7 +351,10 @@ struct Kept {
   }
 };
 
-bool copy_stream(const std::wstring& from, const std::wstring& to, std::vector<char>& chunk) {
+// Told of each part that was copied; false gives up.
+using CopyTold = std::function<bool(uint64_t)>;
+
+bool copy_stream(const std::wstring& from, const std::wstring& to, std::vector<char>& chunk, const CopyTold& told) {
   constexpr DWORD kShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
   const HANDLE in = ::CreateFileW(from.c_str(), FILE_READ_DATA, kShareAll, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (in == INVALID_HANDLE_VALUE) return false;
@@ -359,7 +362,7 @@ bool copy_stream(const std::wstring& from, const std::wstring& to, std::vector<c
   bool ok = out != INVALID_HANDLE_VALUE;
   for (DWORD n = 1, put = 0; ok && n;)
     ok = ::ReadFile(in, chunk.data(), static_cast<DWORD>(chunk.size()), &n, nullptr) &&
-         (!n || (::WriteFile(out, chunk.data(), n, &put, nullptr) && put == n));
+         (!n || (::WriteFile(out, chunk.data(), n, &put, nullptr) && put == n && told(n)));
   ok = ok && ::FlushFileBuffers(out);
   const DWORD error = ::GetLastError();
   if (!ok && out != INVALID_HANDLE_VALUE) {  // half of it would look whole, and it may be impossible to delete
@@ -372,29 +375,38 @@ bool copy_stream(const std::wstring& from, const std::wstring& to, std::vector<c
   return ok;
 }
 
-// Every stream but the text itself. One that cannot be copied whole is left out. The first error, or 0.
-DWORD copy_streams(const std::wstring& from, const std::wstring& to, std::vector<char>& chunk) {
+// Every stream but the text itself. The error that kept some of them from being found, or 0.
+template <class F>
+DWORD each_stream(const std::wstring& path, const F& visit) {
   WIN32_FIND_STREAM_DATA item;
-  const HANDLE find = ::FindFirstStreamW(from.c_str(), FindStreamInfoStandard, &item, 0);
+  const HANDLE find = ::FindFirstStreamW(path.c_str(), FindStreamInfoStandard, &item, 0);
   if (find == INVALID_HANDLE_VALUE) {
     const DWORD error = ::GetLastError();
     const bool none = error == ERROR_HANDLE_EOF || error == ERROR_NOT_SUPPORTED || error == ERROR_INVALID_FUNCTION || error == ERROR_INVALID_PARAMETER;
     return none ? 0 : error;
   }
+  do {
+    if (::wcscmp(item.cStreamName, L"::$DATA") != 0) visit(item);
+  } while (::FindNextStreamW(find, &item));
+  const DWORD end = ::GetLastError();
+  ::FindClose(find);
+  return end == ERROR_HANDLE_EOF ? 0 : end;
+}
+
+// One that cannot be copied whole is left out. The first error, or 0. None is begun after told() gave up.
+DWORD copy_streams(const std::wstring& from, const std::wstring& to, std::vector<char>& chunk, const CopyTold& told) {
   const auto name = [](const std::wstring& file, const wchar_t* stream) {
     return win32::sibling_path(file, file.substr(file.find_last_of(L'\\') + 1) + stream);
   };
   DWORD first = 0;
-  do {
-    if (::wcscmp(item.cStreamName, L"::$DATA") == 0) continue;
+  const DWORD end = each_stream(from, [&](const WIN32_FIND_STREAM_DATA& item) {
+    if (!told(0)) return;
     const std::wstring copy = name(to, item.cStreamName);
-    if (copy_stream(name(from, item.cStreamName), copy, chunk)) continue;
+    if (copy_stream(name(from, item.cStreamName), copy, chunk, told)) return;
     if (!first) first = ::GetLastError();
     ::DeleteFileW(copy.c_str());
-  } while (::FindNextStreamW(find, &item));
-  const DWORD end = ::GetLastError();
-  ::FindClose(find);
-  return first ? first : end == ERROR_HANDLE_EOF ? 0 : end;
+  });
+  return first ? first : end;
 }
 
 FileVersion version_from_info(const BY_HANDLE_FILE_INFORMATION& info) {
@@ -494,11 +506,16 @@ FileVersion file_version(const std::string& path) {
   return probe_version(win32::to_win_path(path), false);
 }
 
-uint64_t extra_bytes(const std::string&) { return 0; }
+uint64_t extra_bytes(const std::string& path) {
+  if (invalid_target(path)) return 0;
+  uint64_t sum = 0;
+  each_stream(win32::to_win_path(path), [&](const WIN32_FIND_STREAM_DATA& item) { sum += static_cast<uint64_t>(item.StreamSize.QuadPart); });
+  return sum;
+}
 
 SaveResult save_file(const std::string& path, uint64_t size,
                      const std::function<bool(uint64_t, std::span<char>)>& read,
-                     std::optional<FileVersion> expected, uint8_t accepted, const std::function<bool(uint64_t)>&) {
+                     std::optional<FileVersion> expected, uint8_t accepted, const std::function<bool(uint64_t)>& extra) {
   const std::wstring target = win32::to_win_path(path);
   const auto changed = [&] { return expected && !expected->matches(probe_version(target, true)); };
   if (expected && (invalid_target(path) || changed())) return save_conflict();
@@ -579,7 +596,10 @@ SaveResult save_file(const std::string& path, uint64_t size,
     if ((kept->attributes & FILE_ATTRIBUTE_ENCRYPTED) &&
         !(::GetFileInformationByHandle(h, &got) && (got.dwFileAttributes & FILE_ATTRIBUTE_ENCRYPTED)))
       lose(kLostEncryption, "加密", ERROR_NOT_SUPPORTED);
-    if (const DWORD error = kept->has_streams ? copy_streams(target, tmp_path, chunk) : 0) lose(kLostStreams, "附加数据", error);
+    bool go = true;
+    const auto told = [&](uint64_t n) { return go = go && (!extra || extra(n)); };
+    if (const DWORD error = kept->has_streams ? copy_streams(target, tmp_path, chunk, told) : 0) lose(kLostStreams, "附加数据", error);
+    if (!told(0)) return fail(SaveError::Read, ERROR_CANCELLED);
     const DWORD others = kept->attributes & ~static_cast<DWORD>(FILE_ATTRIBUTE_ENCRYPTED);
     FILE_BASIC_INFO info{};  // zero: unchanged
     info.CreationTime.LowPart = kept->created.dwLowDateTime;

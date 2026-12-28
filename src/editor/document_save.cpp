@@ -1,5 +1,6 @@
 #include "editor/document_save.hpp"
 
+#include <algorithm>
 #include <new>
 
 #include "editor/document_source.hpp"
@@ -35,16 +36,21 @@ void DocumentSave::run() {
     result_.save = platform::save_file(path_, text_->size(), [&](uint64_t at, std::span<char> out) {
       if ((stopped = stop_)) return false;
       if (!read(at, out)) return false;
-      written_ = at + out.size();
+      written_ = extra_ + at + out.size();
       return true;
-    }, expected_, accepted_);
+    }, expected_, accepted_, [&, copied = uint64_t{0}](uint64_t n) mutable {
+      written_ = std::min(copied += n, extra_);  // there may be more than was measured
+      return !(stopped = stop_);
+    });
     result_.cancelled = stopped;
-    if (result_.save.error == platform::SaveError::None)
+    if (result_.save.error == platform::SaveError::None) {
+      written_ = size();  // or less, without a text to read
       result_.written = verified_version(path_, text_->size(), [&](uint64_t at, std::span<char> out) {
         if (!read(at, out)) return false;
         compared_ = at + out.size();
         return true;
       });
+    }
   } catch (const std::bad_alloc&) {
   }
   ready_ = true;

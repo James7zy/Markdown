@@ -81,7 +81,7 @@ constexpr UINT_PTR kOpenTimer = 2;
 constexpr UINT_PTR kTaskTimer = 1;
 constexpr UINT_PTR kStyleTimer = 3;
 constexpr UINT_PTR kDraftTimer = 4;
-constexpr uint64_t kSaveBehindBytes = 16ull << 20;  // a larger text is saved with progress, and can be cancelled
+constexpr uint64_t kSaveBehindBytes = 16ull << 20;  // more, with the extra data of the file, is saved with progress, and can be cancelled
 constexpr uint64_t kDraftBehindBytes = 8ull << 20;  // the first draft of a larger text is written in the background
 constexpr UINT kStyleDelayMs = 150;
 constexpr uint64_t kFindSnapshotBytes = 72ull << 20;
@@ -1873,13 +1873,13 @@ INT_PTR CALLBACK save_proc(HWND panel, UINT m, WPARAM w, LPARAM l) {
 
 // Saves from a snapshot on another thread. Meanwhile our windows take no input, so the text stays as it is, but they are
 // painted, and after half a second a dialog shows how far it is. Nothing if that is not possible.
-std::optional<DocumentSave::Result> MainWindow::save_behind(const std::string& target, const platform::FileVersion& expected, uint8_t accepted) {
+std::optional<DocumentSave::Result> MainWindow::save_behind(const std::string& target, const platform::FileVersion& expected, uint8_t accepted, uint64_t extra) {
   std::optional<DocumentSave> job;
   try {
     auto view = editor_->detached_snapshot(kFindSnapshotBytes);
     if (!view) return std::nullopt;
     if (save_wait_ms_ || save_fails_) view->source = std::make_shared<SlowSource>(std::move(view->source), save_wait_ms_, save_fails_);
-    job.emplace(target, std::move(view->source), expected, accepted);
+    job.emplace(target, std::move(view->source), expected, accepted, extra);
   } catch (const std::exception&) {
     return std::nullopt;
   }
@@ -1926,7 +1926,7 @@ std::optional<DocumentSave::Result> MainWindow::save_behind(const std::string& t
     }
     if (!panel) continue;
     const bool written = job->written() == job->size();
-    const auto percent = (written ? job->compared() : job->written()) * 100 / job->size();
+    const auto percent = (written ? job->compared() : job->written()) * 100 / std::max<uint64_t>(written ? job->size() - extra : job->size(), 1);
     const auto note = (written ? L"已写入，正在核对… " : L"正在写入… ") + std::to_wstring(percent) + L"%";
     if (note == shown) continue;
     if (written && ::GetWindowLongPtrW(panel, DWLP_USER)) {  // the file is being replaced
@@ -1992,8 +1992,9 @@ bool MainWindow::save_to(const std::wstring& path) {
   const auto revision = editor_->revision();
   platform::SaveResult r;
   platform::FileVersion written;
+  const auto extra = platform::extra_bytes(target);
   for (uint8_t accepted = 0;; accepted |= r.lost) {
-    if (auto behind = b.size() >= kSaveBehindBytes ? save_behind(target, bound ? saved_disk_ : disk, accepted) : std::nullopt) {
+    if (auto behind = b.size() + extra >= kSaveBehindBytes ? save_behind(target, bound ? saved_disk_ : disk, accepted, extra) : std::nullopt) {
       if (behind->cancelled) return false;
       r = std::move(behind->save);
       if (editor_->revision() == revision) written = behind->written;  // else it is not the text of the file
