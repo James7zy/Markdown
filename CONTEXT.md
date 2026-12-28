@@ -132,6 +132,7 @@
 | 95 | 在写满的 NTFS 小磁盘上检查保存、图片、草稿与临时文件（只加工具） | MKD-49 | [验收报告](docs/reports/mkd-49-full-disk.md)，虚拟机已验，未发现产品缺陷 |
 | 96 | 拖选途中失去鼠标时结束，大文档保存后接着拖选 | MKD-52 | [验收报告](docs/reports/mkd-52-lost-capture.md)，虚拟机已验 |
 | 97 | 附加数据很大时保存有进度，可取消 | MKD-44 | [验收报告](docs/reports/mkd-44-extra-data-progress.md)，虚拟机已验 |
+| 98 | 三击只认双击过的那一行；补保存的自动检查 | MKD-52 | [验收报告](docs/reports/mkd-52-third-click.md)，虚拟机已验 |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包验收 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 基线与原生构建待开始，打包已实现、待实机 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
