@@ -130,6 +130,7 @@
 | 93 | 虚拟机门禁等到没人使用时才开始 | MKD-86 | [验收报告](docs/reports/mkd-86-quiet-vm.md)，虚拟机已验 |
 | 94 | 向后查找跳到读块中最少见的字节 | MKD-83 | [验收报告](docs/reports/mkd-83-rarest-byte.md)，[实验 004](research/experiments/004/README.md)，虚拟机已验功能 |
 | 95 | 在写满的 NTFS 小磁盘上检查保存、图片、草稿与临时文件（只加工具） | MKD-49 | [验收报告](docs/reports/mkd-49-full-disk.md)，虚拟机已验，未发现产品缺陷 |
+| 96 | 拖选途中失去鼠标时结束，大文档保存后接着拖选 | MKD-52 | [验收报告](docs/reports/mkd-52-lost-capture.md)，虚拟机已验 |
 | MD-016 前 | Windows 实机无 GUI 基线；Windows 原生构建复现 → 打包验收 | MKD-70 MD-054；MKD-71 MD-055 → MKD-46 MD-019 | 基线与原生构建待开始，打包已实现、待实机 |
 | 条件 | Rope 候选 | MKD-60 MD-005 | 不启动（ADR-0006），仅在复核条件触发时重议 |
 
@@ -143,7 +144,7 @@
 - **虚拟机验收**：SSH 主机 `D` 上的 Windows 11 虚拟机是合入代码的必需门禁（[规则](docs/loop/README.md#必需门禁)）。试用说明第 13–31 项已在其中逐项试过（[记录](docs/reports/mkd-88-native-trial.md#试用记录)）。 脚本先等屏幕静止 10 分钟再开始（[MKD-86](docs/reports/mkd-86-quiet-vm.md)）；运行时不能有人同时使用虚拟机，否则键入会落进测试窗口并造成失败（[实例](docs/reports/mkd-17-killed-saves.md#过程中的两件事)）。
 - **等待**：虚拟机做不到、须在实机确认的只剩：150% 与 200% 缩放下菜单、对话框与候选窗口的外观（正文的光标与点击定位[已验证](docs/reports/mkd-27-graphemes.md#其他缩放比例2026-12-28-补测程序为-631d13a只测量)）、不同缩放比例的多显示器、微软拼音、浏览器与 Office 图片、注销与关机、OneDrive 目录，以及只给“更改”权限的共享、两人轮流保存与 EFS 加密文件（MKD-44）。
 - **下一步**：按[路线图](docs/plans/execution-plan-windows-first.md)做原生构建（MKD-71）、性能基线（MKD-70，物理机）与可靠性复验（MKD-27、52）。
-- **未结跟进**：MKD-83 已采用新的跳法，但以空格开头、忽略大小写地查找大量缩进的文本会慢 30% 至 43%（[代价](docs/reports/mkd-83-rarest-byte.md#已知的代价)），是否为此再做实验等用户决定；文档在 U 盘上时不能用图片（ADR-0014 的范围，提示未说明），是否放开等用户决定；MKD-47 远端 Windows CI；MKD-70 / MKD-71 实机基线与原生构建。 不区分大小写查找 1 GiB 末尾需 2.4 秒，超过候选目标 1 秒，MKD-83 没有改善全字母的查询（[证据](docs/reports/mkd-49-vm-evidence.md)）。
+- **未结跟进**：MKD-83 已采用新的跳法，但以空格开头、忽略大小写地查找大量缩进的文本会慢 30% 至 43%（[代价](docs/reports/mkd-83-rarest-byte.md#已知的代价)），是否为此再做实验等用户决定；文档在 U 盘上时不能用图片（ADR-0014 的范围），是否放开等用户决定；MKD-47 远端 Windows CI；MKD-70 / MKD-71 实机基线与原生构建。 不区分大小写查找 1 GiB 末尾需 2.4 秒，超过候选目标 1 秒，MKD-83 没有改善全字母的查询（[证据](docs/reports/mkd-49-vm-evidence.md)）。
 - **门禁**：按 [Loop 必需门禁](docs/loop/README.md#必需门禁)。
 - **环境**：开发机 Linux x86-64（Ubuntu 24.04），GCC 13.3、CMake 3.28、Ninja 1.11；MinGW-w64 GCC 13、Wine 9.0、Xvfb、NSIS 3.09 以 `apt-get download` 解包在 `~/.local/opt/markdow-toolchain`（未系统安装）。
 
