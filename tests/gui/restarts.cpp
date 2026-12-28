@@ -489,13 +489,22 @@ void killed_saves(Desk& k) {
     for (const auto& f : fs::directory_iterator(docs)) n += f.path().extension() == L".markdow-tmp";
     return n;
   };
+  const auto drafts = [&] {  // complete ones: the name comes last
+    size_t n = 0;
+    std::error_code none;
+    for (const auto& f : fs::directory_iterator(folder, none)) n += f.path().extension() == L".mkdr";
+    return n;
+  };
   const auto killed = [&](const std::string& text, Steps before, const std::function<void()>& moment) {
     const auto name = std::to_string(text.size() >> 10) + " KiB";
     for (const auto& f : fs::directory_iterator(docs)) fs::remove(f.path());
     write(file, text);
+    fs::remove(k.root() / L"done");
     before.insert(before.begin(), {"start-recovery", open, "type x"});
-    before.insert(before.end(), {"pause 1000", "expect-dirty 1", "cmd save", "pause 60000"});  // a draft of this size is complete by then
+    before.insert(before.end(), {k.done(), "expect-dirty 1", "cmd save", "pause 60000"});
     const auto p = k.self_test(L"a.txt", L"a.log", before);
+    if (!until(30, [&] { return drafts() == 1; })) fail(name + ": there is no draft");
+    k.signal();
     for (const auto start = ::GetTickCount64(); !count_lines(k.log(), "ok   expect-dirty 1"); ::Sleep(1))
       if (::GetTickCount64() - start > 30000) fail(name + ": the writer did not come to its save");
     moment();
@@ -504,10 +513,8 @@ void killed_saves(Desk& k) {
     const auto now = read(file);
     const bool old = now == text, unfinished = left() > 0;
     if (!old && now != "x" + text) fail(name + ": the file is neither the old nor the new one, but has " + std::to_string(now.size()) + " bytes");
-    size_t drafts = 0;
-    for (const auto& f : fs::directory_iterator(folder)) drafts += f.path().extension() == L".mkdr";
-    if (old && drafts != 1) fail(name + ": the edit is neither in the file nor in a draft");
-    if (drafts) {
+    if (old && drafts() != 1) fail(name + ": the edit is neither in the file nor in a draft");
+    if (drafts()) {
       const auto p2 = k.self_test(L"a.txt", L"b.log", {"answer yes", "start-recovery", "expect-dirty 1", "saveas " + k.doc("copy.md"), "expect-dirty 0", "expect-close 1"});
       if (::WaitForSingleObject(p2.h, 60000) != WAIT_OBJECT_0 || count_lines(k.log(L"b.log"), "PASS: ") != 1) fail(name + ": the draft cannot be used");
       same(copy, "x" + text);
@@ -524,9 +531,21 @@ void killed_saves(Desk& k) {
       old += was_old, unfinished += was_unfinished;
     }
     std::printf("ok   %zu KiB, ended 0 to %d ms after its save began: 5 times, %d with the old text, %d in the middle of writing\n", s.text.size() >> 10, 4 * s.step, old, unfinished);
+    // As soon as the new file is there under its first name; it may be complete before anybody looks, but not every time.
+    bool seen = false;
+    int tries = 0;
+    for (; !seen && tries < 10; ++tries)
+      killed(s.text, {}, [&] {
+        for (const auto start = ::GetTickCount64(); !(seen = left() > 0) && ::GetTickCount64() - start < 20000;) {
+          std::error_code none;
+          if (const auto size = fs::file_size(file, none); !none && size != s.text.size()) break;  // saved already
+        }
+      });
+    if (!seen) fail(std::to_string(s.text.size() >> 10) + " KiB: no temporary file was ever seen, is the file itself written?");
+    std::printf("ok   %zu KiB, ended as soon as the new file was there, at try %d\n", s.text.size() >> 10, tries);
   }
   // Certainly in the middle.
-  const auto [old, unfinished] = killed(sizes[2].text, {"slow-save 80"}, [&] { if (!until(20, [&] { return left() > 0; })) fail("the save did not begin"); ::Sleep(500); });
+  const auto [old, unfinished] = killed(sizes[2].text, {"slow-save 80"}, [&] { if (!until(20, [&] { return left() > 0; })) fail("no temporary file was seen, is the file itself written?"); ::Sleep(500); });
   if (!old || !unfinished) fail("it was not ended while it wrote");
   std::printf("ok   ended while it wrote\n");
 }
@@ -560,7 +579,7 @@ void file_formats(Desk& k) {
     write(in, all);
     // Without a break in the file the ending is the program's choice, so none is typed there.
     const std::string more = g.eol.empty() ? "末😀" : "\\n末😀";
-    k.run(std::string("kept: ") + g.name, {"open " + k.doc("in.md"), "expect-dirty 0", "type x", "key ctrl+end", "type " + more, "saveas " + k.doc("edited.md"), "open " + k.doc("edited.md"), "expect-dirty 0", "expect-no-message",
+    k.run(std::string("kept: ") + g.name, {"open " + k.doc("in.md"), "expect-dirty 0", "key ctrl+home", "type x", "key ctrl+end", "type " + more, "saveas " + k.doc("edited.md"), "open " + k.doc("edited.md"), "expect-dirty 0", "expect-no-message",
                                            "open " + k.doc("in.md"), "type x", "cmd undo", "saveas " + k.doc("back.md"), "expect-dirty 0"});
     same(in, all);
     same(edited, g.start + "x" + g.body + g.eol + "末😀");
@@ -578,6 +597,7 @@ void file_formats(Desk& k) {
       {"UTF-16 LE, large", utf16(std::string(1 << 20, 'a'), false), "UTF-16"},
       {"GBK", "# \xB1\xEA\xCC\xE2\r\n", at(2) + "无效 UTF-8"},
       {"GBK, large", big + "\xB1\xEA\xCC\xE2", at(big.size()) + "无效 UTF-8"},
+      {"a character without its end, more after it", "中\xE4" "a中", at(3) + "无效 UTF-8"},
       {"cut off in a character", "中\xE4\xB8", at(3) + "无效 UTF-8"},
       {"cut off in a character, large", big + "\xF0\x9F\x98", at(big.size()) + "无效 UTF-8"},
       {"NUL", std::string("ab\0c", 4), at(2) + " NUL"},
@@ -591,4 +611,12 @@ void file_formats(Desk& k) {
     same(in, b.bytes);
     same(k.docs() / L"good.md", "good");
   }
+  // The draft of the document that stays is kept as well.
+  const auto folder = k.root() / L"test-local" / L"markdow" / L"recovery";
+  fs::create_directories(k.root() / L"test-local");
+  const auto p = k.self_test(L"a.txt", L"a.log", {"start-recovery", "type kept", "answer no", "expect-open-fails " + k.doc("in.md"), "expect-text kept", "pause 60000"});
+  if (!k.logs("ok   expect-text")) fail("the draft of the document that stays: the writer did not get there");
+  ::TerminateProcess(p.h, 1);
+  ::WaitForSingleObject(p.h, 10000);
+  k.run("refused: the draft of the document that stays is kept", {"answer yes", "start-recovery", "expect-text kept", "expect-dirty 1", "answer no", "expect-close 1"});
 }
