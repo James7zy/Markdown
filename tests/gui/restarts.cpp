@@ -467,6 +467,8 @@ void saving(Desk& k) {
   fresh();
   k.run("the button was let go meanwhile", {open, "type x", "word-drag 第 2 行|$-|第 4 行", "expect-dirty 0", "expect-selection 第 "});
   fresh();
+  k.run("saving begins no drag", {open, "type x", "word-drag 第 2 行|%|$|第 4 行", "expect-dirty 0", "expect-selection 第 "});
+  fresh();
   // The same with the real button, and the pointer above the text, where only a window that has the mouse hears of it.
   for (const bool held : {true, false}) {
     const std::string what = held ? "the real button is still down after saving" : "the real button was let go while saving";
