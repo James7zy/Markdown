@@ -94,7 +94,11 @@ inline SaveResult save_conflict() {
 }
 SaveResult save_file(const std::string& path, uint64_t size,
                      const std::function<bool(uint64_t offset, std::span<char> out)>& read,
-                     std::optional<FileVersion> expected = std::nullopt, uint8_t accepted = 0);
+                     std::optional<FileVersion> expected = std::nullopt, uint8_t accepted = 0,
+                     const std::function<bool(uint64_t bytes)>& extra = {});
+// What save_file() copies from the old file besides its text (alternate data streams). It tells `extra` of each part, before
+// any text is read; false gives up, as when `read` fails. 0 if there is none, or it cannot be told.
+uint64_t extra_bytes(const std::string& path);
 // Evicts the file's pages from the OS cache so the next read is cold. Returns false if unsupported.
 bool drop_file_cache(const std::string& path);
 // Peak memory of this process (spec MKD-68). Fields a platform cannot measure stay empty.

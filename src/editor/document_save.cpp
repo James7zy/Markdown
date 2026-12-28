@@ -6,8 +6,9 @@
 
 namespace markdow {
 
-DocumentSave::DocumentSave(std::string path, std::shared_ptr<const ByteSource> text, platform::FileVersion expected, uint8_t accepted)
-    : path_(std::move(path)), text_(std::move(text)), expected_(expected), accepted_(accepted), worker_([this] { run(); }) {}
+DocumentSave::DocumentSave(std::string path, std::shared_ptr<const ByteSource> text, platform::FileVersion expected, uint8_t accepted,
+                           uint64_t extra)
+    : path_(std::move(path)), text_(std::move(text)), expected_(expected), accepted_(accepted), extra_(extra), worker_([this] { run(); }) {}
 
 DocumentSave::~DocumentSave() {
   cancel();

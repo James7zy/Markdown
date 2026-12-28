@@ -7,6 +7,12 @@
 
 #include "test.hpp"
 #include "test_temp.hpp"
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 using namespace markdow;
 namespace {
@@ -65,6 +71,53 @@ TEST(document_save_writes_and_compares) {
   CHECK_EQ(job.compared(), kSize);
   CHECK(content(path) == text);
 }
+
+#ifdef _WIN32
+TEST(document_save_tells_of_streams_and_stops_there) {
+  if (::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "wine_get_version")) return;  // it has no streams
+  const auto path = path_of("save-streams.md");
+  const std::string big(5u << 20, 's');
+  CHECK(platform::write_file(path, "old") && platform::write_file(path + ":a", big) && platform::write_file(path + ":b", "small"));
+  const uint64_t extra = big.size() + 5;
+  CHECK_EQ(platform::extra_bytes(path), extra);
+  CHECK_EQ(platform::extra_bytes(path_of("save-streams-missing.md")), 0u);
+  for (const std::string& text : {std::string("new"), std::string()}) {  // cancelled while they are copied
+    for (const uint64_t after : {uint64_t{1}, uint64_t{3} << 20, extra}) {
+      uint64_t told = 0;
+      bool read = false;
+      const auto r = platform::save_file(path, text.size(), [&](uint64_t, std::span<char>) { return read = true; }, platform::file_version(path), 0,
+                                         [&](uint64_t n) { return (told += n) < after; });
+      CHECK(r.error == platform::SaveError::Read && !read);
+      CHECK(told >= after && told < after + (1u << 20));
+      CHECK(content(path) == "old" && content(path + ":a") == big && content(path + ":b") == "small");
+      CHECK_EQ(files_like("save-streams.md"), 1u);
+    }
+    DocumentSave stopped(path, memory_source(text), platform::file_version(path), 0, extra);
+    stopped.cancel();  // most likely before the first part
+    const auto r = stopped.finish();
+    CHECK(r.cancelled == (r.save.error == platform::SaveError::Read) && (r.cancelled || r.save.error == platform::SaveError::None));
+    CHECK(content(path + ":a") == big);
+    CHECK_EQ(files_like("save-streams.md"), 1u);
+    CHECK(platform::write_file(path, "old") && platform::write_file(path + ":a", big) && platform::write_file(path + ":b", "small"));
+  }
+  for (const uint64_t told : {extra, uint64_t{7}, extra + 100}) {  // they may have changed since they were measured
+    const auto gate = std::make_shared<Gate>("text", 0);
+    DocumentSave job(path, gate, platform::file_version(path), 0, told);
+    CHECK_EQ(job.size(), told + 4);
+    gate->wait();
+    CHECK_EQ(job.written(), std::min(told, extra));
+    gate->go = true;
+    while (!job.ready()) std::this_thread::yield();
+    CHECK_EQ(job.written(), job.size());
+    CHECK_EQ(job.compared(), 4u);
+    CHECK(job.finish().save.error == platform::SaveError::None);
+    CHECK(content(path) == "text" && content(path + ":a") == big && content(path + ":b") == "small");
+  }
+  DocumentSave empty(path, memory_source(""), platform::file_version(path), 0, extra);
+  CHECK(empty.finish().save.error == platform::SaveError::None);
+  CHECK(empty.written() == extra && content(path).empty() && content(path + ":a") == big);
+}
+#endif
 
 TEST(document_save_is_cancelled_only_before_the_file_is_replaced) {
   const auto path = path_of("save-cancel.md");

@@ -531,6 +531,20 @@ void saving(Desk& k) {
   same(file, text);
   same(docs / L"copy.md", edited);
   alone(3);
+  if (!::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "wine_get_version")) {  // Wine has no streams
+    const auto small = docs / L"small.md", extra = docs / L"small.md:extra";
+    const std::string part(9u << 20, 's'), whole = part + part, openSmall = "open " + k.doc("small.md");
+    write(small, "old"), write(extra, part);
+    k.run("little extra data: saved at once", {openSmall, "type x", "slow-save 700", "save-meanwhile cancel", "cmd save", "expect-dirty 0", "expect-no-message"});
+    same(small, "xold"), same(extra, part);
+    write(small, "old"), write(extra, whole);
+    k.run("much extra data: cancelled", {openSmall, "type x", "slow-save 1500", "save-meanwhile cancel", "cmd save", "expect-save-meanwhile cancel shown cancel", "expect-dirty 1", "expect-no-message", "answer no", "expect-close 1"});
+    same(small, "old"), same(extra, whole);
+    k.run("much extra data: saved", {openSmall, "type x", "slow-save 1500", "save-meanwhile type", "cmd save", "expect-save-meanwhile type shown cancel", "expect-dirty 0", "expect-no-message"});
+    same(small, "xold"), same(extra, whole);
+    fs::remove(small);
+    alone(3);
+  }
   k.run("the text cannot be read", {open, "type x", "slow-save 0 fail", "answer no", "cmd save", "expect-message 保存失败，原文件未改动", "expect-dirty 1", "slow-save 0", "expect-close 1"});
   same(file, text);
   k.run("changed by another program before", {open, "type x", "external-replace other", "answer cancel", "cmd save", "expect-dirty 1", "answer no", "expect-close 1"});

@@ -153,9 +153,11 @@ FileVersion file_version(const std::string& path) {
           static_cast<uint64_t>(time.tv_sec) * 1000000000u + static_cast<uint64_t>(time.tv_nsec)};
 }
 
+uint64_t extra_bytes(const std::string&) { return 0; }
+
 SaveResult save_file(const std::string& requested, uint64_t size,
                      const std::function<bool(uint64_t, std::span<char>)>& read,
-                     std::optional<FileVersion> expected, uint8_t) {
+                     std::optional<FileVersion> expected, uint8_t, const std::function<bool(uint64_t)>&) {
   const auto changed = [&](const std::string& name) { return expected && !expected->matches(file_version(name)); };
   if (changed(requested)) return save_conflict();
   std::string path = requested;
