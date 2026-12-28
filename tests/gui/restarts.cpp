@@ -532,17 +532,37 @@ void saving(Desk& k) {
   same(docs / L"copy.md", edited);
   alone(3);
   if (!::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "wine_get_version")) {  // Wine has no streams
-    const auto small = docs / L"small.md", extra = docs / L"small.md:extra";
-    const std::string part(9u << 20, 's'), whole = part + part, openSmall = "open " + k.doc("small.md");
-    write(small, "old"), write(extra, part);
-    k.run("little extra data: saved at once", {openSmall, "type x", "slow-save 700", "save-meanwhile cancel", "cmd save", "expect-dirty 0", "expect-no-message"});
-    same(small, "xold"), same(extra, part);
-    write(small, "old"), write(extra, whole);
-    k.run("much extra data: cancelled", {openSmall, "type x", "slow-save 1500", "save-meanwhile cancel", "cmd save", "expect-save-meanwhile cancel shown cancel", "expect-dirty 1", "expect-no-message", "answer no", "expect-close 1"});
-    same(small, "old"), same(extra, whole);
-    k.run("much extra data: saved", {openSmall, "type x", "slow-save 1500", "save-meanwhile type", "cmd save", "expect-save-meanwhile type shown cancel", "expect-dirty 0", "expect-no-message"});
-    same(small, "xold"), same(extra, whole);
-    fs::remove(small);
+    const auto note = docs / L"extra.md", extra = docs / L"extra.md:extra";
+    const std::string part(9u << 20, 's'), whole = part + part, open2 = "open " + k.doc("extra.md");
+    write(note, "old"), write(extra, part);
+    k.run("little extra data: saved at once", {open2, "type x", "slow-save 700", "save-meanwhile cancel", "cmd save", "expect-dirty 0", "expect-no-message"});
+    same(note, "xold"), same(extra, part);
+    write(note, "old"), write(extra, whole);
+    k.run("much extra data: cancelled", {open2, "type x", "slow-save 1500", "save-meanwhile cancel", "cmd save", "expect-save-meanwhile cancel shown cancel", "expect-dirty 1", "expect-no-message", "answer no", "expect-close 1"});
+    same(note, "old"), same(extra, whole);
+    k.run("much extra data: saved", {open2, "type x", "slow-save 1500", "save-meanwhile type", "cmd save", "expect-save-meanwhile type shown cancel", "expect-dirty 0", "expect-no-message"});
+    same(note, "xold"), same(extra, whole);
+    // An empty text, and the time goes into the copying itself.
+    std::error_code none;
+    const uint64_t much = 600ull << 20;
+    if (fs::space(docs, none).available > 4 * much) {
+      write(note);
+      std::ofstream f(extra, std::ios::binary | std::ios::trunc);
+      for (uint64_t i = 0; i < much; i += part.size()) f.write(part.data(), static_cast<std::streamsize>(std::min<uint64_t>(part.size(), much - i)));
+      if (!f.flush()) fail("no room for the extra data");
+      f.close();
+      for (const std::string how : {"cancel", "type"}) {
+        const std::string dirty = how == "cancel" ? "1" : "0";
+        k.run("extra data only: " + how, {open2, "type x", "key back", "expect-text ", "expect-dirty 1", "save-meanwhile " + how, "cmd save", "expect-save-meanwhile " + how + " shown cancel", "expect-dirty " + dirty,
+                                               "expect-no-message", "answer no", "expect-close 1"});
+        std::ifstream g(extra, std::ios::binary | std::ios::ate);
+        if (static_cast<uint64_t>(g.tellg()) != much) fail("the extra data has another length");
+        alone(4);
+      }
+    } else {
+      std::printf("NOTE extra data only: no room, not run\n");
+    }
+    fs::remove(note);
     alone(3);
   }
   k.run("the text cannot be read", {open, "type x", "slow-save 0 fail", "answer no", "cmd save", "expect-message 保存失败，原文件未改动", "expect-dirty 1", "slow-save 0", "expect-close 1"});

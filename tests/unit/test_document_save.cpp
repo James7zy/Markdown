@@ -84,9 +84,13 @@ TEST(document_save_tells_of_streams_and_stops_there) {
   for (const std::string& text : {std::string("new"), std::string()}) {  // cancelled while they are copied
     for (const uint64_t after : {uint64_t{1}, uint64_t{3} << 20, extra}) {
       uint64_t told = 0;
-      bool read = false;
+      bool read = false, gave_up = false;
       const auto r = platform::save_file(path, text.size(), [&](uint64_t, std::span<char>) { return read = true; }, platform::file_version(path), 0,
-                                         [&](uint64_t n) { return (told += n) < after; });
+                                         [&](uint64_t n) {
+                                           CHECK(!gave_up || !n);  // nothing more is copied
+                                           told += n;
+                                           return !(gave_up = gave_up || told >= after);
+                                         });
       CHECK(r.error == platform::SaveError::Read && !read);
       CHECK(told >= after && told < after + (1u << 20));
       CHECK(content(path) == "old" && content(path + ":a") == big && content(path + ":b") == "small");
@@ -99,6 +103,18 @@ TEST(document_save_tells_of_streams_and_stops_there) {
     CHECK(content(path + ":a") == big);
     CHECK_EQ(files_like("save-streams.md"), 1u);
     CHECK(platform::write_file(path, "old") && platform::write_file(path + ":a", big) && platform::write_file(path + ":b", "small"));
+  }
+  {  // given up with something lost already: no question about that
+    const HANDLE taken = ::CreateFileA((path + ":a").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    CHECK(taken != INVALID_HANDLE_VALUE);
+    for (const bool stop : {true, false}) {
+      const auto r = platform::save_file(path, 3, [&](uint64_t, std::span<char>) { return false; }, platform::file_version(path), 0,
+                                         [&](uint64_t n) { return !stop || !n; });
+      CHECK(r.error == (stop ? platform::SaveError::Read : platform::SaveError::Unkept));
+      CHECK_EQ(files_like("save-streams.md"), 1u);
+    }
+    ::CloseHandle(taken);
+    CHECK(content(path) == "old" && content(path + ":a") == big);
   }
   for (const uint64_t told : {extra, uint64_t{7}, extra + 100}) {  // they may have changed since they were measured
     const auto gate = std::make_shared<Gate>("text", 0);

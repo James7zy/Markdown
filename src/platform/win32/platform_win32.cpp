@@ -597,7 +597,7 @@ SaveResult save_file(const std::string& path, uint64_t size,
         !(::GetFileInformationByHandle(h, &got) && (got.dwFileAttributes & FILE_ATTRIBUTE_ENCRYPTED)))
       lose(kLostEncryption, "加密", ERROR_NOT_SUPPORTED);
     bool go = true;
-    const auto told = [&](uint64_t n) { return go = go && (!extra || extra(n)); };
+    const auto told = [&](uint64_t n) { return go = (!extra || extra(n)) && go; };
     if (const DWORD error = kept->has_streams ? copy_streams(target, tmp_path, chunk, told) : 0) lose(kLostStreams, "附加数据", error);
     if (!told(0)) return fail(SaveError::Read, ERROR_CANCELLED);
     const DWORD others = kept->attributes & ~static_cast<DWORD>(FILE_ATTRIBUTE_ENCRYPTED);

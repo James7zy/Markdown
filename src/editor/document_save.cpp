@@ -42,7 +42,7 @@ void DocumentSave::run() {
       written_ = std::min(copied += n, extra_);  // there may be more than was measured
       return !(stopped = stop_);
     });
-    result_.cancelled = stopped;
+    result_.cancelled = stopped || (result_.save.error == platform::SaveError::Unkept && stop_);  // no question after that
     if (result_.save.error == platform::SaveError::None) {
       written_ = size();  // or less, without a text to read
       result_.written = verified_version(path_, text_->size(), [&](uint64_t at, std::span<char> out) {
