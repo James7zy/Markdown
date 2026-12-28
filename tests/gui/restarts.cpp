@@ -418,6 +418,35 @@ void crash_records(Desk& k) {
 }
 
 // Saving a text of 16 MiB or more: on a thread, with a dialog that can cancel it (MKD-92).
+namespace {
+// The real left button, pressed on that window and on nothing else; never left down.
+class Button {
+ public:
+  Button(HWND window, POINT at) {
+    ::SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    ::SetCursorPos(at.x, at.y);
+    ::Sleep(200);
+    if (::WindowFromPoint(at) != window) fail("another window is above ours");
+    send(true);
+    ::Sleep(200);
+    ::SetCursorPos(at.x + 5, at.y);
+    ::Sleep(200);
+  }
+  ~Button() { release(); }
+  void release() const { if (std::exchange(down_, false)) send(false); }
+
+ private:
+  static void send(bool down) {
+    const bool swapped = ::GetSystemMetrics(SM_SWAPBUTTON) != 0;
+    INPUT i{};
+    i.type = INPUT_MOUSE;
+    i.mi.dwFlags = down ? swapped ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_LEFTDOWN : swapped ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_LEFTUP;
+    ::SendInput(1, &i, sizeof i);
+  }
+  mutable bool down_ = true;
+};
+}  // namespace
+
 void saving(Desk& k) {
   const auto docs = k.docs();
   const auto text = numbered(700000, "第 ", " 行 some words 😀\n"), edited = "x" + text;
@@ -438,6 +467,33 @@ void saving(Desk& k) {
   fresh();
   k.run("the button was let go meanwhile", {open, "type x", "word-drag 第 2 行|$-|第 4 行", "expect-dirty 0", "expect-selection 第 "});
   fresh();
+  // The same with the real button, and the pointer above the text, where only a window that has the mouse hears of it.
+  for (const bool held : {true, false}) {
+    const std::string what = held ? "the real button is still down after saving" : "the real button was let go while saving";
+    std::error_code none;
+    for (const wchar_t* f : {L"done1", L"done2"}) fs::remove(k.root() / f, none);
+    const auto p = k.self_test(L"a.txt", L"a.log", {open, "type x", slow, "scroll-to 300", "expect-top-line 300", k.done("1"), "cmd save", "expect-dirty 0", k.done("2"), held ? "expect-top-above 300" : "expect-top-line 300"});
+    if (!k.logs("ok   expect-top-line 300")) fail(what + ": not ready");
+    const HWND w = ::FindWindowW(L"markdow.main", nullptr);
+    RECT client{};
+    ::GetClientRect(w, &client);
+    POINT at{client.right / 2, client.bottom / 2}, above{at.x, -12}, was{};
+    ::ClientToScreen(w, &at), ::ClientToScreen(w, &above), ::GetCursorPos(&was);
+    const Button button(w, at);
+    k.signal(L"1");
+    ::Sleep(900);  // of about 1400 ms
+    if (count_lines(k.log(), "ok   cmd save")) fail(what + ": saved too soon");
+    if (!held) button.release();
+    if (!k.logs("ok   expect-dirty 0")) fail(what + ": not saved");
+    for (int i = 0; i < 20; ++i) ::SetCursorPos(above.x + i % 2, above.y), ::Sleep(30);
+    button.release();
+    ::SetCursorPos(was.x, was.y);
+    k.signal(L"2");
+    DWORD rc = 1;
+    if (::WaitForSingleObject(p.h, 30000) != WAIT_OBJECT_0 || (::GetExitCodeProcess(p.h, &rc), rc)) fail(what);
+    std::printf("ok   %s\n", what.c_str());
+    fresh();
+  }
   for (const std::string how : {"cancel", "escape"}) {
     k.run("cancelled: " + how, {"start-recovery", open, "type x", slow, "save-meanwhile " + how, "cmd save", "expect-save-meanwhile " + how + " shown cancel", "expect-dirty 1", "expect-no-message",
           "type y", "slow-save 0", "expect-dirty 1", "answer no", "expect-close 1"});

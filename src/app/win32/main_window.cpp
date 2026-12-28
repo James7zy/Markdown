@@ -4405,6 +4405,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       if (apart > row * 0.6f) fail("the top row starts " + std::to_string(apart) + " bytes away");
     } else if (cmd == "expect-top-line") {
       if (view_.top_line() != std::stoull(arg)) fail("top line is " + std::to_string(view_.top_line()));
+    } else if (cmd == "expect-top-above") {
+      if (view_.top_line() >= std::stoull(arg)) fail("top line is " + std::to_string(view_.top_line()));
     } else if (cmd == "type-lines") {  // that many line breaks as one edit
       editor_->insert(std::string(std::stoul(arg), '\n'));
       after_edit();
