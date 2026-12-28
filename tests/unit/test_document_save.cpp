@@ -133,7 +133,7 @@ TEST(document_save_is_cancelled_only_before_the_file_is_replaced) {
     job.cancel();
     gate->go = true;
     const auto r = job.finish();
-    if (at < 3) {
+    if (at < 4) {  // also while the last block is read
       CHECK(r.cancelled && r.save.error == platform::SaveError::Read);
       CHECK(content(path) == was && before.matches(platform::file_version(path)));
     } else {  // nothing left to stop
