@@ -530,3 +530,65 @@ void killed_saves(Desk& k) {
   if (!old || !unfinished) fail("it was not ended while it wrote");
   std::printf("ok   ended while it wrote\n");
 }
+
+// Bytes in, bytes out: a file of every accepted form is edited and saved, the edits undone and saved again; what is refused
+// leaves the document as it was (MKD-16). Small ones are read at once, those over 1 MiB on a thread of their own.
+void file_formats(Desk& k) {
+  const std::string text = "# 标题 é 😀", big = numbered(60000, "第 ", " 行 é 😀 some words\n");
+  const std::string big_crlf = numbered(60000, "第 ", " 行 é 😀 some words\r\n");
+  const struct { const char* name; std::string start, body, eol; } good[] = {
+      {"empty", "", "", ""},
+      {"no line break", "", text, ""},
+      {"LF", "", text + "\n\nb\n", "\n"},
+      {"LF, not at the end", "", text + "\n\nb", "\n"},
+      {"CRLF", "", text + "\r\n\r\nb\r\n", "\r\n"},
+      {"mixed, LF first", "", "a\nb\r\nc\rd\n\r\n", "\n"},
+      {"mixed, CRLF first", "", "a\r\nb\nc\rd\r\n\n", "\r\n"},
+      {"BOM", kBom, text + "\r\nb", "\r\n"},
+      {"only a BOM", kBom, "", ""},
+      {"a BOM inside", "", std::string("a") + kBom + "b\nc", "\n"},
+      {"control characters", "", "a\tb\x01\x1b\x7f\nc \xC2\xA0\xE2\x80\x8B\xE2\x80\xA8", "\n"},
+      {"large, LF", "", big, "\n"},
+      {"large, CRLF and BOM", kBom, big_crlf, "\r\n"},
+      {"large, mixed", "", big + big_crlf + "end", "\n"},
+      {"one long line", "", times(300000, "é中😀 "), ""},
+  };
+  const auto in = k.docs() / L"in.md", edited = k.docs() / L"edited.md", back = k.docs() / L"back.md";
+  for (const auto& g : good) {
+    const auto all = g.start + g.body;
+    fs::remove(edited), fs::remove(back);
+    write(in, all);
+    // Without a break in the file the ending is the program's choice, so none is typed there.
+    const std::string more = g.eol.empty() ? "末😀" : "\\n末😀";
+    k.run(std::string("kept: ") + g.name, {"open " + k.doc("in.md"), "expect-dirty 0", "type x", "key ctrl+end", "type " + more, "saveas " + k.doc("edited.md"), "open " + k.doc("edited.md"), "expect-dirty 0", "expect-no-message",
+                                           "open " + k.doc("in.md"), "type x", "cmd undo", "saveas " + k.doc("back.md"), "expect-dirty 0"});
+    same(in, all);
+    same(edited, g.start + "x" + g.body + g.eol + "末😀");
+    same(back, all);
+  }
+  const auto utf16 = [](const std::string& ascii, bool big_endian) {
+    std::string s = big_endian ? "\xFE\xFF" : "\xFF\xFE";
+    for (const char c : ascii) (big_endian ? s += '\0' : s += c) += big_endian ? c : '\0';
+    return s;
+  };
+  const auto at = [](size_t n) { return "字节偏移 " + std::to_string(n) + " 处包含"; };
+  const struct { const char* name; std::string bytes, message; } bad[] = {
+      {"UTF-16 LE", utf16("# a\r\n", false), "UTF-16"},
+      {"UTF-16 BE", utf16("# a\r\n", true), "UTF-16"},
+      {"UTF-16 LE, large", utf16(std::string(1 << 20, 'a'), false), "UTF-16"},
+      {"GBK", "# \xB1\xEA\xCC\xE2\r\n", at(2) + "无效 UTF-8"},
+      {"GBK, large", big + "\xB1\xEA\xCC\xE2", at(big.size()) + "无效 UTF-8"},
+      {"cut off in a character", "中\xE4\xB8", at(3) + "无效 UTF-8"},
+      {"cut off in a character, large", big + "\xF0\x9F\x98", at(big.size()) + "无效 UTF-8"},
+      {"NUL", std::string("ab\0c", 4), at(2) + " NUL"},
+      {"NUL at the end, large", big + '\0', at(big.size()) + " NUL"},
+  };
+  write(k.docs() / L"good.md", "good");
+  for (const auto& b : bad) {
+    write(in, b.bytes);
+    k.run(std::string("refused: ") + b.name, {"open " + k.doc("good.md"), "type x", "answer no", "expect-open-fails " + k.doc("in.md"), "expect-message " + b.message, "expect-title *good.md - markdow", "expect-text xgood",
+                                              "expect-dirty 1", "cmd undo", "expect-text good", "expect-dirty 0"});
+    same(in, b.bytes);
+    same(k.docs() / L"good.md", "good");
+  }
+}
