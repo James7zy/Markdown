@@ -16,6 +16,7 @@ QUIET=${MARKDOW_VM_QUIET:-10}           # minutes without a change on its screen
 OUT=build-win/vm
 large=
 case $# in 0) ;; 1) [[ $1 == --large ]] || { echo "usage: $0 [--large]"; exit 2; }; large=1 ;; *) echo "usage: $0 [--large]"; exit 2 ;; esac
+[[ $QUIET =~ ^[0-9]{1,2}$ ]] && QUIET=$((10#$QUIET)) && ((QUIET <= 50)) || { echo "MARKDOW_VM_QUIET is a number of minutes from 0 to 50"; exit 2; }
 fail() { echo "FAIL: $*"; exit 1; }
 not_run() { echo "NOT RUN: $*"; exit 2; }
 on_host() { timeout "${T:-30}" ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "$@"; }
@@ -70,7 +71,7 @@ PY
 
 wait $waiting; busy=$?
 waiting=
-[[ $busy == 0 ]] || not_run "somebody seems to be using $DOMAIN: its screen was not still for $QUIET minutes within an hour"
+[[ $busy == 0 ]] || not_run "somebody seems to be using $DOMAIN: within an hour its screen was not still for $QUIET minutes, or could not be seen"
 on_host "mkdir $box" || not_run "$box exists on $HOST: another run is using the VM, or one was cut off (then remove it)"
 mine=1
 on_host "mkdir $box/out" && T=300 on_host "cat > $box/gate.zip" < "$work/gate.zip" && on_host "cat > $box/gate.ps1" < scripts/windows-vm-gate.ps1 || not_run "copying to $HOST"
@@ -108,6 +109,10 @@ print(f"Run box: {box} px changed there, {rest} elsewhere")
 sys.exit(not (box > 25000 and rest < 0.08 * w * h))
 PY
 }
+if ((QUIET)); then  # building and copying may have taken longer than the wait
+  picture "$work/now"
+  still "$work/last" "$work/now" || not_run "somebody came back to $DOMAIN before anything was typed"
+fi
 started=
 for shift in "" KEY_LEFTSHIFT; do  # an input method in Chinese mode takes the letters; Shift is its way out
   picture "$work/before"; keys "KEY_LEFTMETA KEY_R" sleep; picture "$work/after"
