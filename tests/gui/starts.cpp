@@ -2,11 +2,31 @@
 //   markdow-starts.exe MARKDOW.EXE FOLDER ["GROUP"]
 //   markdow-starts.exe --restore    after a run that was stopped: the user's settings are put back
 // FOLDER is for the sample files, in a new folder that is removed again. Exit code: 0 passed, 1 failed, 2 not run.
+#include <atomic>
+#include <thread>
+
 #include "desk.hpp"
 
 namespace {
 
 constexpr char kNoDraft[] = "no draft";
+
+// Tells a check that failed because the whole machine stood still from one that found something.
+class Stalls {
+ public:
+  ULONGLONG longest() const { return longest_; }
+
+ private:
+  std::atomic<ULONGLONG> longest_ = 0;
+  std::jthread watch_{[this](std::stop_token stop) {
+    for (auto last = ::GetTickCount64(); !stop.stop_requested();) {
+      ::Sleep(50);
+      const auto now = ::GetTickCount64();
+      longest_ = std::max<ULONGLONG>(longest_, now - last - 50);
+      last = now;
+    }
+  }};
+};
 fs::path own_draft() { return drafts() / L"0123456789abcdef0123456789abcdef.mkdr"; }
 
 void forget_signals(const Desk& k) {
@@ -405,6 +425,7 @@ int wmain(int argc, wchar_t** argv) {
     }
     if (ec && ec != std::errc::no_such_file_or_directory) return std::puts("NOT RUN: the folder for drafts cannot be read"), 2;
     AsBefore before;
+    const Stalls stalls;
     const auto start = ::GetTickCount64();
     const auto began = fs::file_time_type::clock::now();
     const struct { const char* name; void (*run)(Desk&); } groups[] = {{"open once", open_once}, {"new windows", new_windows}, {"many files", many_files},
@@ -433,6 +454,9 @@ int wmain(int argc, wchar_t** argv) {
       // An ordinary window has no log: did one end by itself?
       std::printf("  processes left: %d\n", desk.processes());
       std::error_code none;
+      const auto written = fs::last_write_time(desk.root() / L"a.log", none);
+      if (!none) std::printf("  the log was last written %.1f s before\n", std::chrono::duration<double>(fs::file_time_type::clock::now() - written).count());
+      std::printf("  longest pause of this test's own clock: %llu ms\n", stalls.longest());
       for (const auto& f : fs::directory_iterator(drafts().parent_path() / L"crash", none))
         if (f.last_write_time() >= began) std::printf("  crash record:\n%s", read(f.path()).c_str());
       return 1;
