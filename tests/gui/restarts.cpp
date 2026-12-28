@@ -543,6 +543,12 @@ void killed_saves(Desk& k) {
       });
     if (!seen) fail(std::to_string(s.text.size() >> 10) + " KiB: no temporary file was ever seen, is the file itself written?");
     std::printf("ok   %zu KiB, ended as soon as the new file was there, at try %d\n", s.text.size() >> 10, tries);
+    killed(s.text, {}, [&] {  // as soon as the file has changed: it must be complete at once
+      const auto start = ::GetTickCount64();
+      for (std::error_code none; fs::file_size(file, none) == s.text.size() || none;)
+        if (::GetTickCount64() - start > 20000) fail("the file was never saved");
+    });
+    std::printf("ok   %zu KiB, ended as soon as the file had changed\n", s.text.size() >> 10);
   }
   // Certainly in the middle.
   const auto [old, unfinished] = killed(sizes[2].text, {"slow-save 80"}, [&] { if (!until(20, [&] { return left() > 0; })) fail("no temporary file was seen, is the file itself written?"); ::Sleep(500); });
@@ -611,12 +617,14 @@ void file_formats(Desk& k) {
     same(in, b.bytes);
     same(k.docs() / L"good.md", "good");
   }
-  // The draft of the document that stays is kept as well.
-  const auto folder = k.root() / L"test-local" / L"markdow" / L"recovery";
+  // The draft of the document that stays is kept as well, whether the other one is read at once or on a thread.
   fs::create_directories(k.root() / L"test-local");
-  const auto p = k.self_test(L"a.txt", L"a.log", {"start-recovery", "type kept", "answer no", "expect-open-fails " + k.doc("in.md"), "expect-text kept", "pause 60000"});
-  if (!k.logs("ok   expect-text")) fail("the draft of the document that stays: the writer did not get there");
-  ::TerminateProcess(p.h, 1);
-  ::WaitForSingleObject(p.h, 10000);
-  k.run("refused: the draft of the document that stays is kept", {"answer yes", "start-recovery", "expect-text kept", "expect-dirty 1", "answer no", "expect-close 1"});
+  for (const std::string size : {"small", "large"}) {
+    write(in, (size == "large" ? big : "") + '\0');
+    const auto p = k.self_test(L"a.txt", L"a.log", {"start-recovery", "type kept", "answer no", "expect-open-fails " + k.doc("in.md"), "expect-text kept", "pause 60000"});
+    if (!k.logs("ok   expect-text")) fail("the draft of the document that stays: the writer did not get there");
+    ::TerminateProcess(p.h, 1);
+    ::WaitForSingleObject(p.h, 10000);
+    k.run("refused: the draft of the document that stays is kept, " + size, {"answer yes", "start-recovery", "expect-text kept", "expect-dirty 1", "answer no", "expect-close 1"});
+  }
 }

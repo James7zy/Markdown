@@ -22,7 +22,7 @@ class Stalls {
     for (auto last = ::GetTickCount64(); !stop.stop_requested();) {
       ::Sleep(50);
       const auto now = ::GetTickCount64();
-      longest_ = std::max<ULONGLONG>(longest_, now - last - 50);
+      if (now - last > 50) longest_ = std::max<ULONGLONG>(longest_, now - last - 50);  // the clock has steps of 16 ms
       last = now;
     }
   }};
