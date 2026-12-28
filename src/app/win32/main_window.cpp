@@ -3494,7 +3494,8 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, MAKELPARAM(p.x, y));
     } else if (cmd == "word-drag") {  // "A|B|...": a double click inside the first A, then the pointer moves to each of the others
       // "<A" means the left edge of A, ".A" a single click, "=A" a triple one, "^A" one whose third has Shift,
-      // "~A" one with a Q typed before the third, "_A" one with the view a line further down by then; "!x" types x,
+      // "~A" one with a Q typed before the third, "_A" and "-A" ones with the view a line further down or up by then, "@A" one in the other
+      // view by then, ">A" one behind A; "!x" types x,
       // "/" goes to the reading view, "$" saves, "$-" too, and the button is let go meanwhile, "%" disables the window for a moment, as a
       // message box does. All but "$" end the drag; "$-" only if the window was disabled.
       ::PostMessageW(hwnd_, WM_NULL, 0, 0);  // brings the message time up to now
@@ -3528,14 +3529,14 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
           ends = ends || text == "/";
           continue;
         }
-        if (std::string_view("<.=^~_").contains(kind)) text.erase(0, 1);
+        if (std::string_view("<>.=^~_-@").contains(kind)) text.erase(0, 1);
         const auto at = shown.find(text);
         if (at == std::string::npos) {
           fail("text not shown");
           break;
         }
         const auto anchor = displayed().anchor(), caret = displayed().caret();
-        displayed().set_caret(kind == '<' ? at : at + 1, false);
+        displayed().set_caret(kind == '<' ? at : kind == '>' ? at + text.size() : at + 1, false);
         view_.reset_preferred_x();
         ::InvalidateRect(hwnd_, nullptr, FALSE);
         ::UpdateWindow(hwnd_);
@@ -3546,10 +3547,17 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         if (first && kind == '.') ::SendMessageW(hwnd_, WM_LBUTTONDOWN, MK_LBUTTON, where);
         else if (first)
           for (const UINT m : {WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK}) ::SendMessageW(hwnd_, m, m == WM_LBUTTONUP ? 0 : MK_LBUTTON, where);
-        if (first && std::string_view("=^~_").contains(kind)) {
+        if (first && std::string_view(">=^~_-@").contains(kind)) {
           ::SendMessageW(hwnd_, WM_LBUTTONUP, 0, where);
           if (kind == '~') ::SendMessageW(hwnd_, WM_CHAR, L'Q', 0);
-          if (kind == '_') view_.scroll_to_line(view_.top_line() + 1), ::UpdateWindow(hwnd_);
+          if (kind == '_' || kind == '-') view_.scroll_to_line(view_.top_line() + (kind == '_' ? 1 : -1)), ::UpdateWindow(hwnd_);
+          if (kind == '@') {
+            const bool was = reading_ != nullptr;
+            ::SendMessageW(hwnd_, WM_COMMAND, ID_VIEW_READING, 0);
+            for (int i = 0; (reading_ != nullptr) == was && i < 100; ++i) pump(1);
+            drag_revision_ = displayed().revision();  // two texts may well have the same
+            ::UpdateWindow(hwnd_);
+          }
           ::SendMessageW(hwnd_, WM_LBUTTONDOWN, MK_LBUTTON | (kind == '^' ? MK_SHIFT : 0), where);
         }
         ::SendMessageW(hwnd_, WM_MOUSEMOVE, MK_LBUTTON, where);
@@ -3573,6 +3581,7 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
       const auto row = [&] { uint32_t r = 0; view_.side_of(e.caret(), &r); return static_cast<int>(r); };
       const auto mouse = [&](UINT m, int x, int r) { ::SendMessageW(hwnd_, m, m == WM_LBUTTONUP ? 0 : MK_LBUTTON, MAKELPARAM(x, static_cast<int>((r + 0.5f) * pitch))); };
       const std::string where = " of row ";
+      uint64_t line_from = 0;
       for (int r = 0; r < rows; ++r) {
         last_double_.reset();
         mouse(WM_LBUTTONDOWN, left, r);
@@ -3605,6 +3614,22 @@ void MainWindow::run_self_test(const std::wstring& script, const std::wstring& l
         ::SendMessageW(hwnd_, WM_LBUTTONDBLCLK, MK_LBUTTON, MAKELPARAM(right, static_cast<int>((r + 0.5f) * pitch)));
         mouse(WM_LBUTTONUP, right, r);
         if (!e.has_selection() || e.sel_start() >= next || e.sel_end() <= from) fail("a double click selects " + std::to_string(e.sel_start()) + "-" + std::to_string(e.sel_end()) + where + std::to_string(r));
+        mouse(WM_LBUTTONDOWN, right, r);  // the third
+        mouse(WM_LBUTTONUP, right, r);
+        if (r == 0) line_from = from;
+        if (e.sel_start() != line_from || e.sel_end() <= next) fail("a triple click selects " + std::to_string(e.sel_start()) + "-" + std::to_string(e.sel_end()) + where + std::to_string(r));
+        ::SendMessageW(hwnd_, WM_LBUTTONDBLCLK, MK_LBUTTON, MAKELPARAM(right, static_cast<int>((r + 0.5f) * pitch)));
+        mouse(WM_LBUTTONUP, right, r);
+        --drag_revision_;  // as if the text had changed: a single click then
+        mouse(WM_LBUTTONDOWN, right, r);
+        mouse(WM_LBUTTONUP, right, r);
+        if (e.has_selection() || e.caret() != next || row() != r) fail("a third click after a change leads to " + std::to_string(e.caret()) + where + std::to_string(r));
+        ::SendMessageW(hwnd_, WM_LBUTTONDBLCLK, MK_LBUTTON, MAKELPARAM(right, static_cast<int>((r + 0.5f) * pitch)));
+        mouse(WM_LBUTTONUP, right, r);
+        double_at_ = e.buffer().size() + 1;  // as if it had been in another line
+        mouse(WM_LBUTTONDOWN, right, r);
+        mouse(WM_LBUTTONUP, right, r);
+        if (e.has_selection() || e.caret() != next || row() != r) fail("a third click elsewhere leads to " + std::to_string(e.caret()) + where + std::to_string(r));
         ::SendMessageW(hwnd_, WM_LBUTTONDBLCLK, MK_LBUTTON, MAKELPARAM(left, static_cast<int>((r + 1.5f) * pitch)));
         mouse(WM_MOUSEMOVE, right, r);
         mouse(WM_LBUTTONUP, right, r);

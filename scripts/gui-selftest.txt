@@ -1990,9 +1990,26 @@ expect-top-line 1
 expect-selection 
 key shift+end
 expect-selection econd line
-scroll-to 0
+scroll-to 1
+word-drag -second
+expect-top-line 0
+expect-selection 
+key shift+end
+expect-selection irst line
 word-drag =first
 expect-selection first line
+word-drag >first line
+expect-selection first line
+saveas @DIR@/out/third.md
+answer no
+new
+open @DIR@/out/third.md
+clip nothing
+word-drag @first
+expect-mode reading
+cmd copy
+expect-clip nothing
+reading
 answer no
 new
 # End MKD-52 words
