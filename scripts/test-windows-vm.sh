@@ -28,14 +28,15 @@ mine=
 waiting=
 trap '[[ -z $waiting ]] || kill $waiting 2>/dev/null; rm -rf "$work"; [[ -z $mine ]] || on_host "rm -r $box"' EXIT
 picture() { on_host "f=\$(mktemp) && virsh -c qemu:///system screenshot $DOMAIN \$f >/dev/null && gzip -1 -c \$f; rm -f \$f" | gunzip > "$1"; }
-still() {  # whether two pictures are the same, but for the taskbar with its clock and what blinks
+still() {  # whether two pictures are the same, but for the taskbar with its clock, what blinks, and a narrow column as of "5 minutes ago"
   python3 - "$1" "$2" 2>/dev/null <<'PY'
 import sys
 from PIL import Image, ImageChops
 a, b = (Image.open(p).convert("L") for p in sys.argv[1:])
 if a.size != b.size: sys.exit(1)
-changed = ImageChops.difference(a, b).crop((0, 0, a.width, a.height - 60)).point(lambda v: 255 * (v > 24)).histogram()[255]
-sys.exit(changed > 60)
+changed = ImageChops.difference(a, b).crop((0, 0, a.width, a.height - 60)).point(lambda v: 255 * (v > 24))
+count, box = changed.histogram()[255], changed.getbbox()
+sys.exit(count > 60 and (count > 400 or box[2] - box[0] > 24))
 PY
 }
 quiet() {  # waits for that; no picture is shown or kept, and one that cannot be had counts as a change
