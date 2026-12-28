@@ -4,6 +4,7 @@
 # "NOT RUN: ...", exit 2: the VM could not be used, which is no pass (docs/loop/README.md).
 # The host is reached over SSH, the VM through its libvirt keyboard and a folder the two share. Its user must be signed in
 # with the screen unlocked, and leave keyboard and mouse alone for the twelve minutes or so that this takes.
+# Nothing is typed there before its screen has been still for ten minutes: somebody may be working in it.
 # With --large also: a file of 2 GiB edited with 512 MiB of memory (MKD-50); two or three minutes more, 11 GB of its disk meanwhile.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -11,6 +12,7 @@ HOST=${MARKDOW_VM_HOST:-D}              # SSH alias of the VM's host
 DOMAIN=${MARKDOW_VM_DOMAIN:-Win11}
 SHARE=${MARKDOW_VM_SHARE:-vm/share}     # the shared folder there, from the login folder
 DRIVE=${MARKDOW_VM_DRIVE:-z:}           # the same folder in Windows
+QUIET=${MARKDOW_VM_QUIET:-10}           # minutes without a change on its screen before anything is typed
 OUT=build-win/vm
 large=
 case $# in 0) ;; 1) [[ $1 == --large ]] || { echo "usage: $0 [--large]"; exit 2; }; large=1 ;; *) echo "usage: $0 [--large]"; exit 2 ;; esac
@@ -20,12 +22,36 @@ on_host() { timeout "${T:-30}" ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST"
 box=$SHARE/markdow-gate
 
 [[ $(on_host "virsh -c qemu:///system domstate $DOMAIN" 2>/dev/null | head -n1) == running ]] || not_run "$DOMAIN on $HOST is not reachable or not running"
+work=$(mktemp -d)
+mine=
+waiting=
+trap '[[ -z $waiting ]] || kill $waiting 2>/dev/null; rm -rf "$work"; [[ -z $mine ]] || on_host "rm -r $box"' EXIT
+picture() { on_host "f=\$(mktemp) && virsh -c qemu:///system screenshot $DOMAIN \$f >/dev/null && gzip -1 -c \$f; rm -f \$f" | gunzip > "$1"; }
+still() {  # whether two pictures are the same, but for the taskbar with its clock and what blinks
+  python3 - "$1" "$2" 2>/dev/null <<'PY'
+import sys
+from PIL import Image, ImageChops
+a, b = (Image.open(p).convert("L") for p in sys.argv[1:])
+if a.size != b.size: sys.exit(1)
+changed = ImageChops.difference(a, b).crop((0, 0, a.width, a.height - 60)).point(lambda v: 255 * (v > 24)).histogram()[255]
+sys.exit(changed > 60)
+PY
+}
+quiet() {  # waits for that; no picture is shown or kept, and one that cannot be had counts as a change
+  local n=0 end=$((SECONDS + 3600))
+  picture "$work/last"
+  while ((n < 2 * QUIET)); do
+    ((SECONDS < end)) || return 1
+    sleep 30
+    picture "$work/now"
+    if still "$work/last" "$work/now"; then n=$((n + 1)); else n=0; fi
+    mv "$work/now" "$work/last"
+  done
+}
+quiet 2>/dev/null & waiting=$!
 scripts/build-windows.sh >/dev/null || fail "cross build"
 scripts/build.sh >/dev/null || fail "host build"
 
-work=$(mktemp -d)
-mine=
-trap 'rm -rf "$work"; [[ -z $mine ]] || on_host "rm -r $box"' EXIT
 mkdir -p "$work/bin" "$work/fx"
 cp build-win/markdow{,-unit,-replace-allocation,-source-runs-allocation,-starts}.exe ${large:+build-win/markdow-large.exe} "$work/bin/" || fail "a program is missing"
 bash scripts/gui-fixtures.sh "$work/fx" || fail "fixtures"
@@ -42,6 +68,9 @@ with zipfile.ZipFile(root / "gate.zip", "w", zipfile.ZIP_DEFLATED, compresslevel
             if p.relative_to(root).parts[:2] != ("fx", "gen"): z.write(p, p.relative_to(root))
 PY
 
+wait $waiting; busy=$?
+waiting=
+[[ $busy == 0 ]] || not_run "somebody seems to be using $DOMAIN: its screen was not still for $QUIET minutes within an hour"
 on_host "mkdir $box" || not_run "$box exists on $HOST: another run is using the VM, or one was cut off (then remove it)"
 mine=1
 on_host "mkdir $box/out" && T=300 on_host "cat > $box/gate.zip" < "$work/gate.zip" && on_host "cat > $box/gate.ps1" < scripts/windows-vm-gate.ps1 || not_run "copying to $HOST"
@@ -64,7 +93,6 @@ keys() {  # each argument is one key combination, "sleep" or text to type
   done
   T=60 on_host "k() { virsh -c qemu:///system send-key $DOMAIN --codeset linux --holdtime 40 \$* >/dev/null; sleep 0.04; }; $c"
 }
-picture() { on_host "f=\$(mktemp) && virsh -c qemu:///system screenshot $DOMAIN \$f >/dev/null && gzip -1 -c \$f; rm -f \$f" | gunzip > "$1"; }
 run_box() {  # whether the Run box came up between two pictures: text must never go to a lock screen or another window
   python3 - "$work/before" "$work/after" <<'PY'
 import sys
